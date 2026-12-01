@@ -14,6 +14,10 @@ const DEVICE_ID_LEN: usize = 32;
 const MAX_REJECTED: usize = 256;
 /// How long a request waits for the desktop decision.
 const REQUEST_SECS: f64 = 120.0;
+/// Short retry window kept after an approved token or sealed invitation has
+/// been delivered once, so a dropped network response can still recover
+/// without holding plaintext credentials in RAM for the full 120 s.
+const DELIVERED_GRACE_SECS: f64 = 15.0;
 
 // Descriptive metadata only; never used to grant permissions. Unknown clients stay unclassified.
 fn device_type(body: &Value) -> &str {
@@ -116,7 +120,7 @@ struct Invitation {
 /// Approve a request: a new paired device whose token is saved before it counts.
 fn grant(request: &mut Pending, now: f64) -> Result<(), (u16, &'static str)> {
     let token = random_hex(24);
-    let mut paired = pair_state().lock().unwrap();
+    let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
     paired.refresh();
     if paired.cfg.devices.len() >= 64 {
         return Err((409, "revoke_old_devices_first"));
@@ -144,24 +148,24 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
     if code::handles(path) {
         return code::handle(stream, req.method.as_str(), path, &body, now);
     }
-    let mut state = requests().lock().unwrap();
+    let mut state = requests().lock().unwrap_or_else(|e| e.into_inner());
     state.prune(now);
     match (req.method.as_str(), path) {
         ("POST", "/api/v1/pair/invitation") => {
             let secret = random_hex(24);
-            *INVITATION.lock().unwrap() = Some(Invitation { secret: secret.clone(), expires: now + 300.0, preapproved: false });
+            *INVITATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Invitation { secret: secret.clone(), expires: now + 300.0, preapproved: false });
             reply_json(stream, 200, &json!({"v":3,"host":lan_ip(),"port":BRIDGE_PORT,
                 "fingerprint":security::fingerprint(),"secret":secret,"expiresIn":300}));
         }
         ("GET", "/api/v1/pair/devices") => {
-            let mut paired = pair_state().lock().unwrap();
+            let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
             paired.refresh();
             let devices: Vec<_> = paired.cfg.devices.iter().map(|d| json!({"id":d.id,"name":d.name,"deviceType":d.device_type,"expires":d.expires,
                 "active":d.expires > now && security::device_active(&d.token_hash)})).collect();
             reply_json(stream, 200, &json!({"devices":devices}));
         }
         ("POST", "/api/v1/pair/revoke") => {
-            let mut paired = pair_state().lock().unwrap();
+            let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
             paired.refresh();
             let id = body["deviceId"].as_str().unwrap_or("");
             let previous = paired.cfg.devices.clone();
@@ -178,7 +182,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
             reply_json(stream, 200, &json!({"status":"revoked"}));
         }
         ("POST", "/api/v1/pair") => {
-            let mut invitation = INVITATION.lock().unwrap();
+            let mut invitation = INVITATION.lock().unwrap_or_else(|e| e.into_inner());
             if !invitation.as_ref().is_some_and(|i| i.expires > now && security::equal(&i.secret, body["secret"].as_str().unwrap_or(""))) {
                 return reply_error(stream, 403, Envelope::Plain, "scan_fresh_desktop_pairing_qr");
             }
@@ -189,7 +193,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
             // A rejected device never reaches the desktop again, and does not
             // use up an invitation that was meant for another device.
             let blocked = {
-                let mut paired = pair_state().lock().unwrap();
+                let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
                 paired.refresh();
                 paired.cfg.rejected.iter().any(|r| r.matches(&device_id, &device, &peer))
             };
@@ -223,13 +227,13 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
             reply_json(stream, 200, &json!({"requests":pending}));
         }
         ("GET", "/api/v1/pair/rejected") => {
-            let mut paired = pair_state().lock().unwrap();
+            let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
             paired.refresh();
             let rejected: Vec<_> = paired.cfg.rejected.iter().map(RejectedDevice::to_json).collect();
             reply_json(stream, 200, &json!({"rejected":rejected}));
         }
         ("POST", "/api/v1/pair/rejected/remove") => {
-            let mut paired = pair_state().lock().unwrap();
+            let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
             paired.refresh();
             let id = body["id"].as_str().unwrap_or("");
             let Some(removed) = paired.cfg.rejected.iter().find(|r| r.id == id).cloned() else {
@@ -251,7 +255,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
                 return reply_error(stream, 404, Envelope::Plain, "request_expired_or_already_decided");
             };
             if !approve {
-                let mut paired = pair_state().lock().unwrap();
+                let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
                 paired.refresh();
                 let remembered = remember_rejection(&mut paired, request, now);
                 return reply_json(stream, 200, &json!({"status":"denied","remembered":remembered}));
@@ -266,7 +270,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
             let wanted = body["requestId"].as_str().unwrap_or("");
             let Some(request) = state
                 .entries
-                .iter()
+                .iter_mut()
                 .find(|p| !wanted.is_empty() && security::equal(&p.id, wanted))
             else {
                 return reply_error(stream, 404, Envelope::Plain, "request_expired");
@@ -275,7 +279,10 @@ pub(super) fn handle(stream: &mut Connection, req: &Request, local: bool, path: 
                 None => json!({"status":"pending"}),
                 Some(false) => json!({"status":"denied"}),
                 Some(true) => {
-                    let paired = pair_state().lock().unwrap();
+                    // Shorten lifetime once delivered: still repeatable for a
+                    // brief retry window if the response drops in flight.
+                    request.expires = request.expires.min(now + DELIVERED_GRACE_SECS);
+                    let paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
                     let expires = request.token.as_ref().and_then(|token| {
                         let hash = security::digest(token.as_bytes());
                         paired
@@ -625,6 +632,15 @@ mod tests {
         let polled = call("/api/v1/pair/poll", "POST", json!({"requestId":paired["requestId"]}), false).1;
         assert_eq!(polled["status"], "paired");
         assert!(polled["token"].as_str().is_some_and(|t| t.len() == 48));
+        // Still repeatable within the 15 s grace window, with expiry clamped below 120 s.
+        let polled_again = call("/api/v1/pair/poll", "POST", json!({"requestId":paired["requestId"]}), false).1;
+        assert_eq!(polled_again["status"], "paired");
+        assert_eq!(polled_again["token"], polled["token"]);
+        {
+            let guard = requests().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = guard.entries.iter().find(|e| e.id == paired["requestId"].as_str().unwrap()).unwrap();
+            assert!(entry.expires - now_epoch() <= DELIVERED_GRACE_SECS + 1.0);
+        }
         assert_eq!(call("/api/v1/pair", "POST", json!({"deviceName":"again","secret":invitation["secret"]}), false).0, 403, "single use");
 
         // An ordinary invitation still waits for the owner's decision.

@@ -69,7 +69,12 @@ pub(super) fn workspace() -> Result<WorkspaceSnapshot, WorkspaceError> {
         crate::Ipc::Stalled => return Err(workspace_error(504, "desktop_timeout")),
     };
     let local = decode_reply(&reply)?;
-    let machine_id = pair_state().lock().unwrap().cfg.bridge_id.clone();
+    let machine_id = pair_state()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .cfg
+        .bridge_id
+        .clone();
     Ok(WorkspaceSnapshot { machine_id, local })
 }
 
@@ -202,11 +207,31 @@ mod dedup {
 
     /// Remember what the owner answered. A request left unrecorded stays
     /// uncertain on purpose: its outcome must never be guessed.
-    pub(super) fn record(device: &str, epoch: &str, request_id: &str, answer: Answer) {
+    ///
+    /// Pruning always uses the host-authoritative `host_epoch` so a client
+    /// sending a stale or bogus `expected_epoch` cannot evict deduplication
+    /// records belonging to other devices in the live epoch.
+    pub(super) fn record(
+        device: &str,
+        expected_epoch: &str,
+        host_epoch: &str,
+        request_id: &str,
+        answer: Answer,
+    ) {
         let mut live = live();
-        live.retain(|entry| entry.epoch == epoch);
+        if !host_epoch.is_empty() {
+            live.retain(|entry| entry.epoch == host_epoch);
+        }
+        if expected_epoch != host_epoch {
+            live.retain(|entry| {
+                !(entry.device == device
+                    && entry.epoch == expected_epoch
+                    && entry.request_id == request_id)
+            });
+            return;
+        }
         if let Some(entry) = live.iter_mut().find(|entry| {
-            entry.device == device && entry.epoch == epoch && entry.request_id == request_id
+            entry.device == device && entry.epoch == host_epoch && entry.request_id == request_id
         }) {
             entry.answer = Some(answer);
         }
@@ -294,12 +319,14 @@ pub(super) fn command(stream: &mut Connection, device: &str, body: &str) {
         }
     };
     let code = outcome.status();
+    let host_epoch = outcome.epoch.clone();
     let document = serde_json::to_value(outcome.into_reply(&machine_id, &request.request_id))
         .unwrap_or_default()
         .to_string();
     dedup::record(
         device,
         &request.expected_epoch,
+        &host_epoch,
         &request.request_id,
         dedup::Answer {
             code,
@@ -683,6 +710,7 @@ mod tests {
         dedup::record(
             "replay-device",
             epoch,
+            epoch,
             &request_id,
             dedup::Answer {
                 code: 409,
@@ -714,11 +742,24 @@ mod tests {
         dedup::record(
             "dev-a",
             epoch,
+            epoch,
             &req_id,
             dedup::Answer { code: 200, document: "{}".into() },
         );
         assert!(matches!(dedup::reserve("dev-b", epoch, &req_id), dedup::Reservation::Fresh));
         dedup::release("dev-b", epoch, &req_id);
+        assert!(matches!(dedup::reserve("dev-a", epoch, &req_id), dedup::Reservation::Cached(_)));
+
+        // A stale/malicious client sending a bogus expectedEpoch must not evict dev-a's live-epoch entry.
+        let bogus_req = format!("bogus-{}", std::process::id());
+        assert!(matches!(dedup::reserve("dev-c", "bogus-epoch", &bogus_req), dedup::Reservation::Fresh));
+        dedup::record(
+            "dev-c",
+            "bogus-epoch",
+            epoch,
+            &bogus_req,
+            dedup::Answer { code: 409, document: r#"{"error":"epoch_changed"}"#.into() },
+        );
         assert!(matches!(dedup::reserve("dev-a", epoch, &req_id), dedup::Reservation::Cached(_)));
     }
 }

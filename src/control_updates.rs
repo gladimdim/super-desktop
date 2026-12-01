@@ -18,19 +18,19 @@ pub fn execute(root:&std::path::Path,request:&Request)->Reply{
 fn execute_with(root:&std::path::Path,request:&Request,check:impl FnOnce()->Result<(Status,String),String>+Send+'static,install:impl FnOnce(Status,String)->Result<(),String>+Send+'static)->Reply{
     let fail=|code,message|Reply::failure(&request.request_id,code,message);
     if let Command::UpdatesStatus {id}=&request.command{
-        let job=jobs().lock().unwrap().get(id).cloned();
-        return match job{Some(j)=>Reply::success(&request.request_id,describe(id,&j.lock().unwrap())),None=>fail("not_found","No update job has this ID in this daemon; inspect the durable request and running version.")};
+        let job=jobs().lock().unwrap_or_else(|e|e.into_inner()).get(id).cloned();
+        return match job{Some(j)=>Reply::success(&request.request_id,describe(id,&j.lock().unwrap_or_else(|e|e.into_inner()))),None=>fail("not_found","No update job has this ID in this daemon; inspect the durable request and running version.")};
     }
     crate::control_journal::execute(root,request,|_|{
-        let mut all=jobs().lock().unwrap();
+        let mut all=jobs().lock().unwrap_or_else(|e|e.into_inner());
         if all.len()>=32{return fail("limit_reached","Update job inventory is full for this daemon lifetime.");}
-        if all.values().any(|j|matches!(j.lock().unwrap().state,"checking"|"installing")){return fail("busy","An update job is already running.");}
+        if all.values().any(|j|matches!(j.lock().unwrap_or_else(|e|e.into_inner()).state,"checking"|"installing")){return fail("busy","An update job is already running.");}
         let selected=match &request.command{
             Command::UpdatesCheck {}=>None,
             Command::UpdatesInstall {check_id,expect_version,expect_commit,allow_install}=>{
                 if !allow_install{return fail("denied","Installation requires --allow-install.");}
                 let Some(previous)=all.get(check_id)else{return fail("not_found","Run updates check and use its completed job ID.");};
-                let mut previous=previous.lock().unwrap();
+                let mut previous=previous.lock().unwrap_or_else(|e|e.into_inner());
                 let Some((status,commit))=previous.checked.clone()else{return fail("invalid_state","The check did not finish successfully.");};
                 if previous.consumed||expect_version!=&status.latest.to_string()||expect_commit!=&commit{return fail("conflict","Check is consumed or expected version/commit does not match.");}
                 if !status.available()||status.blocked.is_some()||status.pinned.is_some(){return fail("invalid_state","The checked install is blocked, pinned or has no newer release.");}
@@ -43,12 +43,12 @@ fn execute_with(root:&std::path::Path,request:&Request,check:impl FnOnce()->Resu
         let worker=job.clone();
         let spawned=std::thread::Builder::new().name("sd-cli-update".into()).spawn(move||{
             if let Some((status,commit))=selected{
-                let result=install(status,commit);let mut j=worker.lock().unwrap();j.state=if result.is_ok(){"installer_exited"}else{"failed"};j.data["outcome"]=json!(if result.is_ok(){"installer_exited_check_running_version"}else{"installation_failed_inspect_update_log"});
+                let result=install(status,commit);let mut j=worker.lock().unwrap_or_else(|e|e.into_inner());j.state=if result.is_ok(){"installer_exited"}else{"failed"};j.data["outcome"]=json!(if result.is_ok(){"installer_exited_check_running_version"}else{"installation_failed_inspect_update_log"});
             }else{
-                let result=check();let mut j=worker.lock().unwrap();match result{Ok((status,commit))=>{j.data=public(&status,&commit);j.checked=Some((status,commit));j.state="checked";},Err(_)=>{j.state="failed";j.data=json!({"error":"Update check failed. Verify source-install setup, repository access and connectivity."});}}
+                let result=check();let mut j=worker.lock().unwrap_or_else(|e|e.into_inner());match result{Ok((status,commit))=>{j.data=public(&status,&commit);j.checked=Some((status,commit));j.state="checked";},Err(_)=>{j.state="failed";j.data=json!({"error":"Update check failed. Verify source-install setup, repository access and connectivity."});}}
             }
         });
-        if spawned.is_err(){job.lock().unwrap().state="failed";return fail("operation_failed","Could not start update worker.");}
+        if spawned.is_err(){job.lock().unwrap_or_else(|e|e.into_inner()).state="failed";return fail("operation_failed","Could not start update worker.");}
         Reply::success(&request.request_id,json!({"jobId":request.request_id,"outcome":"queued","operation":if receipt.is_some(){"install"}else{"check"},"reviewed":receipt,"jobStateDurable":false,"installationConfirmed":false}))
     })
 }

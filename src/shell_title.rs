@@ -300,11 +300,19 @@ mod tests {
 
     #[test]
     fn no_foreground_without_a_controlling_terminal() {
-        let mut child = Command::new("sleep")
-            .arg("30")
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30").stdin(std::process::Stdio::null());
+        // Detach into a fresh session so the child truly has no controlling
+        // terminal even when `cargo test` itself is launched inside a PTY.
+        // SAFETY: `setsid` is async-signal-safe and called in the forked child before exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().unwrap();
         // A process without a controlling terminal must not invent a title.
         assert_eq!(foreground_command(child.id()), None);
         child.kill().unwrap();

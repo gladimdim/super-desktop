@@ -43,9 +43,19 @@ impl Request {
         if prompt.len() > MAX_PROMPT {
             return Err(error("bad_params", "the prompt is longer than 64 KiB", "Send less: summarize or cut the input first."));
         }
+        let system = params.get("system").and_then(Value::as_str).map(str::to_owned);
+        if let Some(ref sys) = system {
+            if sys.len() > MAX_PROMPT || sys.contains('\0') {
+                return Err(error(
+                    "bad_params",
+                    "the system prompt is invalid or longer than 64 KiB",
+                    "Keep system under 64 KiB without NUL bytes.",
+                ));
+            }
+        }
         Ok(Self {
             prompt,
-            system: params.get("system").and_then(Value::as_str).map(str::to_owned),
+            system,
             max_tokens: params.get("maxTokens").and_then(Value::as_u64).map_or(1024, |n| n.clamp(16, 8192) as u32),
             json: params.get("json").and_then(Value::as_bool).unwrap_or(false),
             fast: params.get("fast").and_then(Value::as_bool).unwrap_or(false),

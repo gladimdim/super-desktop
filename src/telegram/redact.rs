@@ -236,27 +236,58 @@ fn collect_secret_spans(text: &str) -> Vec<(usize, usize, String)> {
     spans
 }
 
+fn is_sensitive_key(upper: &str) -> bool {
+    if [
+        "SECRET",
+        "TOKEN",
+        "PASSWORD",
+        "PASSWD",
+        "API_KEY",
+        "APIKEY",
+        "PRIVATE_KEY",
+        "PRIVATEKEY",
+        "ACCESS_KEY",
+        "CREDENTIAL",
+        "AUTHORIZATION",
+        "COOKIE",
+        "JWT",
+        "DATABASE_URL",
+        "DSN",
+    ]
+    .iter()
+    .any(|needle| upper.contains(needle))
+    {
+        return true;
+    }
+    upper
+        .split(['_', '-'])
+        .any(|seg| matches!(seg, "PASS" | "PWD" | "AUTH"))
+        || upper == "SESSION_ID"
+        || upper == "SESSION_KEY"
+}
+
 fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, usize, String)>) {
-    // 1. Check full-line / env / quoted config key-value pairs (multiple assignments per line supported).
+    // 1. Check full-line / env / URL query / JSON / quoted config key-value pairs.
     let mut scan = 0usize;
     while scan < line.len() {
         let rest = &line[scan..];
-        let eq_pos = rest.find('=');
-        let colon_pos = rest.find(": ");
-        let Some((rel_idx, sep_len)) = (match (eq_pos, colon_pos) {
-            (Some(a), Some(b)) if a <= b => Some((a, 1usize)),
-            (Some(_), Some(b)) => Some((b, 2usize)),
-            (Some(a), None) => Some((a, 1)),
-            (None, Some(b)) => Some((b, 2)),
-            (None, None) => None,
-        }) else {
+        let eq_pos = rest.find('=').map(|p| (p, 1usize, false));
+        let colon_ws_pos = rest.find(": ").map(|p| (p, 2usize, false));
+        let json_colon_pos = rest.find("\":").map(|p| (p + 1, 1usize, true));
+        let Some((rel_idx, sep_len, is_json_colon)) = [eq_pos, colon_ws_pos, json_colon_pos]
+            .into_iter()
+            .flatten()
+            .min_by_key(|(pos, _, _)| *pos)
+        else {
             break;
         };
         let sep_idx = scan + rel_idx;
         // Identify the key token immediately preceding `sep_idx`.
         let pre = line[scan..sep_idx].trim_end();
-        let raw_token_start = pre
-            .rfind(|c: char| c.is_whitespace() || c == ',' || c == '{' || c == ';')
+        let delim_pos = pre
+            .rfind(|c: char| matches!(c, ',' | '{' | ';' | '?' | '&') || c.is_whitespace());
+        let preceded_by_query = delim_pos.is_some_and(|p| matches!(pre.as_bytes()[p], b'?' | b'&'));
+        let raw_token_start = delim_pos
             .map_or(0, |p| p + pre[p..].chars().next().map_or(1, char::len_utf8));
         let key_token = pre[raw_token_start..]
             .trim_start_matches("export ")
@@ -267,10 +298,7 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         let upper = key_token.to_ascii_uppercase();
-        let sensitive = is_valid_key
-            && ["SECRET", "TOKEN", "PASSWORD", "API_KEY", "APIKEY", "PRIVATE_KEY", "PRIVATEKEY", "ACCESS_KEY"]
-                .iter()
-                .any(|needle| upper.contains(needle));
+        let sensitive = is_valid_key && is_sensitive_key(&upper);
 
         let val_start_raw = sep_idx + sep_len;
         let after_ws = val_start_raw
@@ -279,7 +307,7 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
                 .unwrap_or(0);
         if sensitive && after_ws < line.len() {
             let rhs_rem = &line[after_ws..];
-            // Find end of quoted value, single assignment token, or whole RHS when no multi-assignment follows.
+            // Find end of quoted value, URL param, compact JSON scalar, single assignment token, or whole RHS.
             let val_len = if let Some(q) = rhs_rem.bytes().next().filter(|&b| b == b'"' || b == b'\'') {
                 let mut j = 1usize;
                 let rb = rhs_rem.as_bytes();
@@ -295,6 +323,14 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
                     j += 1;
                 }
                 j
+            } else if preceded_by_query {
+                rhs_rem
+                    .find(|c: char| c.is_whitespace() || matches!(c, '&' | '#' | '"' | '\'' | ',' | '}' | ']'))
+                    .unwrap_or(rhs_rem.len())
+            } else if is_json_colon {
+                rhs_rem
+                    .find(|c: char| c.is_whitespace() || matches!(c, ',' | '}' | ']'))
+                    .unwrap_or(rhs_rem.len())
             } else if line[scan..sep_idx].contains(' ') && sep_len == 1 {
                 rhs_rem.find(char::is_whitespace).unwrap_or(rhs_rem.len())
             } else {
@@ -310,18 +346,44 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
         scan = val_start_raw;
     }
 
-    // 2. Inline tokens (Bearer / sk- / ghp_ / AKIA / bot tokens).
+    // 2. Inline URL credentials (`scheme://user:pass@host`) and tokens.
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(prefix_len) = (bytes.len() - i >= 7 && bytes[i..i + 7].eq_ignore_ascii_case(b"Bearer "))
-            .then_some(7usize)
-        {
-            let rest = &line[i + prefix_len..];
+        if line[i..].starts_with("://") && i > 0 && bytes[i - 1].is_ascii_alphabetic() {
+            let auth_start = i + 3;
+            let rest = &line[auth_start..];
+            let authority_end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '"' | '\'' | ')' | '>'))
+                .unwrap_or(rest.len());
+            if let Some(at_rel) = rest[..authority_end].rfind('@') {
+                let userinfo = &rest[..at_rel];
+                if userinfo.contains(':') && !userinfo.is_empty() && userinfo != "[REDACTED]" {
+                    spans.push((
+                        base + auth_start,
+                        base + auth_start + at_rel,
+                        "[REDACTED]".to_string(),
+                    ));
+                    i = auth_start + at_rel + 1;
+                    continue;
+                }
+            }
+        }
+        if bytes.len() - i >= 7 && bytes[i..i + 7].eq_ignore_ascii_case(b"Bearer ") {
+            let rest = &line[i + 7..];
             let len = rest.bytes().take_while(|&b| is_bearer_token_char(b)).count();
             if len >= 20 {
-                spans.push((base + i, base + i + prefix_len + len, "Bearer [REDACTED]".to_string()));
-                i += prefix_len + len;
+                spans.push((base + i, base + i + 7 + len, "Bearer [REDACTED]".to_string()));
+                i += 7 + len;
+                continue;
+            }
+        }
+        if bytes.len() - i >= 6 && bytes[i..i + 6].eq_ignore_ascii_case(b"Basic ") {
+            let rest = &line[i + 6..];
+            let len = rest.bytes().take_while(|&b| is_bearer_token_char(b)).count();
+            if len >= 12 {
+                spans.push((base + i, base + i + 6 + len, "Basic [REDACTED]".to_string()));
+                i += 6 + len;
                 continue;
             }
         }
@@ -330,7 +392,18 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
             ("sk-", 20),
             ("ghp_", 16),
             ("gho_", 16),
+            ("ghu_", 16),
+            ("ghs_", 16),
+            ("ghr_", 16),
             ("github_pat_", 20),
+            ("xoxb-", 16),
+            ("xoxp-", 16),
+            ("xoxa-", 16),
+            ("xoxr-", 16),
+            ("AIza", 20),
+            ("glpat-", 16),
+            ("npm_", 16),
+            ("pypi-", 16),
         ]
         .iter()
         .find(|(prefix, min_len)| {
@@ -353,7 +426,9 @@ fn collect_line_secret_spans(line: &str, base: usize, spans: &mut Vec<(usize, us
             i += total_len;
             continue;
         }
-        if (i == 0 || !is_token_char(bytes[i - 1])) && line[i..].starts_with("AKIA") {
+        if (i == 0 || !is_token_char(bytes[i - 1]))
+            && (line[i..].starts_with("AKIA") || line[i..].starts_with("ASIA"))
+        {
             let tail = &line[i + 4..];
             let count = tail
                 .bytes()
@@ -540,5 +615,27 @@ mod tests {
         assert!(redacted);
         assert!(!link.contains("pass123"));
         assert!(!link.contains("ghp_1234567890abcdef1234567890ab"));
+    }
+
+    #[test]
+    fn redact_known_secrets_catches_compact_json_urls_and_extra_tokens() {
+        let compact = r#"{"api_key":"supersecret123","token":"tok_abc","ok":true}"#;
+        let out = redact_known_secrets(compact);
+        assert!(!out.contains("supersecret123"), "{out}");
+        assert!(!out.contains("tok_abc"), "{out}");
+        assert!(out.contains(r#""ok":true"#), "{out}");
+
+        let url_line = "connecting to postgres://admin:p4ssw0rd@db.internal:5432/app?token=my_secret_tok&api_key=k999&safe=1";
+        let out = redact_known_secrets(url_line);
+        assert!(!out.contains("p4ssw0rd"), "{out}");
+        assert!(!out.contains("my_secret_tok"), "{out}");
+        assert!(!out.contains("k999"), "{out}");
+        assert!(out.contains("safe=1"), "{out}");
+
+        let tokens = "ASIAIOSFODNN7EXAMPLE xoxb-123456789012-abcdefghijklm Basic dXNlcjpwYXNzMTIzNDU=";
+        let out = redact_known_secrets(tokens);
+        assert!(!out.contains("ASIAIOSFODNN7EXAMPLE"), "{out}");
+        assert!(!out.contains("xoxb-123456789012"), "{out}");
+        assert!(!out.contains("dXNlcjpwYXNzMTIzNDU="), "{out}");
     }
 }

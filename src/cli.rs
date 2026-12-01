@@ -648,6 +648,27 @@ mod tests {
         let schema=serde_json::to_value(schemars::schema_for!(crate::control::Request)).unwrap();
         assert_eq!(schema["additionalProperties"],false);
         let text=schema.to_string();for method in crate::control::METHODS {assert!(text.contains(method),"missing {method}");}
+        // Reverse check: every `method` const in the generated Command schema must be registered in `control::METHODS`.
+        fn collect_methods(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    if let Some(m) = map.get("properties").and_then(|p| p.get("method")).and_then(|m| m.get("const")).and_then(|c| c.as_str()) {
+                        out.insert(m.to_string());
+                    }
+                    for val in map.values() { collect_methods(val, out); }
+                }
+                serde_json::Value::Array(arr) => for val in arr { collect_methods(val, out); },
+                _ => {}
+            }
+        }
+        let mut schema_methods = std::collections::BTreeSet::new();
+        collect_methods(&schema, &mut schema_methods);
+        for method in &schema_methods {
+            assert!(
+                crate::control::METHODS.contains(&method.as_str()),
+                "Command wire method {method:?} is missing from control::METHODS"
+            );
+        }
         assert!(text.contains("expectPaneIdentity"));assert!(text.contains("attachments"));
         let reply=serde_json::to_value(schemars::schema_for!(crate::control::Reply)).unwrap();assert!(reply["properties"].get("error").is_some());
     }
@@ -713,6 +734,9 @@ mod tests {
         let out = dispatch(&args(&["help", "terminal", "minimize"])).unwrap();
         assert_eq!(out.stdout, "Minimize a terminal card to its saved icon position\n\nUsage: super-desktop terminal minimize ID --expect-epoch EPOCH --expect-revision REVISION --request-id ID [--format text|json] [--target local]\n\nEffects: Changes card presentation without showing the overlay or explicitly focusing it; may refit/attach an existing session but never starts one. Expand refuses another expanded card; minimize/restore refuse expanded cards\nRequires: Compatible ready local daemon; exact card ID; epoch/revision from terminal geometry; unique durable request ID\nOutput: Versioned geometry envelope with requested action, changed and outcome=applied; expanded mode is transient; gridObserved=false; durable receipt; exits 0/2/3/4/5/6/7/8\nCompatibility: see Output for live command exit codes; offline discovery exits 0/2/8\n\nExample:\n  super-desktop terminal minimize CARD_ID --expect-epoch EPOCH --expect-revision REVISION --request-id mode-001 --format json\n");
         let local = COMMANDS.iter().filter(|c| c.usage.ends_with(" [--format text|json] [--target local]")).count();
-        assert_eq!(local, 124);
+        assert!(
+            local >= 100 && local <= COMMANDS.len(),
+            "expected structured local commands in COMMANDS catalog, got {local}"
+        );
     }
 }

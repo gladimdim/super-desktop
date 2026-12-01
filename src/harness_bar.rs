@@ -12,62 +12,17 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// Display name and icon of one harness. One source of truth so the local HUD
-/// and a remote host's bar cannot label the same harness differently.
+/// Display name and icon of one harness. Derived from `tmux::registry` so
+/// local HUD, remote host bar, and launcher settings share one source of truth.
 pub fn harness_label(key: &str) -> (&'static str, &'static str) {
-    match key {
-        "antigravity" => ("Antigravity", "🌌"),
-        "claude" => ("Claude", "⚡"),
-        "codex" => ("Codex", "🤖"),
-        "opencode" => ("OpenCode", "🔮"),
-        "grok" => ("Grok", "🚀"),
-        "reasonix" => ("Reasonix", "🧭"),
-        "dsh" => ("DeepSeek", "🐋"),
-        "aider" => ("Aider", "🧠"),
-        "gemini" => ("Gemini", "✦"),
-        "hermes" => ("Hermes", "🪽"),
-        "pi" => ("Pi", "🥧"),
-        "openclaw" => ("OpenClaw", "🦞"),
-        "goose" => ("Goose", "🪿"),
-        "qwen" => ("Qwen", "🌟"),
-        "crush" => ("Crush", "💘"),
-        "kimi" => ("Kimi", "🌙"),
-        "kiro" => ("Kiro", "🧰"),
-        "cursor" => ("Cursor", "🎯"),
-        "amp" => ("Amp", "🔌"),
-        "copilot" => ("Copilot", "🛸"),
-        "herder" => ("Herder", "🐑"),
-        _ => ("Shell", "💻"),
-    }
+    let cfg = crate::tmux::get_agent_config(key);
+    (cfg.short_label, cfg.icon)
 }
 
-/// What launching this harness does. The flags are applied by the machine that
-/// runs the harness, so the same wording is true on either side.
+/// What launching this harness does. Derived from `tmux::registry` so tooltips
+/// stay in sync with launcher definitions.
 pub fn harness_tooltip(key: &str) -> &'static str {
-    match key {
-        "antigravity" => "Launch Antigravity CLI (--dangerously-skip-permissions)",
-        "claude" => "Launch Claude Code (--dangerously-skip-permissions)",
-        "codex" => "Launch OpenAI Codex (--dangerously-bypass-approvals-and-sandbox)",
-        "opencode" => "Launch OpenCode (--auto)",
-        "grok" => "Launch Grok CLI (--dangerously-skip-permissions)",
-        "reasonix" => "Launch Reasonix (reasonix code, else npx -y reasonix code)",
-        "dsh" => "Launch DeepSeek Harness (dsh-tui)",
-        "aider" => "Launch Aider (--yes-always)",
-        "gemini" => "Launch Gemini CLI (no longer maintained; Antigravity replaces it)",
-        "hermes" => "Launch Hermes Agent",
-        "pi" => "Launch Pi coding agent",
-        "openclaw" => "Launch OpenClaw TUI connected to its gateway",
-        "goose" => "Launch Goose interactive session",
-        "qwen" => "Launch Qwen Code",
-        "crush" => "Launch Crush coding agent",
-        "kimi" => "Launch Kimi Code",
-        "kiro" => "Launch Kiro CLI",
-        "cursor" => "Launch Cursor Agent CLI",
-        "amp" => "Launch Amp CLI",
-        "copilot" => "Launch GitHub Copilot CLI",
-        "herder" => "Launch Herder job worker (not an interactive chat)",
-        _ => "Launch Terminal Shell",
-    }
+    crate::tmux::get_agent_config(key).tooltip
 }
 
 /// Launch one harness on whichever machine owns it.

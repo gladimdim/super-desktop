@@ -33,26 +33,52 @@ pub fn open(harness: &str, folder: &std::path::Path, request: Option<String>) ->
     Ok(())
 }
 
-/// Opens a read-only plugin review card without permission-bypass flags on Claude/Codex,
-/// or falls back to rejecting unsafe raw shells.
-pub fn open_readonly_review(harness: &str, folder: &std::path::Path, request: String) -> Result<(), String> {
-    if matches!(harness, "shell" | "herder") {
-        return Err("Plugins can only be reviewed by an AI coding agent, not a raw shell.".into());
-    }
-    let folder_str = folder.to_str().ok_or("the plugin folder's path is not UTF-8")?;
-    let readonly_cmd = match harness {
-        "claude" => Some(
-            "claude --permission-mode plan --allowedTools Read,Glob,Grep --setting-sources \"\" --strict-mcp-config",
-        ),
-        "codex" => Some("codex --sandbox read-only --ask-for-approval on-request"),
-        _ => None,
-    };
-    let session = match super::api::open_custom_card(harness, folder_str, readonly_cmd) {
-        Some(res) => res?,
-        None => {
-            let hooks = super::api::hooks().ok_or("SUPER DESKTOP is still starting")?;
-            (hooks.open_card)(harness, folder_str)?
+/// Harnesses that support a verified read-only sandbox for reviewing untrusted plugins.
+pub const READONLY_REVIEW_HARNESSES: &[&str] = &["claude", "codex"];
+
+/// Returns the preferred installed/offered harness that supports verified read-only review.
+pub fn preferred_readonly_reviewer() -> Option<String> {
+    let offered: Vec<String> = super::api::hooks()
+        .map(|h| (h.harnesses)())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|h| h["id"].as_str().map(str::to_owned))
+        .collect();
+    for candidate in READONLY_REVIEW_HARNESSES {
+        if offered.iter().any(|id| id == candidate) {
+            return Some((*candidate).to_owned());
         }
+    }
+    READONLY_REVIEW_HARNESSES
+        .iter()
+        .copied()
+        .find(|bin| crate::tmux::which(bin).is_some())
+        .map(str::to_owned)
+}
+
+/// Opens a read-only plugin review card with strict read-only/no-MCP flags.
+/// Fails closed for harnesses that lack a verified read-only review mode so
+/// untrusted plugin code can never trigger unrestricted agent execution.
+pub fn open_readonly_review(harness: &str, folder: &std::path::Path, request: String) -> Result<(), String> {
+    let readonly_cmd = match harness {
+        "claude" => {
+            "claude --permission-mode plan --allowedTools Read,Glob,Grep --setting-sources \"\" --strict-mcp-config"
+        }
+        "codex" => {
+            "codex --sandbox read-only --ask-for-approval on-request --ignore-user-config --ignore-rules -c mcp_servers={}"
+        }
+        _ => {
+            return Err(
+                "Read-only plugin review requires Claude Code or Codex so untrusted plugin files cannot run commands."
+                    .into(),
+            );
+        }
+    };
+    let folder_str = folder.to_str().ok_or("the plugin folder's path is not UTF-8")?;
+    let session = match super::api::open_custom_card(harness, folder_str, Some(readonly_cmd)) {
+        Some(res) => res?,
+        None => return Err("SUPER DESKTOP is still starting".into()),
     };
     let harness = harness.to_owned();
     std::thread::Builder::new()

@@ -1,7 +1,6 @@
 use gtk4::prelude::*;
 use gtk4::{Align, Image, Label, Orientation, ProgressBar, Separator};
 use serde_json::Value;
-use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -112,12 +111,16 @@ fn usage_dir() -> PathBuf {
     crate::state::home_dir().join(".local/state/omarchy/agents/usage")
 }
 
+const MAX_USAGE_JSON_BYTES: usize = 256 * 1024;
+
+fn read_usage_json_file(path: &std::path::Path) -> Option<Value> {
+    let bytes = super_desktop::platform::fs::read_private_bounded(path, MAX_USAGE_JSON_BYTES, false).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.is_object().then_some(value)
+}
+
 fn read_usage_value(dir: &PathBuf, id: &str) -> Option<(&'static str, Value)> {
-    let read = |candidate: &str| {
-        let raw = fs::read_to_string(dir.join(format!("{candidate}.json"))).ok()?;
-        let value: Value = serde_json::from_str(&raw).ok()?;
-        value.is_object().then_some(value)
-    };
+    let read = |candidate: &str| read_usage_json_file(&dir.join(format!("{candidate}.json")));
     if let Some(value) = read(id) {
         let static_id: &'static str = match id {
             "codex" => "codex",
@@ -359,9 +362,8 @@ pub fn load_usage(id: &str) -> Option<ProviderUsage> {
 }
 
 fn load_usage_direct(dir: &std::path::Path, id: &str) -> Option<ProviderUsage> {
-    let content = fs::read_to_string(dir.join(format!("{id}.json"))).ok()?;
-    let v: Value = serde_json::from_str(&content).ok()?;
-    v.is_object().then(|| parse_provider_usage(id, &v))
+    let v = read_usage_json_file(&dir.join(format!("{id}.json")))?;
+    Some(parse_provider_usage(id, &v))
 }
 
 fn live_limits_to_usage(limits: &[crate::antigravity_usage::LiveLimit]) -> Vec<UsageLimit> {
@@ -482,9 +484,7 @@ fn apply_agy_live_to_snapshots(
 
 fn load_usage_in(dir: &std::path::Path, id: &str) -> Option<ProviderUsage> {
     let parse = |candidate: &str| -> Option<Value> {
-        let content = fs::read_to_string(dir.join(format!("{candidate}.json"))).ok()?;
-        let v: Value = serde_json::from_str(&content).ok()?;
-        v.is_object().then_some(v)
+        read_usage_json_file(&dir.join(format!("{candidate}.json")))
     };
     let v = parse(id).or_else(|| usage_fallback_id(id).and_then(parse))?;
     Some(parse_provider_usage(id, &v))
@@ -832,6 +832,7 @@ mod tests {
     }
 
     use super::*;
+    use std::fs;
 
     #[test]
     fn test_usage_id_mapping() {

@@ -15,8 +15,8 @@ pub use crate::terminal_text::strip_terminal_escapes;
 
 #[allow(unused_imports)]
 pub use registry::{
-    detect_harness_command, detect_harnesses, get_agent_config, harness_binary,
-    harness_command_with, is_owned_session, resolve_command, retired_successor,
+    canonical_harness_key, detect_harness_command, detect_harnesses, get_agent_config,
+    harness_binary, harness_command_with, is_owned_session, resolve_command, retired_successor,
     AgentConfig, HarnessInfo, HARNESS_KEYS, RETIRED_HARNESSES,
 };
 pub(crate) use registry::which;

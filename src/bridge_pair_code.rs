@@ -111,7 +111,50 @@ fn seal(key: &[u8], request_id: &str, plaintext: &[u8]) -> (String, String) {
 }
 
 pub(super) fn handle(stream: &mut Connection, method: &str, path: &str, body: &Value, now: f64) {
-    let mut codes = state().lock().unwrap();
+    if (method, path) == ("POST", "/api/v1/pair/code/confirm") {
+        let Some(code) = body["code"].as_str().and_then(normalize_code) else {
+            return reply_error(stream, 400, Envelope::Plain, "invalid_code");
+        };
+        // Snapshot unsealed candidates under a brief lock, then run PBKDF2
+        // outside the mutex so concurrent `/pair/code/*` calls are never blocked.
+        let candidates: Vec<(String, Vec<u8>, String)> = {
+            let mut codes = state().lock().unwrap_or_else(|e| e.into_inner());
+            codes.entries.retain(|r| r.expires > now);
+            codes
+                .entries
+                .iter()
+                .filter(|r| r.sealed.is_none())
+                .map(|r| (r.id.clone(), r.nonce.clone(), r.commit.clone()))
+                .collect()
+        };
+        let Some((matched_id, key)) = candidates.into_iter().find_map(|(id, nonce, commit)| {
+            let key = derive_key(&code, &nonce);
+            security::equal(&commitment(&key), &commit).then_some((id, key))
+        }) else {
+            return reply_error(stream, 404, Envelope::Plain, "no_matching_device");
+        };
+        let mut codes = state().lock().unwrap_or_else(|e| e.into_inner());
+        codes.entries.retain(|r| r.expires > now);
+        let Some(request) = codes
+            .entries
+            .iter_mut()
+            .find(|r| r.id == matched_id && r.sealed.is_none())
+        else {
+            return reply_error(stream, 404, Envelope::Plain, "no_matching_device");
+        };
+        let secret = random_hex(24);
+        let invitation = json!({"v":3,"host":lan_ip(),"port":BRIDGE_PORT,
+            "fingerprint":security::fingerprint(),"secret":secret,"expiresIn":300});
+        *INVITATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Invitation {
+            secret,
+            expires: now + 300.0,
+            preapproved: true,
+        });
+        request.sealed = Some(seal(&key, &request.id, invitation.to_string().as_bytes()));
+        return reply_json(stream, 200, &json!({"status":"ready","deviceName":request.device}));
+    }
+
+    let mut codes = state().lock().unwrap_or_else(|e| e.into_inner());
     codes.entries.retain(|r| r.expires > now);
     match (method, path) {
         ("POST", "/api/v1/pair/code/open") => {
@@ -129,23 +172,6 @@ pub(super) fn handle(stream: &mut Connection, method: &str, path: &str, body: &V
             reply_json(stream, 200, &json!({"open":codes.window_until > now,
                 "expiresIn":(codes.window_until - now).max(0.0).ceil() as u64,"requests":requests}));
         }
-        ("POST", "/api/v1/pair/code/confirm") => {
-            let Some(code) = body["code"].as_str().and_then(normalize_code) else {
-                return reply_error(stream, 400, Envelope::Plain, "invalid_code");
-            };
-            let Some((request, key)) = codes.entries.iter_mut().filter(|r| r.sealed.is_none()).find_map(|r| {
-                let key = derive_key(&code, &r.nonce);
-                security::equal(&commitment(&key), &r.commit).then_some((r, key))
-            }) else {
-                return reply_error(stream, 404, Envelope::Plain, "no_matching_device");
-            };
-            let secret = random_hex(24);
-            let invitation = json!({"v":3,"host":lan_ip(),"port":BRIDGE_PORT,
-                "fingerprint":security::fingerprint(),"secret":secret,"expiresIn":300});
-            *INVITATION.lock().unwrap() = Some(Invitation { secret, expires: now + 300.0, preapproved: true });
-            request.sealed = Some(seal(&key, &request.id, invitation.to_string().as_bytes()));
-            reply_json(stream, 200, &json!({"status":"ready","deviceName":request.device}));
-        }
         ("POST", "/api/v1/pair/code") => {
             if codes.window_until <= now {
                 return reply_error(stream, 403, Envelope::Plain, "pairing_code_mode_off");
@@ -160,7 +186,7 @@ pub(super) fn handle(stream: &mut Connection, method: &str, path: &str, body: &V
                 .chars().filter(|c| !c.is_control()).take(64).collect();
             let device_id = device_id(body);
             let blocked = {
-                let mut paired = pair_state().lock().unwrap();
+                let mut paired = pair_state().lock().unwrap_or_else(|e| e.into_inner());
                 paired.refresh();
                 paired.cfg.rejected.iter().any(|r| r.matches(&device_id, &device, &peer))
             };
@@ -179,14 +205,17 @@ pub(super) fn handle(stream: &mut Connection, method: &str, path: &str, body: &V
             let wanted = body["requestId"].as_str().unwrap_or("");
             let Some(request) = codes
                 .entries
-                .iter()
+                .iter_mut()
                 .find(|r| !wanted.is_empty() && security::equal(&r.id, wanted))
             else {
                 return reply_error(stream, 404, Envelope::Plain, "request_expired");
             };
             let result = match &request.sealed {
                 None => json!({"status":"pending"}),
-                Some((sealed, tag)) => json!({"status":"ready","box":sealed,"mac":tag}),
+                Some((sealed, tag)) => {
+                    request.expires = request.expires.min(now + DELIVERED_GRACE_SECS);
+                    json!({"status":"ready","box":sealed,"mac":tag})
+                }
             };
             reply_json(stream, 200, &result);
         }

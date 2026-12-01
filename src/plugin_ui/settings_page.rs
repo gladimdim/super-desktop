@@ -228,9 +228,12 @@ impl Page {
                     plugin = dir.display()
                 );
                 let result = paths::ensure_private_dir(&workdir).map_err(|e| e.to_string()).and_then(|()| {
-                    match super::create::preferred_harness() {
+                    match super::agent::preferred_readonly_reviewer() {
                         Some(harness) => super::agent::open_readonly_review(&harness, &workdir, request),
-                        None => Err("No AI agent is offered in the top bar.".into()),
+                        None => Err(
+                            "Read-only plugin review requires Claude Code or Codex installed so untrusted plugin files cannot execute commands."
+                                .into(),
+                        ),
                     }
                 });
                 match result {

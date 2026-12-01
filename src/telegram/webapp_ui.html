@@ -418,15 +418,15 @@ label.field select { width: 100%; margin-top: 4px; padding: 9px 10px; border-rad
     return out;
   }
 
-  async function apiFetch(path, opts = {}) {
+  async function apiFetch(path, opts = {}, retried = false) {
     const headers = Object.assign({}, opts.headers || {});
     if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
     if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const res = await fetch(path, Object.assign({}, opts, { headers }));
-    if (res.status === 401 && path !== '/api/auth') {
+    if (res.status === 401 && path !== '/api/auth' && !retried) {
       state.token = null;
       await authenticate();
-      if (state.token) return apiFetch(path, opts);
+      if (state.token) return apiFetch(path, opts, true);
     }
     const text = await res.text();
     let json = null;

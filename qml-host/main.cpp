@@ -318,9 +318,9 @@ class SdApi : public QObject {
     // Whether the overlay is on screen; visibleChanged(visible) follows it.
     Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged)
 public:
-    SdApi(QJSEngine *js, QString pluginDir, QString pluginId, QString surfaceId, bool connected)
+    SdApi(QJSEngine *js, QString pluginDir, QString pluginId, QString surfaceId, bool connected, bool checkOnly = false)
         : m_js(js), m_pluginDir(pluginDir), m_pluginId(pluginId), m_surfaceId(surfaceId),
-          m_connected(connected), m_valuesJs(js->newObject()) {}
+          m_connected(connected), m_checkOnly(checkOnly), m_valuesJs(js->newObject()) {}
 
     QVariantMap theme() const { return m_theme; }
     QString pluginDir() const { return m_pluginDir; }
@@ -501,6 +501,10 @@ public:
     // Starts `argv` on a pseudo-terminal; returns the Pty or null. Options:
     // {cols, rows, cwd, env: {NAME: value}}. At most 8 per surface.
     Q_INVOKABLE QObject *openPty(const QStringList &argv, const QVariantMap &options = QVariantMap()) {
+        if (m_checkOnly) {
+            // `plugin check` validates QML without spawning programs.
+            return nullptr;
+        }
         m_ptys.removeAll(nullptr);
         if (m_ptys.size() >= 8) {
             log("sd.openPty: at most 8 terminals per surface");
@@ -523,6 +527,15 @@ public:
     // Runs a program and gives `callback({code, stdout, stderr})` when it ends.
     Q_INVOKABLE void exec(const QStringList &argv, const QJSValue &callback = QJSValue()) {
         if (argv.isEmpty()) return;
+        if (m_checkOnly) {
+            // `plugin check` validates QML without spawning programs.
+            if (callback.isCallable()) {
+                QJSValue cb = callback;
+                cb.call({m_js->toScriptValue(QVariantMap{
+                    {"code", -1}, {"stdout", ""}, {"stderr", "disabled during plugin check"}})});
+            }
+            return;
+        }
         if (m_activeExecs >= 16) {
             if (callback.isCallable()) {
                 QJSValue cb = callback;
@@ -661,6 +674,7 @@ private:
     int m_activeExecs = 0;
     QString m_pluginDir, m_pluginId, m_surfaceId, m_instanceId;
     bool m_connected;
+    bool m_checkOnly = false;
     QVariantMap m_theme;
     QVariantMap m_values;
     QJSValue m_valuesJs;
@@ -698,7 +712,8 @@ static QVariantMap parseTheme(const QString &json) {
 
 class PluginUrlInterceptor : public QQmlAbstractUrlInterceptor {
 public:
-    PluginUrlInterceptor(const QString &pluginDir, const QStringList &systemImportPaths) {
+    PluginUrlInterceptor(const QString &pluginDir, const QStringList &systemImportPaths, bool checkOnly = false)
+        : m_checkOnly(checkOnly) {
         m_pluginRoot = canonicalOrAbs(pluginDir);
         for (const QString &p : systemImportPaths) {
             if (p.startsWith("qrc:") || p.startsWith(':')) continue;
@@ -708,7 +723,8 @@ public:
     }
 
     QUrl intercept(const QUrl &url, DataType type) override {
-        if (type != QmlFile && type != JavaScriptFile && type != QmldirFile) {
+        const bool isCode = (type == QmlFile || type == JavaScriptFile || type == QmldirFile);
+        if (!isCode && !m_checkOnly) {
             return url;
         }
         const QString scheme = url.scheme();
@@ -724,7 +740,7 @@ public:
             }
             return QUrl("qrc:/super-desktop-blocked");
         }
-        // Block remote http(s):// QML/JS imports or loads.
+        // Block remote http(s):// QML/JS imports, and all remote URLs during --check.
         return QUrl("qrc:/super-desktop-blocked");
     }
 
@@ -740,6 +756,7 @@ private:
         return target.startsWith(root.endsWith('/') ? root : root + '/');
     }
 
+    bool m_checkOnly = false;
     QString m_pluginRoot;
     QStringList m_systemRoots;
 };
@@ -748,7 +765,7 @@ class Surface : public QObject {
     Q_OBJECT
 public:
     Surface(const QString &qmlFile, const QString &pluginDir, const QString &pluginId,
-            const QString &surfaceId, bool connected, const QVariantMap &theme)
+            const QString &surfaceId, bool connected, const QVariantMap &theme, bool checkOnly = false)
         : m_qmlFile(qmlFile) {
         m_control = new QQuickRenderControl(this);
         m_window = new QQuickWindow(m_control);
@@ -766,13 +783,13 @@ public:
         // Capture Qt's built-in system import roots before adding the plugin folder,
         // then restrict QML/JS/qmldir loads to qrc:/, those system roots, and pluginDir.
         const QStringList systemImports = m_engine->importPathList();
-        m_interceptor = new PluginUrlInterceptor(pluginDir, systemImports);
+        m_interceptor = new PluginUrlInterceptor(pluginDir, systemImports, checkOnly);
         m_engine->addUrlInterceptor(m_interceptor);
         // Plugin-local QML modules and components resolve from the plugin folder.
         m_engine->addImportPath(pluginDir);
         // Components that ship with SUPER DESKTOP (import SuperDesktop.Terminal).
         m_engine->addImportPath("qrc:/qml");
-        m_api = new SdApi(m_engine, pluginDir, pluginId, surfaceId, connected);
+        m_api = new SdApi(m_engine, pluginDir, pluginId, surfaceId, connected, checkOnly);
         m_api->setParent(this);
         m_api->setTheme(theme);
         m_engine->rootContext()->setContextProperty("sd", m_api);
@@ -1508,7 +1525,7 @@ int main(int argc, char **argv) {
     }
     const QVariantMap theme = parseTheme(a.theme);
     Surface surface(QFileInfo(a.qml).absoluteFilePath(), QFileInfo(a.pluginDir).absoluteFilePath(),
-                    a.pluginId, a.surfaceId, a.mode == "serve", theme);
+                    a.pluginId, a.surfaceId, a.mode == "serve", theme, a.mode == "check");
     surface.api()->setDataFile(a.data);
     surface.api()->setInstanceId(a.instanceId);
     const QJsonArray errors = surface.load();

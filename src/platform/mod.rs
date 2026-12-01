@@ -1,4 +1,5 @@
 pub mod display_link;
+pub mod fs;
 pub mod permit;
 pub mod poll;
 pub mod process;

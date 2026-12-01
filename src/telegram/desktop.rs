@@ -645,9 +645,7 @@ impl DesktopBackend for LiveDesktopBackend {
 }
 
 pub fn normalize_telegram_image(bytes: &[u8]) -> Result<Attachment, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let encoded = STANDARD.encode(bytes);
-    let png = crate::prompt_image::normalize(&encoded)?;
+    let png = crate::prompt_image::normalize_bytes(bytes)?;
     Ok(Attachment {
         kind: Kind::Image,
         name: "photo.png".to_string(),

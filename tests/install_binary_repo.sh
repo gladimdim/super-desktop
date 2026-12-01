@@ -405,6 +405,10 @@ esac
 EOF
     cat >"$mock_bin/gpg" <<EOF
 #!/usr/bin/env bash
+if [[ "\$*" == *"--verify"* ]]; then
+    printf '[GNUPG:] VALIDSIG %s 2026-01-01 1767225600 0 4 0 22 8 00 %s\n' "$expected" "$expected"
+    exit 0
+fi
 printf 'pub:-:255:22:%s:1700000000:::-:::scESC::::::23::0:\n' "$expected"
 printf 'fpr:::::::::%s:\n' "$expected"
 EOF
@@ -463,6 +467,10 @@ cp "$WORK_DIR/super-desktop.gpg" "\$out"
 EOF
     cat >"$mock_bin/gpg" <<EOF
 #!/usr/bin/env bash
+if [[ "\$*" == *"--verify"* ]]; then
+    printf '[GNUPG:] VALIDSIG %s 2026-01-01 1767225600 0 4 0 22 8 00 %s\n' "$expected" "$expected"
+    exit 0
+fi
 printf 'pub:-:255:22:%s:1700000000:::-:::scESC::::::23::0:\n' "$expected"
 printf 'fpr:::::::::%s:\n' "$expected"
 EOF
@@ -676,6 +684,10 @@ esac
 EOF
     cat >"$mock_bin/gpg" <<EOF
 #!/usr/bin/env bash
+if [[ "\$*" == *"--verify"* ]]; then
+    printf '[GNUPG:] VALIDSIG %s 2026-01-01 1767225600 0 4 0 22 8 00 %s\n' "$expected" "$expected"
+    exit 0
+fi
 printf 'pub:-:255:22:%s:1700000000:::-:::scESC::::::23::0:\n' "$expected"
 printf 'fpr:::::::::%s:\n' "$expected"
 EOF
@@ -733,5 +745,97 @@ EOF
         bash docs/install/direct-pkg.sh >/dev/null
 }
 case_plain_arch_standalone_scripts
+
+# 12. Pinned package enforces detached GPG signature when fingerprint is configured, and rejects unsafe paths.
+case_pinned_signature_enforced() {
+    REPO_KEY_FINGERPRINT="$REAL_FPR"
+    pacman() {
+        printf 'pacman %s\n' "$*" >>"$WORK_DIR/calls-sig.log"
+        return 0
+    }
+    gpg --batch --yes --detach-sign --output "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst.sig" \
+        "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst"
+    printf 'not-a-valid-signature\n' >"$WORK_DIR/bad.sig"
+
+    # Missing .sig must fail hard (no silent unsigned downgrade).
+    curl() {
+        local out="" url=""
+        while (($# > 0)); do
+            case "$1" in
+            -o) out="$2"; shift 2 ;;
+            --proto|--retry) shift 2 ;;
+            -*) shift ;;
+            *) url="$1"; shift ;;
+            esac
+        done
+        case "$url" in
+        *.pkg.tar.zst) cp "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst" "$out" ;;
+        *SHA256SUMS) cp "$WORK_DIR/SHA256SUMS" "$out" ;;
+        *super-desktop.gpg) cp "$WORK_DIR/super-desktop.gpg" "$out" ;;
+        *) return 22 ;;
+        esac
+    }
+    if (install_pinned_package "v2.1.2" "x86_64") 2>"$WORK_DIR/err-nosig"; then
+        echo "Expected missing .sig to refuse unsigned package" >&2
+        exit 1
+    fi
+    grep -q "Refusing to install unsigned package" "$WORK_DIR/err-nosig"
+
+    # Tampered .sig must fail hard.
+    curl() {
+        local out="" url=""
+        while (($# > 0)); do
+            case "$1" in
+            -o) out="$2"; shift 2 ;;
+            --proto|--retry) shift 2 ;;
+            -*) shift ;;
+            *) url="$1"; shift ;;
+            esac
+        done
+        case "$url" in
+        *.pkg.tar.zst.sig) cp "$WORK_DIR/bad.sig" "$out" ;;
+        *.pkg.tar.zst) cp "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst" "$out" ;;
+        *SHA256SUMS) cp "$WORK_DIR/SHA256SUMS" "$out" ;;
+        *super-desktop.gpg) cp "$WORK_DIR/super-desktop.gpg" "$out" ;;
+        *) return 22 ;;
+        esac
+    }
+    if (install_pinned_package "v2.1.2" "x86_64") 2>"$WORK_DIR/err-badsig"; then
+        echo "Expected bad .sig to fail verification" >&2
+        exit 1
+    fi
+    grep -q "GPG signature verification failed" "$WORK_DIR/err-badsig"
+
+    # Valid detached signature signed by REAL_FPR succeeds.
+    curl() {
+        local out="" url=""
+        while (($# > 0)); do
+            case "$1" in
+            -o) out="$2"; shift 2 ;;
+            --proto|--retry) shift 2 ;;
+            -*) shift ;;
+            *) url="$1"; shift ;;
+            esac
+        done
+        case "$url" in
+        *.pkg.tar.zst.sig) cp "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst.sig" "$out" ;;
+        *.pkg.tar.zst) cp "$WORK_DIR/super-desktop-bin-2.1.2-1-x86_64.pkg.tar.zst" "$out" ;;
+        *SHA256SUMS) cp "$WORK_DIR/SHA256SUMS" "$out" ;;
+        *super-desktop.gpg) cp "$WORK_DIR/super-desktop.gpg" "$out" ;;
+        *) return 22 ;;
+        esac
+    }
+    install_pinned_package "v2.1.2" "x86_64"
+    grep -q '^sudo pacman -U --noconfirm ' "$WORK_DIR/calls-pinned_sig.log"
+
+    # Unsafe PACMAN_CONF with shell metacharacters is refused.
+    PACMAN_CONF="/etc/pacman.conf;id"
+    if (configure_pacman_repo) 2>"$WORK_DIR/err-badpath"; then
+        echo "Expected unsafe PACMAN_CONF to be refused" >&2
+        exit 1
+    fi
+    grep -q "clean absolute path" "$WORK_DIR/err-badpath"
+}
+run_case pinned_sig case_pinned_signature_enforced
 
 echo "Installer binary and repo checks passed."

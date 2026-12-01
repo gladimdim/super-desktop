@@ -49,7 +49,15 @@ fn target(input: &str) -> Result<(SocketAddr, String), &'static str> {
     };
     let port = url.port_or_known_default().ok_or("invalid_preview_port")?;
     let active_bridge = crate::bridge::ACTIVE_PORT.load(std::sync::atomic::Ordering::Relaxed);
-    if port < 1024 || port == BRIDGE_PORT || (active_bridge > 0 && port == active_bridge) {
+    let mini_app_port = crate::telegram::config::load_config()
+        .ok()
+        .map(|cfg| cfg.mini_app.effective_port());
+    if port < 1024
+        || port == BRIDGE_PORT
+        || (active_bridge > 0 && port == active_bridge)
+        || port == crate::telegram::config::DEFAULT_MINI_APP_PORT
+        || mini_app_port == Some(port)
+    {
         return Err("preview_port_not_allowed");
     }
     let mut path = url.path().to_string();
@@ -78,7 +86,7 @@ impl Registry {
 struct Permit(String);
 impl Drop for Permit {
     fn drop(&mut self) {
-        let mut r = registry().lock().unwrap();
+        let mut r = registry().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(count) = r.tunnels.get_mut(&self.0) {
             *count -= 1;
             if *count == 0 {
@@ -96,7 +104,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request) {
             Ok(v) => v,
             Err(e) => return reply_error(stream, 400, Envelope::Plain, e),
         };
-        let mut r = registry().lock().unwrap();
+        let mut r = registry().lock().unwrap_or_else(|e| e.into_inner());
         r.prune();
         if r.sessions.len() >= MAX_SESSIONS
             || r.sessions.values().filter(|s| s.owner == owner).count() >= DEVICE_SESSIONS
@@ -128,7 +136,7 @@ pub(super) fn handle(stream: &mut Connection, req: &Request) {
         return reply_error(stream, 404, Envelope::Plain, "preview_not_found");
     }
     let (address, active, until, _permit) = {
-        let mut r = registry().lock().unwrap();
+        let mut r = registry().lock().unwrap_or_else(|e| e.into_inner());
         r.prune();
         let Some(s) = r.sessions.get(id).filter(|s| s.owner == owner) else {
             return reply_error(stream, 404, Envelope::Plain, "preview_not_found");
@@ -254,6 +262,8 @@ mod tests {
             "https://localhost:3000",
             "file:///etc/passwd",
             "http://localhost:8759",
+            "http://localhost:7789",
+            "http://127.0.0.1:7789/api/auth",
             "http://localhost:22",
             "http://localhost:0",
             "http://localhost",

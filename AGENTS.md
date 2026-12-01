@@ -236,3 +236,61 @@ remote pan/zoom drag, the slide and the outline-resize tests). Run them only
 with the user's agreement via `SD_GTK_TESTS_ON_DESKTOP=1`, or once a hidden
 large virtual screen (Xvfb) is wired in. Report these skips explicitly. The same
 rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
+
+## Codebase map & feature recipes
+
+### Crate & process boundaries
+
+- **`src/lib.rs` (GTK-free core, compiles with `--no-default-features`)**:
+  Structured CLI (`cli*`), local control wire protocol (`control`,
+  `control_journal`, `control_output`), MCP (`mcp.rs` loaded via `cli.rs`,
+  `mcp_operations`, `mcp_client_tools`, `mcp_settings`), shared `platform::*`
+  (including `platform::fs` for private `0700`/`0600` atomic I/O, bounded
+  `O_NOFOLLOW` reads, and `constant_time_eq`), `plugins::*`, `harness_record`,
+  `session_id`, `session_task`, `terminal_text`, and `preload`. Never import
+  `desktop`-only dependencies (`gtk4`, `vte4`, `reqwest`, `ring`, `chrono`,
+  `shlex`) into `src/lib.rs` modules — CI checks `--no-default-features`.
+- **`src/main.rs` (desktop binary `super-desktop`)**: GTK4/LayerShell overlay,
+  VTE cards (`mini_terminal/`), remote workspace (`remote_terminal.rs`,
+  `peer_*.rs`), editor (`editor/`), settings (`harness_settings/`), plugin UI
+  (`plugin_ui/`), phone/PC bridge (`bridge.rs` + `bridge/` + `bridge_*.rs`),
+  Telegram bot & Mini App (`telegram/`), and tmux integration (`tmux/`).
+- **`src/bin/super-desktop-client.rs`**: Fast GTK-free client entrypoint
+  installed as `super-desktop` for CLI/IPC dispatch without loading GTK.
+- **`qml-host/main.cpp`**: Offscreen Qt Quick host (`sd-qml-host`) built by
+  `scripts/build-qml-host.sh`.
+- **Sockets & daemons**: Legacy UI/IPC uses `super-desktop.sock`; structured
+  CLI/MCP uses `$XDG_RUNTIME_DIR/super-desktop/control-v1.sock`. Background
+  workers are `daemon`, `harness-bridge`, and `telegram-bot`. Note that
+  `src/headless.rs` mirrors startup preference init and legacy socket IPC for
+  headless runs — keep it in step when changing daemon boot/IPC behavior.
+
+### Where to edit for a new feature
+
+| Task | Primary files | Watch out for |
+|---|---|---|
+| **New AI harness** | `src/tmux/registry.rs` (`HARNESS_KEYS`, `get_agent_config` — single source of truth for label, icon, tooltip, commands, default args; use `canonical_harness_key` for aliases); `assets/logos/` + `src/brand.rs`; optional: `src/slash_commands.rs`, `src/tmux/resume.rs`, `src/tmux/status.rs`, `src/usage.rs`, `src/prompt_attachments.rs` | `src/harness_bar.rs` derives labels/tooltips from `tmux::registry`; check `cargo test card_title_` if adding prompt/transcript parsing. |
+| **New CLI / control / MCP command** | `src/control.rs` (`METHODS` + `Command` variant); `src/cli.rs` (`COMMANDS` + `LIVE` dispatch) + `src/cli_<family>.rs`; `src/main.rs` (`control_handler`) + `src/control_<family>.rs` / `src/window/cli*.rs`; `src/mcp_operations.rs` (schema-derived MCP projection) or `src/mcp.rs`; `CLI.md` | `cli::tests::wire_schema_contains_all_local_methods_and_strict_requests` enforces `Command <-> METHODS` symmetry. Regenerate `docs/cli.html` with `python3 scripts/render-cli-reference.py` after editing `CLI.md`. |
+| **New preference or Settings page** | Preference: `src/state.rs` (`AppState` with `#[serde(default)]`), `src/harness_settings/`, `src/window/cli_preferences.rs`, plus `src/main.rs` & `src/headless.rs` if applied on boot. Page: `src/harness_settings/` + `src/harness_settings.rs` (`SettingsPage`) + `src/harness_settings/home_page.rs` | Keep `src/window/cli_preferences.rs` allowlist and live-apply match in sync with `AppState`. |
+| **Toolbar or card action** | Local bar: `src/window.rs` + `src/window/top_bar.rs`; remote bar: `src/machine_selector.rs`; cards: `src/mini_terminal.rs` + `src/window/cards.rs` (+ `src/remote_terminal.rs` if remote); CSS: `src/styles.rs` | Always run `cargo test toolbar_` after any toolbar/workspace layout change. |
+| **New Telegram command** | `src/telegram/router.rs` (`BOT_COMMANDS` + `handle_command`; `/help` is derived from `BOT_COMMANDS`), `src/telegram/desktop.rs` (`DesktopBackend`), `src/telegram/tests.rs` | Respect `cfg.permissions.*` and secret redaction (`src/telegram/redact.rs`). |
+| **New plugin `sd.call` method** | `src/plugin_ui/api.rs` (`call`/`call_async` + `SUPPORTED_METHODS`), `src/window/plugin_hooks.rs` if overlay state is needed, `skills/super-desktop-plugin/SKILL.md` + examples | Plugin API 1 is additive only; run `cargo test plugins_`. |
+| **Private files / secrets** | `super_desktop::platform::fs` (`ensure_private_dir`, `verify_private_dir`, `atomic_write_private`, `read_private_bounded`, `constant_time_eq`) | Never write private state with plain `std::fs::write` or fall back to world-writable `/tmp`. |
+
+### Runtime pitfalls & verification commands
+
+- **`panic = "abort"` in release builds (`Cargo.toml`)**: Never leave
+  `.lock().unwrap()` on shared mutexes in daemon/worker paths (use
+  `.unwrap_or_else(|e| e.into_inner())`), and never hold a `RefCell` borrow
+  across a synchronous GTK signal callback.
+- **`LD_PRELOAD` hygiene (`src/preload.rs`)**: `gtk4-layer-shell` is stripped
+  from `LD_PRELOAD` at process start so child terminals do not inherit it, and
+  re-applied explicitly when spawning the overlay daemon.
+- **Core checks before finishing a change**:
+  - `cargo test --locked --no-default-features` (verifies GTK-free `lib` + `super-desktop-client`)
+  - `cargo clippy --all-targets`
+  - `cargo test --lib` and `cargo test --bin super-desktop`
+  - Targeted invariants: `cargo test toolbar_`, `cargo test card_title_`, `cargo test test_isolation`, `cargo test plugins_`
+  - After editing `qml-host/`: `scripts/build-qml-host.sh debug`
+  - After editing `CLI.md`: `python3 scripts/render-cli-reference.py --check`
+  - After editing `install.sh` / `docs/install/*.sh`: `bash tests/install_binary_repo.sh`

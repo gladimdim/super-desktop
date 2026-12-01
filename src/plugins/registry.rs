@@ -6,8 +6,9 @@
 //! Listing is not a review: an installed plugin still waits for approval.
 use super::{manifest, paths};
 use serde_json::Value;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 pub const DEFAULT_URL: &str = "https://raw.githubusercontent.com/gladimdim/super-desktop-plugins/main/registry.json";
 /// The registry format this SUPER DESKTOP reads.
@@ -145,35 +146,86 @@ pub fn cached() -> Option<(Vec<Entry>, u64)> {
     parse(&text).ok().map(|(entries, _)| (entries, when))
 }
 
+/// Fetches `url` via `curl`, restricting protocols/redirects and enforcing a hard
+/// streaming byte limit even on chunked responses without `Content-Length`.
+fn curl_read_bounded(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--max-time",
+        "20",
+        "--max-filesize",
+        &max_bytes.to_string(),
+    ]);
+    if url.starts_with("https://") {
+        cmd.args(["--proto", "=https", "--proto-redir", "=https"]);
+    } else if url.starts_with("http://") {
+        cmd.args(["--proto", "=http,https", "--proto-redir", "=http,https"]);
+    } else {
+        return Err("unsupported URL scheme".to_owned());
+    }
+    let mut child = cmd
+        .args(["--", url])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run curl ({e}); install curl to see the plugin list"))?;
+
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "cannot read curl output".to_owned())?;
+    let stderr = child.stderr.take();
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(err) = stderr {
+            let _ = err.take(8192).read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let mut body = Vec::new();
+    let read_res = stdout.by_ref().take(max_bytes as u64 + 1).read_to_end(&mut body);
+    if body.len() > max_bytes {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
+        return Err(format!("response exceeds the {max_bytes}-byte size limit"));
+    }
+    drop(stdout);
+    let status = child
+        .wait()
+        .map_err(|e| format!("failed waiting for curl: {e}"))?;
+    let err_bytes = stderr_handle.join().unwrap_or_default();
+    if let Err(e) = read_res {
+        return Err(format!("could not read response: {e}"));
+    }
+    if !status.success() {
+        return Err(String::from_utf8_lossy(&err_bytes).trim().to_owned());
+    }
+    Ok(body)
+}
+
 /// Fetches the list now (blocking: run it off the GTK thread), keeps a copy,
 /// and returns it with the names of entries left out.
 pub fn fetch() -> Result<(Vec<Entry>, Vec<String>), String> {
     let from = source();
     let text = if from.starts_with("https://") || from.starts_with("http://") {
-        let mut cmd = Command::new("curl");
-        cmd.args(["--fail", "--silent", "--show-error", "--location", "--max-time", "20", "--max-filesize", &MAX_BYTES.to_string()]);
-        if from.starts_with("https://") {
-            cmd.args(["--proto", "=https", "--proto-redir", "=https"]);
-        }
-        let out = cmd.args(["--", &from])
-            .output()
-            .map_err(|e| format!("cannot run curl ({e}); install curl to see the plugin list"))?;
-        if !out.status.success() {
-            return Err(format!("could not get the plugin list: {}", String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        if out.stdout.len() > MAX_BYTES {
-            return Err("the plugin list exceeds the 1 MiB size limit".to_owned());
-        }
-        String::from_utf8(out.stdout).map_err(|_| "the plugin list is not text".to_owned())?
+        let bytes = curl_read_bounded(&from, MAX_BYTES)
+            .map_err(|e| format!("could not get the plugin list: {e}"))?;
+        String::from_utf8(bytes).map_err(|_| "the plugin list is not text".to_owned())?
     } else {
         std::fs::read_to_string(&from).map_err(|e| format!("cannot read {from}: {e}"))?
     };
     let parsed = parse(&text)?;
     let path = cache_path();
-    if let Some(dir) = path.parent() {
-        let _ = paths::ensure_private_dir(dir);
-    }
-    let _ = std::fs::write(&path, &text);
+    let _ = crate::platform::fs::atomic_write_private(&path, text.as_bytes());
     Ok(parsed)
 }
 
@@ -235,23 +287,20 @@ pub fn preview(entry: &Entry, again: bool) -> Option<PathBuf> {
     let part = dir.join(format!("{}.part", entry.id));
     let _ = std::fs::remove_file(&part);
     let preview_url = entry.preview_url();
-    let mut cmd = Command::new("curl");
-    cmd.args(["--fail", "--silent", "--location", "--max-time", "20", "--max-filesize", &MAX_PREVIEW_BYTES.to_string()]);
-    if preview_url.starts_with("https://") {
-        cmd.args(["--proto", "=https", "--proto-redir", "=https"]);
-    }
-    let fetched = cmd.arg("--output")
-        .arg(&part)
-        .args(["--", &preview_url])
-        .status()
-        .is_ok_and(|s| s.success());
+    let bytes = if let Some(local_path) = preview_url.strip_prefix("file://") {
+        crate::platform::fs::read_private_bounded(std::path::Path::new(local_path), MAX_PREVIEW_BYTES, false).ok()
+    } else {
+        curl_read_bounded(&preview_url, MAX_PREVIEW_BYTES).ok()
+    };
+    let fetched = bytes
+        .is_some_and(|bytes| crate::platform::fs::atomic_write_private(&part, &bytes).is_ok());
     if fetched && is_preview(&part) && std::fs::rename(&part, &path).is_ok() {
         let _ = std::fs::remove_file(&missing);
         return Some(path);
     }
     let _ = std::fs::remove_file(&part);
     let _ = std::fs::remove_file(&path);
-    let _ = std::fs::write(&missing, "");
+    let _ = crate::platform::fs::atomic_write_private(&missing, b"");
     None
 }
 

@@ -57,10 +57,7 @@ pub fn save(plugin: &str, surface: &str, geometry: Geometry, open: bool) {
         "x": geometry.x, "y": geometry.y, "width": geometry.width, "height": geometry.height, "open": open,
     });
     let path = cards_file(plugin);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(path, saved.to_string());
+    let _ = super_desktop::platform::fs::atomic_write_private(&path, saved.to_string().as_bytes());
 }
 
 /// The key a card instance is saved under: its surface id, then `#n` for

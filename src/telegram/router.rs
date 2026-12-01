@@ -212,6 +212,20 @@ impl Router {
                         now_unix,
                     );
                     if !reply.pending_created {
+                        self.pairing_failures
+                            .retain(|_, (ts, _)| now_unix.saturating_sub(*ts) < 60);
+                        if self.pairing_failures.len() >= 1024
+                            && !self.pairing_failures.contains_key(&from.id)
+                        {
+                            if let Some(oldest_key) = self
+                                .pairing_failures
+                                .iter()
+                                .min_by_key(|(_, (ts, _))| *ts)
+                                .map(|(k, _)| *k)
+                            {
+                                self.pairing_failures.remove(&oldest_key);
+                            }
+                        }
                         let entry = self.pairing_failures.entry(from.id).or_insert((now_unix, 0));
                         if now_unix.saturating_sub(entry.0) >= 60 {
                             *entry = (now_unix, 1);
@@ -544,24 +558,14 @@ impl Router {
                     .as_ref()
                     .map(|f| format!("Forum: <b>{}</b>", escape_html(&f.title)))
                     .unwrap_or_else(|| "Forum: not linked (run /linkforum in a 2-member Forum group)".into());
+                let commands_block = BOT_COMMANDS
+                    .iter()
+                    .map(|(name, desc)| format!("/{name} — {}", escape_html(desc)))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 let html = format!(
                     "<b>SUPER DESKTOP Bot</b>\n{forum_line}\n\n\
-                     <b>Commands:</b>\n\
-                     /app — open Mini Web App (live ANSI terminal)\n\
-                     /cards — list active cards\n\
-                     /dashboard — live workspace &amp; usage\n\
-                     /usage — weekly allowance &amp; provider progress\n\
-                     /status — selected card status\n\
-                     /screen — current screen\n\
-                     /history [N] — scrollback (20–300)\n\
-                     /live — stream live screen output\n\
-                     /keys — quick keys &amp; slash shortcuts\n\
-                     /files — referenced images, files &amp; links\n\
-                     /new — launch harness card\n\
-                     /close — close selected card\n\
-                     /ctrlc /enter /esc — send control key\n\
-                     /sync — sync Forum Topics\n\
-                     /linkforum · /unlinkforum · /unlink\n\n\
+                     <b>Commands:</b>\n{commands_block}\n\n\
                      <b>Permissions:</b> alerts={} · output={} · prompts={} · controls={} · shell={} · launch={} · close={} · files={} · redact={}",
                     on_off(p.notifications),
                     on_off(p.read_output),

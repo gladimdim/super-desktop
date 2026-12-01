@@ -243,13 +243,35 @@ fn has_funnel_enabled(val: &Value) -> bool {
     }
 }
 
+fn value_references_target(val: &Value, target_ip: &str, target_lh: &str) -> bool {
+    match val {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            let matches_host = |host: &str| {
+                trimmed == host
+                    || trimmed == format!("http://{host}")
+                    || trimmed.starts_with(&format!("http://{host}/"))
+                    || trimmed == format!("https://{host}")
+                    || trimmed.starts_with(&format!("https://{host}/"))
+            };
+            matches_host(target_ip) || matches_host(target_lh)
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .any(|v| value_references_target(v, target_ip, target_lh)),
+        Value::Object(map) => map
+            .values()
+            .any(|v| value_references_target(v, target_ip, target_lh)),
+        _ => false,
+    }
+}
+
 fn find_serve_url(val: &Value, listen_port: u16) -> Option<String> {
     let target_ip = format!("127.0.0.1:{listen_port}");
     let target_lh = format!("localhost:{listen_port}");
     let web = val.get("Web")?.as_object()?;
     for (host_port, entry) in web {
-        let ser = serde_json::to_string(entry).unwrap_or_default();
-        if ser.contains(&target_ip) || ser.contains(&target_lh) {
+        if value_references_target(entry, &target_ip, &target_lh) {
             let clean = host_port.trim_end_matches(":443");
             return Some(format!("https://{clean}"));
         }
@@ -404,7 +426,11 @@ struct WsTicketEntry {
 struct SessionStore {
     entries: VecDeque<SessionEntry>,
     ws_tickets: VecDeque<WsTicketEntry>,
+    auth_attempts: VecDeque<u64>,
 }
+
+const AUTH_RATE_LIMIT_WINDOW_SECS: u64 = 60;
+const AUTH_RATE_LIMIT_MAX: usize = 30;
 
 fn bot_token_fingerprint(bot_token: &str) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -413,17 +439,24 @@ fn bot_token_fingerprint(bot_token: &str) -> [u8; 32] {
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    let mut diff = (a.len() ^ b.len()) as u8;
-    let max_len = a.len().max(b.len());
-    for i in 0..max_len {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        diff |= x ^ y;
-    }
-    std::hint::black_box(diff) == 0 && a.len() == b.len()
+    super_desktop::platform::fs::constant_time_eq(a, b)
 }
 
 impl SessionStore {
+    fn check_auth_rate(&mut self, now_unix: u64) -> bool {
+        while let Some(&ts) = self.auth_attempts.front() {
+            if now_unix.saturating_sub(ts) > AUTH_RATE_LIMIT_WINDOW_SECS {
+                self.auth_attempts.pop_front();
+            } else {
+                break;
+            }
+        }
+        if self.auth_attempts.len() >= AUTH_RATE_LIMIT_MAX {
+            return false;
+        }
+        self.auth_attempts.push_back(now_unix);
+        true
+    }
     fn prune_expired(&mut self, now_unix: u64) {
         self.entries.retain(|e| {
             now_unix.saturating_sub(e.last_seen) <= SESSION_TTL_SECS
@@ -580,6 +613,7 @@ impl MiniAppServer {
                                     let _conn_guard = conn_guard;
                                     handle_connection(
                                         stream,
+                                        bound_port,
                                         cfg_reader,
                                         backend,
                                         sessions,
@@ -775,16 +809,29 @@ fn write_http_response(
     );
 }
 
-fn serve_ui_html(stream: &mut TcpStream) {
+fn serve_ui_html(stream: &mut TcpStream, bound_port: u16, cfg: &Config) {
     let Ok(nonce) = super_desktop::control::random_hex(16) else {
         reply_err(stream, 500, "Internal Server Error", "RNG unavailable.");
         return;
     };
     let html = UI_HTML.replace("<script>", &format!("<script nonce=\"{nonce}\">"));
+    let mut connect_src = format!(
+        "'self' ws://127.0.0.1:{bound_port} ws://localhost:{bound_port}"
+    );
+    if let Some(pub_url) = cfg.mini_app.normalized_url() {
+        if let Some((scheme, host)) = split_origin(&pub_url) {
+            let ws_scheme = if scheme.eq_ignore_ascii_case("https") {
+                "wss"
+            } else {
+                "ws"
+            };
+            connect_src.push_str(&format!(" {ws_scheme}://{host}"));
+        }
+    }
     let csp = format!(
         "default-src 'self'; script-src 'nonce-{nonce}' https://telegram.org; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-         connect-src 'self' ws: wss:; base-uri 'none'; object-src 'none'; \
+         connect-src {connect_src}; base-uri 'none'; object-src 'none'; \
          form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org;"
     );
     write_http_response_with_headers(
@@ -836,7 +883,43 @@ fn split_origin(origin: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn allowed_origin(headers: &BTreeMap<String, String>, cfg: &Config) -> bool {
+fn is_loopback_host_for_port(host: &str, bound_port: u16) -> bool {
+    let h = host.trim();
+    h.eq_ignore_ascii_case(&format!("127.0.0.1:{bound_port}"))
+        || h.eq_ignore_ascii_case(&format!("localhost:{bound_port}"))
+        || h.eq_ignore_ascii_case(&format!("[::1]:{bound_port}"))
+        || (bound_port == 80
+            && (h.eq_ignore_ascii_case("127.0.0.1")
+                || h.eq_ignore_ascii_case("localhost")
+                || h.eq_ignore_ascii_case("[::1]")))
+}
+
+fn allowed_host(host: &str, bound_port: u16, cfg: &Config) -> bool {
+    let h = host.trim();
+    if h.is_empty() {
+        return false;
+    }
+    if is_loopback_host_for_port(h, bound_port) {
+        return true;
+    }
+    if let Some(pub_url) = cfg.mini_app.normalized_url() {
+        if let Some((p_scheme, p_host)) = split_origin(&pub_url) {
+            if h.eq_ignore_ascii_case(p_host) {
+                return true;
+            }
+            if p_scheme.eq_ignore_ascii_case("https") {
+                let p_stripped = p_host.strip_suffix(":443").unwrap_or(p_host);
+                let h_stripped = h.strip_suffix(":443").unwrap_or(h);
+                if h_stripped.eq_ignore_ascii_case(p_stripped) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn allowed_origin(headers: &BTreeMap<String, String>, bound_port: u16, cfg: &Config) -> bool {
     if let Some(sfs) = headers.get("sec-fetch-site") {
         if sfs.eq_ignore_ascii_case("cross-site") {
             return false;
@@ -855,9 +938,7 @@ fn allowed_origin(headers: &BTreeMap<String, String>, cfg: &Config) -> bool {
             }
         }
     }
-    headers
-        .get("host")
-        .is_some_and(|h| h.eq_ignore_ascii_case(o_host))
+    o_scheme.eq_ignore_ascii_case("http") && is_loopback_host_for_port(o_host, bound_port)
 }
 
 fn redact_card_field(raw: &str, cfg: &Config) -> String {
@@ -1051,6 +1132,7 @@ fn build_bootstrap_json(cfg: &Config, backend: &dyn DesktopBackend) -> Value {
 
 fn handle_connection(
     mut stream: TcpStream,
+    bound_port: u16,
     cfg_reader: Arc<dyn Fn() -> Config + Send + Sync>,
     backend: Arc<dyn DesktopBackend + Send + Sync>,
     sessions: Arc<Mutex<SessionStore>>,
@@ -1060,8 +1142,16 @@ fn handle_connection(
         return;
     };
     let cfg = cfg_reader();
+    if !req
+        .headers
+        .get("host")
+        .is_some_and(|h| allowed_host(h, bound_port, &cfg))
+    {
+        reply_err(&mut stream, 403, "Forbidden", "Invalid Host header.");
+        return;
+    }
     if req.method == "GET" && (req.path == "/" || req.path == "/index.html") {
-        serve_ui_html(&mut stream);
+        serve_ui_html(&mut stream, bound_port, &cfg);
         return;
     }
     if req.method == "GET" && req.path == "/health" {
@@ -1088,14 +1178,31 @@ fn handle_connection(
         return;
     };
 
-    if (req.method != "GET" && req.method != "HEAD") || req.path.starts_with("/ws/terminal/") {
-        if !allowed_origin(&req.headers, &cfg) {
+    if (req.method != "GET" && req.method != "HEAD")
+        || req.path.starts_with("/ws/terminal/")
+        || req.path.starts_with("/api/")
+    {
+        if !allowed_origin(&req.headers, bound_port, &cfg) {
             reply_err(&mut stream, 403, "Forbidden", "Cross-origin request rejected.");
             return;
         }
     }
 
     if req.method == "POST" && req.path == "/api/auth" {
+        let now = unix_now();
+        if !sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .check_auth_rate(now)
+        {
+            reply_err(
+                &mut stream,
+                429,
+                "Too Many Requests",
+                "Too many authentication attempts. Try again shortly.",
+            );
+            return;
+        }
         let Some(body_bytes) = read_http_body(&mut stream, &req, MAX_JSON_BODY_BYTES, 10) else {
             reply_err(&mut stream, 400, "Bad Request", "Invalid or oversized auth body.");
             return;
@@ -1109,7 +1216,6 @@ fn handle_connection(
             reply_err(&mut stream, 400, "Bad Request", "Expected JSON {initData}.");
             return;
         };
-        let now = unix_now();
         let verified = match verify_init_data(
             &body.init_data,
             &cfg.bot_token,
@@ -1475,7 +1581,12 @@ fn handle_connection(
                 reply_err(&mut stream, 400, "Bad Request", "Invalid base64 payload.");
                 return;
             };
-            if raw_bytes.len() > MAX_TOTAL {
+            let max_raw = if body.is_image {
+                crate::prompt_image::MAX_IMAGE
+            } else {
+                MAX_TOTAL
+            };
+            if raw_bytes.len() > max_raw {
                 reply_err(&mut stream, 413, "Payload Too Large", "Attachment exceeds size limit.");
                 return;
             }
@@ -1555,6 +1666,7 @@ fn run_ws_stream(
     let stream_started = Instant::now();
     let mut last_ping = Instant::now();
     let mut last_payload = String::new();
+    let mut first_attempt = true;
     let mut last_auth_check = Instant::now() - Duration::from_secs(10);
     while !stop.load(Ordering::SeqCst) {
         if stream_started.elapsed() >= Duration::from_secs(WS_MAX_LIFETIME_SECS) {
@@ -1566,7 +1678,7 @@ fn run_ws_stream(
         while let Ok(ev) = rx.try_recv() {
             pending.push(ev);
         }
-        if pending.is_empty() && !last_payload.is_empty() {
+        if pending.is_empty() && !first_attempt {
             if let Ok(ev) = rx.recv_timeout(Duration::from_millis(120)) {
                 pending.push(ev);
                 while let Ok(more) = rx.try_recv() {
@@ -1658,6 +1770,7 @@ fn run_ws_stream(
             let _ = crate::ws::write_close(&mut stream, 1000, "card_closed");
             break;
         };
+        first_attempt = false;
         if let Ok(raw) = backend.capture_ansi_screen(card_id, 200) {
             let ansi = redact_ansi_preserving(&raw, &cfg.bot_token, cfg.permissions.redact_secrets);
             let frame = serde_json::to_string(&json!({

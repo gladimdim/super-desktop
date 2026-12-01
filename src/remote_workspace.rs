@@ -24,12 +24,20 @@ impl Selection {
 }
 
 pub fn validate(snapshot: &WorkspaceSnapshot) -> Result<(), &'static str> {
+    const MAX_COORD: i32 = 65_536;
+    const MAX_TITLE: usize = 512;
+    const MAX_SHORT_FIELD: usize = 128;
+    const MAX_HARNESS_TYPES: usize = 64;
     let local = &snapshot.local;
-    if local.folders.len() > crate::desktop_protocol::MAX_FOLDERS
+    if local.epoch.len() > crate::desktop_protocol::MAX_EPOCH
+        || local.workspace.len() > crate::desktop_protocol::MAX_WORKSPACE
+        || local.folders.len() > crate::desktop_protocol::MAX_FOLDERS
         || local
             .folders
             .iter()
             .any(|folder| folder.len() > crate::desktop_protocol::MAX_WORKSPACE)
+        || local.harness_types.len() > MAX_HARNESS_TYPES
+        || local.visible_harnesses.len() > MAX_HARNESS_TYPES
         || local.canvas.width == 0
         || local.canvas.height == 0
         || local.canvas.width > 32768
@@ -41,10 +49,19 @@ pub fn validate(snapshot: &WorkspaceSnapshot) -> Result<(), &'static str> {
     {
         return Err("invalid_remote_layout");
     }
+    let coord_ok = |v: i32| (-MAX_COORD..=MAX_COORD).contains(&v);
     let mut ids = std::collections::HashSet::new();
     for card in &local.cards {
-        if card.card_id.is_empty()
+        if !crate::desktop_protocol::valid_card_id(&card.card_id)
             || !ids.insert(&card.card_id)
+            || card.title.len() > MAX_TITLE
+            || card.workspace.len() > crate::desktop_protocol::MAX_WORKSPACE
+            || card.agent_type.len() > MAX_SHORT_FIELD
+            || card.status.len() > MAX_SHORT_FIELD
+            || !coord_ok(card.layout.x)
+            || !coord_ok(card.layout.y)
+            || card.layout.icon_x.is_some_and(|x| !coord_ok(x))
+            || card.layout.icon_y.is_some_and(|y| !coord_ok(y))
             || card.layout.width == 0
             || card.layout.height == 0
             || card.layout.width > 32768

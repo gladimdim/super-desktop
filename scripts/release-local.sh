@@ -159,9 +159,11 @@ podman | docker)
 esac
 
 if [[ -z "$OUTPUT" ]]; then
-    OUTPUT="/tmp/super-desktop-release-${TAG}"
+    OUTPUT="$(mktemp -d "${TMPDIR:-/tmp}/super-desktop-release-${TAG}.XXXXXX")"
+    chmod 700 "$OUTPUT"
+else
+    mkdir -p "$OUTPUT"
 fi
-mkdir -p "$OUTPUT"
 OUTPUT="$(cd "$OUTPUT" && pwd)"
 
 for sub in release-assets arch repo; do

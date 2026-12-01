@@ -49,13 +49,12 @@ pub fn lint(manifest: &Manifest) -> Vec<Finding> {
     for (file, source) in &sources {
         let canonical = file.canonicalize().unwrap_or_else(|_| file.clone());
         if bar.contains(&canonical) {
-            for at in source.find_word("ToolTip") {
+            if let Some(at) = source.find_word("ToolTip").next() {
                 findings.push(Finding {
                     rule: "bar-tooltip", level: Level::Error, file: file.clone(), line: source.line(at),
                     message: "a ToolTip in a top-bar item or dock: it covers the button and swallows its clicks".into(),
                     hint: "Remove it and set \"tooltip\" on the surface in plugin.json; SUPER DESKTOP shows it on hover.".into(),
                 });
-                break;
             }
         }
         if always.contains(&canonical) {

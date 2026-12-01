@@ -13,11 +13,7 @@ pub const BRAND_ICON_SIZE: i32 = 18;
 /// Map an agent key to its vendored logo file for the given theme mode.
 pub fn logo_filename(agent: &str, light_theme: bool) -> Option<&'static str> {
     let logos = logo_manifest();
-    let agent = match agent {
-        "agy" => "antigravity",
-        "bash" | "terminal" => "shell",
-        _ => agent,
-    };
+    let agent = crate::tmux::canonical_harness_key(agent);
     logos[agent][if light_theme { "light" } else { "dark" }].as_str()
 }
 
@@ -35,11 +31,7 @@ fn paint_template(svg: &str, ink: &str, surface: &str) -> String {
 
 fn themed_logo_path(agent: &str) -> Option<PathBuf> {
     use sha2::{Digest, Sha256};
-    let agent = match agent {
-        "agy" => "antigravity",
-        "bash" | "terminal" => "shell",
-        _ => agent,
-    };
+    let agent = crate::tmux::canonical_harness_key(agent);
     let name = logo_manifest()[agent]["themed"].as_str()?;
     let source = asset_path(name)?;
     let theme = crate::theme::current_theme();

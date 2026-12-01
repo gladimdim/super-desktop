@@ -467,11 +467,9 @@ impl TelegramClient {
         mime_type: &str,
         bytes: &[u8],
     ) -> Result<T, ApiError> {
-        let boundary = format!(
-            "----sd-tg-boundary-{}",
-            super_desktop::control::random_hex(12)
-                .unwrap_or_else(|_| format!("{:x}", std::process::id()))
-        );
+        let rand_part = super_desktop::control::random_hex(12)
+            .map_err(|e| ApiError::Network(format!("OS RNG unavailable for multipart boundary: {e}")))?;
+        let boundary = format!("----sd-tg-boundary-{rand_part}");
         let safe_filename: String = filename
             .chars()
             .filter(|&c| !c.is_control() && c != '"' && c != '\\' && c != '/' && c != '\r' && c != '\n')
@@ -898,7 +896,14 @@ impl TelegramApi for TelegramClient {
     }
 
     fn download_file_bounded(&self, file_path: &str, max_bytes: usize) -> Result<Vec<u8>, ApiError> {
-        if file_path.is_empty() || file_path.contains("..") || file_path.starts_with('/') {
+        if file_path.is_empty()
+            || file_path.len() > 512
+            || file_path.contains("..")
+            || file_path.starts_with('/')
+            || !file_path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+        {
             return Err(ApiError::BadRequest("Invalid Telegram file path".into()));
         }
         let url = format!("{}/file/bot{}/{}", self.api_base, self.token, file_path);

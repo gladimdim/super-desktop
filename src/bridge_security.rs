@@ -9,16 +9,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 pub(super) fn equal(a: &str, b: &str) -> bool {
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
-    let mut diff = (ab.len() ^ bb.len()) as u8;
-    let max_len = ab.len().max(bb.len());
-    for i in 0..max_len {
-        let x = ab.get(i).copied().unwrap_or(0);
-        let y = bb.get(i).copied().unwrap_or(0);
-        diff |= x ^ y;
-    }
-    std::hint::black_box(diff) == 0 && ab.len() == bb.len()
+    super_desktop::platform::fs::constant_time_eq(a.as_bytes(), b.as_bytes())
 }
 pub(super) fn control_path() -> PathBuf { state_path().with_file_name("control.sock") }
 
@@ -28,7 +19,7 @@ pub(super) fn tls_config() -> Result<Arc<rustls::ServerConfig>, Box<dyn std::err
     use std::os::unix::fs::MetadataExt;
     let path = state_path().with_file_name("tls-identity.json");
     if let Some(parent) = path.parent() {
-        let _ = crate::control::ensure_private_dir(parent);
+        super_desktop::platform::fs::ensure_private_dir(parent)?;
     }
     let identity: Identity = match fs::OpenOptions::new()
         .read(true)
@@ -37,7 +28,10 @@ pub(super) fn tls_config() -> Result<Arc<rustls::ServerConfig>, Box<dyn std::err
     {
         Ok(f) => {
             let meta = f.metadata()?;
-            if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } {
+            if !meta.is_file()
+                || meta.uid() != unsafe { libc::geteuid() }
+                || (meta.mode() & 0o077 != 0)
+            {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unsafe tls-identity.json").into());
             }
             let mut bytes = Vec::new();
@@ -54,12 +48,12 @@ pub(super) fn tls_config() -> Result<Arc<rustls::ServerConfig>, Box<dyn std::err
                 .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
                 .open(&path)?;
             file.write_all(&serde_json::to_vec(&identity)?)?;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
             file.sync_all()?;
             identity
         }
         Err(e) => return Err(e.into()),
     };
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let _ = FINGERPRINT.set(digest(&identity.certificate));
     let config = rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(
         vec![rustls::pki_types::CertificateDer::from(identity.certificate)],

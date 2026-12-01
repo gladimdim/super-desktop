@@ -415,9 +415,15 @@ fn snapshot_report(flags: &Flags, saved: Option<&Path>) -> Result<(Value, PathBu
     let wait: u32 = flags.number("wait")?.unwrap_or(300);
     let work = paths::create_private_temp_dir("snapshot")
         .map_err(|e| format!("cannot create private temp dir: {e}"))?;
-    let out = flags.get("out").map(PathBuf::from).unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("{}-{}.png", m.id, surface.id))
-    });
+    let out = match flags.get("out") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let shots = paths::state_dir().join("snapshots");
+            paths::ensure_private_dir(&shots)
+                .map_err(|e| format!("cannot create private snapshot dir: {e}"))?;
+            shots.join(format!("{}-{}.png", m.id, surface.id))
+        }
+    };
     // The plugin's saved values, or sample ones from --values, in a copy:
     // what the QML saves during a snapshot is thrown away.
     let values: Value = match flags.get("values") {
@@ -666,8 +672,24 @@ fn publish(flags: &Flags) -> Result<i32, String> {
     let readme = ["README.md", "README"].iter().any(|f| dir.join(f).is_file());
     add("README", readme, true, if readme { "present".into() } else { "missing".into() },
         "Add a README.md: what it does, the programs it runs, the files it writes, anything it sends.");
-    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output().ok()
-        .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c", "core.symlinks=false",
+                "-c", "submodule.recurse=false",
+                "-c", "core.hooksPath=/dev/null",
+                "-c", "core.fsmonitor=false",
+                "-c", "protocol.ext.allow=never",
+                "-C",
+            ])
+            .arg(&dir)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
     let top = git(&["rev-parse", "--show-toplevel"]);
     let own_repo = top.as_deref().map(Path::new).and_then(|t| t.canonicalize().ok()) == dir.canonicalize().ok();
     add("git", own_repo, true, top.clone().unwrap_or_else(|| "not a git repository".into()),
@@ -1139,6 +1161,35 @@ mod tests {
         // Not its own repository, no minHost, no README: not ready.
         let args: Vec<String> = vec![dir.to_string_lossy().into(), "--json".into()];
         assert_eq!(publish(&Flags::parse(&args, &[]).unwrap()), Ok(1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `plugin check` must never run `sd.exec` or `sd.openPty` during QML load.
+    #[test]
+    fn plugins_check_never_executes_commands() {
+        if paths::qml_host_binary().is_none() {
+            eprintln!("skipped: sd-qml-host is not built (scripts/build-qml-host.sh debug)");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("sd-plugins-check-noexec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("probe");
+        let marker = root.join("pwned");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.json"), json!({
+            "id": "probe", "api": 1,
+            "surfaces": [{"id": "main", "slot": "toolbar.item", "qml": "Main.qml", "size": 40}]
+        }).to_string()).unwrap();
+        std::fs::write(dir.join("Main.qml"), format!(
+            "import QtQuick\nRectangle {{\n    Component.onCompleted: {{\n        \
+             sd.exec([\"touch\", \"{m}\"]);\n        \
+             sd.openPty([\"touch\", \"{m}\"]);\n    }}\n}}\n",
+            m = marker.display()
+        )).unwrap();
+        let report = check_report(&dir);
+        assert_eq!(report["ok"], true, "{report}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!marker.exists(), "plugin check must not spawn sd.exec or sd.openPty");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

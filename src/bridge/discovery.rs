@@ -26,7 +26,7 @@ pub(in crate::bridge) fn interface_addresses(document: &serde_json::Value) -> Ve
 }
 
 pub(in crate::bridge) fn bridge_addresses() -> Vec<serde_json::Value> {
-    let mut cache = ADDRESSES_CACHE.lock().unwrap();
+    let mut cache = ADDRESSES_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((time, addresses)) = cache.as_ref() {
         if now_epoch() - time < 10.0 { return addresses.clone(); }
     }
@@ -142,7 +142,10 @@ pub fn publish_mdns(port: u16) -> bool {
             "host": host,
             "ver": MDNS_PROTOCOL_TXT_VERSION,
         });
-        let _ = fs::write(mdns_state_path(), state.to_string());
+        let _ = super_desktop::platform::fs::atomic_write_private(
+            &mdns_state_path(),
+            state.to_string().as_bytes(),
+        );
     } else {
         let _ = fs::remove_file(mdns_state_path());
     }
@@ -303,9 +306,12 @@ pub fn mdns_summary(bridge_online: bool) -> String {
 
 /// Bridge log opened for append (the banner there is written at spawn time).
 pub(in crate::bridge) fn log_file_append() -> Option<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
     fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(bridge_log_path())
         .ok()
 }

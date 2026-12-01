@@ -158,25 +158,38 @@ pub(in crate::bridge) fn new_bridge_id() -> String { random_hex(16) }
 pub fn own_bridge_id() -> Option<String> {
     let dir = std::env::var_os("SUPER_DESKTOP_BRIDGE_STATE_DIR").map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state/omarchy/harness-bridge")))?;
-    let value: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("config.json")).ok()?).ok()?;
+    let bytes = super_desktop::platform::fs::read_private_bounded(
+        &dir.join("config.json"),
+        512 * 1024,
+        false,
+    )
+    .ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     value["bridge_id"].as_str().map(str::to_owned)
 }
 
-pub(in crate::bridge) fn state_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    // Unit tests exercise the pairing routes in-process; they must never
-    // write the developer's real credential store.
-    let default = if cfg!(test) {
+pub(in crate::bridge) fn try_state_path() -> std::io::Result<PathBuf> {
+    let dir = if let Some(explicit) = std::env::var_os("SUPER_DESKTOP_BRIDGE_STATE_DIR") {
+        PathBuf::from(explicit)
+    } else if cfg!(test) {
+        // Unit tests exercise the pairing routes in-process; they must never
+        // write the developer's real credential store.
         std::env::temp_dir().join(format!("sd-bridge-test-{}", std::process::id()))
     } else {
+        let home = std::env::var_os("HOME").ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "HOME is not set; refusing to place bridge state in /tmp",
+            )
+        })?;
         PathBuf::from(home).join(".local/state/omarchy/harness-bridge")
     };
-    let dir = std::env::var_os("SUPER_DESKTOP_BRIDGE_STATE_DIR").map(PathBuf::from)
-        .unwrap_or(default);
-    fs::create_dir_all(&dir).expect("Cannot create private bridge state directory");
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("Cannot secure bridge state directory");
-    dir.join("config.json")
+    super_desktop::platform::fs::ensure_private_dir(&dir)?;
+    Ok(dir.join("config.json"))
+}
+
+pub(in crate::bridge) fn state_path() -> PathBuf {
+    try_state_path().expect("Cannot create or verify private bridge state directory")
 }
 
 pub(in crate::bridge) fn random_hex(bytes: usize) -> String {
@@ -204,15 +217,19 @@ pub(in crate::bridge) fn config_mtime() -> f64 {
 impl PairState {
     pub(in crate::bridge) fn load() -> Self {
         let path = state_path();
-        let cfg: BridgeConfig = fs::read_to_string(&path)
-            .ok()
-            .and_then(|c| serde_json::from_str(&c).ok())
-            .unwrap_or_else(|| BridgeConfig {
-                bridge_id: new_bridge_id(),
-                paired_tokens: vec![],
-                devices: vec![],
-                rejected: vec![],
-            });
+        let cfg: BridgeConfig = super_desktop::platform::fs::read_private_bounded(
+            &path,
+            512 * 1024,
+            false,
+        )
+        .ok()
+        .and_then(|c| serde_json::from_slice(&c).ok())
+        .unwrap_or_else(|| BridgeConfig {
+            bridge_id: new_bridge_id(),
+            paired_tokens: vec![],
+            devices: vec![],
+            rejected: vec![],
+        });
         let mut state = Self {
             cfg,
             mtime: 0.0,
@@ -225,16 +242,13 @@ impl PairState {
     }
 
     pub(in crate::bridge) fn save(&self) -> bool {
-        use std::os::unix::fs::OpenOptionsExt;
-        let path = state_path();
-        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        (|| -> std::io::Result<()> {
-            let json = serde_json::to_vec_pretty(&self.cfg)?;
-            let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temporary)?;
-            file.write_all(&json)?;
-            file.sync_all()?;
-            fs::rename(temporary, path)
-        })().is_ok()
+        let Ok(path) = try_state_path() else {
+            return false;
+        };
+        let Ok(json) = serde_json::to_vec_pretty(&self.cfg) else {
+            return false;
+        };
+        super_desktop::platform::fs::atomic_write_private(&path, &json).is_ok()
     }
 
     /// Pick up config.json edits made by another process (e.g. a fresh PIN
@@ -245,16 +259,22 @@ impl PairState {
         if m == 0.0 || m == self.mtime {
             return;
         }
-        if let Some(disk) = fs::read_to_string(state_path())
+        if let Ok(path) = try_state_path() {
+            if let Some(disk) = super_desktop::platform::fs::read_private_bounded(
+                &path,
+                512 * 1024,
+                false,
+            )
             .ok()
-            .and_then(|c| serde_json::from_str::<BridgeConfig>(&c).ok())
-        {
-            self.cfg = BridgeConfig {
-                bridge_id: self.cfg.bridge_id.clone(),
-                paired_tokens: vec![],
-                devices: disk.devices,
-                rejected: disk.rejected,
-            };
+            .and_then(|c| serde_json::from_slice::<BridgeConfig>(&c).ok())
+            {
+                self.cfg = BridgeConfig {
+                    bridge_id: self.cfg.bridge_id.clone(),
+                    paired_tokens: vec![],
+                    devices: disk.devices,
+                    rejected: disk.rejected,
+                };
+            }
         }
         self.mtime = config_mtime();
     }

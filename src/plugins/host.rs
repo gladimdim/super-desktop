@@ -237,29 +237,37 @@ pub fn receive_packet(fd: RawFd, block: bool) -> io::Result<Option<(Vec<u8>, Opt
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "host closed the connection"));
         }
         let mut passed = None;
-        if (msg.msg_flags & libc::MSG_CTRUNC) == 0 {
-            // SAFETY: walking the control messages the kernel filled in.
-            unsafe {
-                let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
-                while !cmsg.is_null() {
-                    if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
-                        let base_len = libc::CMSG_LEN(0) as usize;
-                        let total_len = (*cmsg).cmsg_len as usize;
-                        if let Some(payload_len) = total_len.checked_sub(base_len) {
-                            let data = libc::CMSG_DATA(cmsg) as *const RawFd;
-                            let count = payload_len / std::mem::size_of::<RawFd>();
-                            for i in 0..count {
-                                let raw = std::ptr::read_unaligned(data.add(i));
-                                let owned = OwnedFd::from_raw_fd(raw);
-                                if passed.is_none() {
-                                    passed = Some(owned);
-                                }
+        let truncated = (msg.msg_flags & libc::MSG_CTRUNC) != 0;
+        // Always walk control messages even when MSG_CTRUNC is set so any
+        // descriptors the kernel installed into our fd table are wrapped in
+        // OwnedFd and closed cleanly instead of leaking.
+        // SAFETY: walking the control messages the kernel filled in.
+        unsafe {
+            let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
+            while !cmsg.is_null() {
+                if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
+                    let base_len = libc::CMSG_LEN(0) as usize;
+                    let total_len = (*cmsg).cmsg_len as usize;
+                    if let Some(payload_len) = total_len.checked_sub(base_len) {
+                        let data = libc::CMSG_DATA(cmsg) as *const RawFd;
+                        let count = payload_len / std::mem::size_of::<RawFd>();
+                        for i in 0..count {
+                            let raw = std::ptr::read_unaligned(data.add(i));
+                            let owned = OwnedFd::from_raw_fd(raw);
+                            if !truncated && passed.is_none() {
+                                passed = Some(owned);
                             }
                         }
                     }
-                    cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
                 }
+                cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
             }
+        }
+        if truncated {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "control message truncated",
+            ));
         }
         let out = buffer[..n as usize].to_vec();
         return Ok(Some((out, passed)));

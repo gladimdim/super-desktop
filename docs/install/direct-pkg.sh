@@ -27,6 +27,12 @@ die() {
     exit 1
 }
 
+validate_https_url() {
+    local label="$1" val="$2"
+    [[ "$val" =~ ^https://[^[:space:]\'\"]+$ ]] ||
+        die "$label must be a valid https:// URL: $val"
+}
+
 resolve_tag() {
     local requested="${VER:-}"
     if [[ -n "$requested" ]]; then
@@ -36,9 +42,10 @@ resolve_tag() {
         printf '%s\n' "$requested"
         return 0
     fi
+    validate_https_url "SUPER_DESKTOP_RELEASE_LATEST_API" "$RELEASE_LATEST_API"
     local tag
     tag="$(
-        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -- \
             "$RELEASE_LATEST_API" |
             sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
     )"
@@ -47,33 +54,41 @@ resolve_tag() {
     printf '%s\n' "$tag"
 }
 
-maybe_import_key() {
-    if pacman-key --list-keys "$REPO_FPR" >/dev/null 2>&1; then
-        return 0
-    fi
-    command -v gpg >/dev/null 2>&1 || return 0
-    local work keyfile gpghome match
+verify_and_import_key() {
+    local pkg_file="$1" sig_file="$2"
+    command -v gpg >/dev/null 2>&1 || die "gpg is required to verify the package signature."
+    validate_https_url "SUPER_DESKTOP_PACMAN_REPO_URL" "$REPO_URL"
+    local work keyfile gpghome match status_out
     work="$(mktemp -d)"
     TEMP_DIRS+=("$work")
     keyfile="$work/super-desktop.gpg"
     gpghome="$work/gnupg"
     mkdir -p "$gpghome"
     chmod 700 "$gpghome"
-    if curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$keyfile" "$REPO_URL/super-desktop.gpg" 2>/dev/null; then
-        match="$(
-            GNUPGHOME="$gpghome" gpg --batch --show-keys --with-colons "$keyfile" 2>/dev/null |
-                awk -F: '$1 == "pub" { in_pub = 1; next } $1 == "sub" { in_pub = 0 } in_pub && $1 == "fpr" { print $10; in_pub = 0 }' |
-                grep -Fx "$REPO_FPR" || true
-        )"
-        if [[ -n "$match" ]]; then
-            sudo pacman-key --add "$keyfile" </dev/null
-            sudo pacman-key --lsign-key "$REPO_FPR" </dev/null
-        fi
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$keyfile" -- "$REPO_URL/super-desktop.gpg" ||
+        die "Could not download signing key from $REPO_URL/super-desktop.gpg."
+    match="$(
+        GNUPGHOME="$gpghome" gpg --batch --show-keys --with-colons "$keyfile" 2>/dev/null |
+            awk -F: '$1 == "pub" { in_pub = 1; next } $1 == "sub" { in_pub = 0 } in_pub && $1 == "fpr" { print $10; in_pub = 0 }' |
+            grep -Fx "$REPO_FPR" || true
+    )"
+    [[ -n "$match" ]] || die "Downloaded signing key does not match expected fingerprint $REPO_FPR."
+    GNUPGHOME="$gpghome" gpg --batch --import "$keyfile" >/dev/null 2>&1 ||
+        die "Could not import signing key into temporary keyring."
+    status_out="$(GNUPGHOME="$gpghome" gpg --batch --status-fd 1 --verify "$sig_file" "$pkg_file" 2>/dev/null)" ||
+        die "GPG signature verification failed for $(basename "$pkg_file")."
+    printf '%s\n' "$status_out" | awk -v fpr="$REPO_FPR" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == fpr || $12 == fpr) { found = 1 } END { exit !found }' ||
+        die "GPG signature for $(basename "$pkg_file") does not match expected key fingerprint $REPO_FPR."
+    printf '✓ Verified GPG signature for %s\n' "$(basename "$pkg_file")"
+    if ! pacman-key --list-keys "$REPO_FPR" >/dev/null 2>&1; then
+        sudo pacman-key --add "$keyfile" </dev/null
+        sudo pacman-key --lsign-key "$REPO_FPR" </dev/null
     fi
 }
 
 main() {
     ((EUID != 0)) || die "Run as your normal desktop user, not with sudo."
+    validate_https_url "SUPER_DESKTOP_RELEASE_BASE_URL" "$RELEASE_BASE_URL"
     local arch tag ver pkg_name base_url work want have
     arch="$(uname -m)"
     case "$arch" in
@@ -94,9 +109,9 @@ main() {
     TEMP_DIRS+=("$work")
 
     printf 'Downloading %s (%s)...\n' "$pkg_name" "$tag"
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name" "$base_url/$pkg_name" ||
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name" -- "$base_url/$pkg_name" ||
         die "Release $tag has no prebuilt $pkg_name asset. Use install.sh for older tags."
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/SHA256SUMS" "$base_url/SHA256SUMS" ||
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/SHA256SUMS" -- "$base_url/SHA256SUMS" ||
         die "Could not download SHA256SUMS for $tag."
 
     want="$(awk -v file="$pkg_name" '$2 == file || $2 == ("*" file) { print $1; exit }' "$work/SHA256SUMS")"
@@ -105,8 +120,12 @@ main() {
     [[ "$want" == "$have" ]] || die "Checksum mismatch for $pkg_name (expected $want, got $have)."
     printf '✓ Verified SHA-256 checksum for %s\n' "$pkg_name"
 
-    if curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name.sig" "$base_url/$pkg_name.sig" 2>/dev/null; then
-        maybe_import_key
+    if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name.sig" -- "$base_url/$pkg_name.sig" 2>/dev/null; then
+        if [[ "${SUPER_DESKTOP_ALLOW_UNSIGNED_PKG:-0}" != "1" ]]; then
+            die "Refusing to install unsigned package $pkg_name: missing detached signature $pkg_name.sig (set SUPER_DESKTOP_ALLOW_UNSIGNED_PKG=1 to override)."
+        fi
+    else
+        verify_and_import_key "$work/$pkg_name" "$work/$pkg_name.sig"
     fi
 
     sudo pacman -U --noconfirm "$work/$pkg_name" </dev/null

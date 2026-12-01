@@ -127,8 +127,10 @@ thread_local! {
 /// Sends a new theme to every running surface and remembers it for new ones
 /// and for `plugin snapshot`.
 pub fn set_theme(theme: Value) {
-    let _ = std::fs::create_dir_all(paths::state_dir());
-    let _ = std::fs::write(paths::theme_path(), theme.to_string());
+    let _ = super_desktop::platform::fs::atomic_write_private(
+        &paths::theme_path(),
+        theme.to_string().as_bytes(),
+    );
     THEME.with(|cell| *cell.borrow_mut() = theme.clone());
     LIVE.with(|live| {
         live.borrow_mut().retain(|weak| weak.strong_count() > 0);

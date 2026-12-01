@@ -186,7 +186,7 @@ pub(in crate::bridge) fn handle_close_harness(stream: &mut Connection, req: &Req
     if !require_pairing(stream, &req.headers, Envelope::Status) {
         return;
     }
-    if !id.starts_with("sd_term_") {
+    if !crate::tmux::is_owned_session(id) {
         return reply_error(stream, 404, Envelope::Status, "no_such_session");
     }
     match crate::ipc_request(&format!("close-term {id}")) {
@@ -213,7 +213,7 @@ pub(in crate::bridge) fn handle_relaunch_harness(stream: &mut Connection, req: &
     if !require_pairing(stream, &req.headers, Envelope::Plain) {
         return;
     }
-    if !id.starts_with("sd_term_") {
+    if !crate::tmux::is_owned_session(id) {
         return reply_error(stream, 404, Envelope::Plain, "no_such_session");
     }
     let Ok(body) = serde_json::from_str::<serde_json::Value>(&req.body) else {
@@ -415,6 +415,9 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
             if !require_pairing(stream, &req.headers, Envelope::Plain) {
                 return;
             }
+            if !crate::tmux::is_owned_session(parts[0]) {
+                return reply_error(stream, 404, Envelope::Plain, "no_such_session");
+            }
             // Authenticated asset work has its own bounded renderer timeout;
             // the initial TLS/header/body deadline no longer applies.
             stream.streaming();
@@ -522,8 +525,8 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
         if req.method == "DELETE" && !rest.contains('/') {
             return handle_close_harness(stream, req, rest);
         }
-        if let Some((id, action)) = rest.rsplit_once('/') {
-            if id.starts_with("sd_term_") {
+        if let Some((id, action)) = rest.split_once('/') {
+            if crate::tmux::is_owned_session(id) && !action.contains('/') {
                 match (req.method.as_str(), action) {
                     ("GET", "input") => {
                         if !require_live_session(stream, req, id, Envelope::Plain) {
@@ -606,7 +609,12 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
             if !require_pairing(stream, &req.headers, Envelope::Plain) {
                 return;
             }
-            let machine_id = pair_state().lock().unwrap().cfg.bridge_id.clone();
+            let machine_id = pair_state()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cfg
+                .bridge_id
+                .clone();
             let capabilities = crate::desktop_protocol::Capabilities::current(machine_id);
             reply_json(stream, 200, &serde_json::to_value(capabilities).unwrap());
         }
@@ -637,7 +645,12 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
             reply_json(stream, 200, &health_body())
         }
         ("GET", "/api/v1/ping") => {
-            let bridge_id = pair_state().lock().unwrap().cfg.bridge_id.clone();
+            let bridge_id = pair_state()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cfg
+                .bridge_id
+                .clone();
             let addresses = bridge_addresses();
             let tailscale_ip = addresses.iter().find(|v| v["kind"] == "tailscale" && v["connectable"] == true).map(|v| v["address"].clone());
             reply_json(

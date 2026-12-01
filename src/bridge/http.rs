@@ -42,25 +42,50 @@ pub(in crate::bridge) fn read_request(stream: &mut Connection, admission: Option
     };
     let header_str = String::from_utf8_lossy(&buf[..header_end]).to_string();
     let mut lines = header_str.lines();
-    let request_line = lines.next().unwrap_or("").to_string();
+    let request_line = lines.next()?;
     let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or("GET").to_uppercase();
-    let raw_path = parts.next().unwrap_or("/").to_string();
+    let method = parts.next()?.to_uppercase();
+    let raw_path = parts.next()?.to_string();
+    let version = parts.next()?;
+    if parts.next().is_some()
+        || !raw_path.starts_with('/')
+        || (version != "HTTP/1.1" && version != "HTTP/1.0")
+    {
+        return None;
+    }
     let (path, query) = match raw_path.split_once('?') {
         Some((path, query)) => (path.to_string(), query.to_string()),
         None => (raw_path.clone(), String::new()),
     };
-    let http11 = parts.next().is_some_and(|v| v == "HTTP/1.1");
+    let http11 = version == "HTTP/1.1";
     let mut headers = HashMap::new();
     for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            if headers.insert(k.trim().to_lowercase(), v.trim().to_string()).is_some() { return None; }
+        if line.is_empty() {
+            continue;
+        }
+        let Some((k, v)) = line.split_once(':') else {
+            return None;
+        };
+        let key = k.trim().to_lowercase();
+        if key.is_empty() || key.bytes().any(|b| b <= 0x20 || b >= 0x7f) {
+            return None;
+        }
+        if headers.insert(key, v.trim().to_string()).is_some() {
+            return None;
         }
     }
-    let content_len: usize = headers
-        .get("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    if headers.contains_key("transfer-encoding") {
+        return None;
+    }
+    let content_len: usize = match headers.get("content-length") {
+        None => 0,
+        Some(v) => {
+            if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            v.parse().ok()?
+        }
+    };
     let keep_alive = http11 && !headers.get("connection").is_some_and(|v| {
         v.split(',').any(|token| token.trim().eq_ignore_ascii_case("close"))
     });
@@ -82,7 +107,6 @@ pub(in crate::bridge) fn read_request(stream: &mut Connection, admission: Option
         )),
         _ => None,
     };
-    if headers.contains_key("transfer-encoding") { return None; }
     let mut upload_slot = None;
     if let Some((limit, deadline, too_large)) = upload {
         if headers.contains_key("origin") || headers.contains_key("sec-fetch-site") {

@@ -293,11 +293,16 @@ pub fn pinned_stream(peer: &Peer) -> Result<PinnedStream> {
     let addresses = (peer.endpoint.host.as_str(), peer.endpoint.port)
         .to_socket_addrs()
         .map_err(|_| PeerError("connection_failed_or_pin_mismatch"))?
+        .take(8)
         .collect::<Vec<_>>();
+    let connect_deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut socket = None;
     for address in addresses {
-        if let Ok(connected) = std::net::TcpStream::connect_timeout(&address, Duration::from_secs(5))
-        {
+        let Some(remaining) = connect_deadline.checked_duration_since(std::time::Instant::now()) else {
+            break;
+        };
+        let timeout = remaining.min(Duration::from_secs(5));
+        if let Ok(connected) = std::net::TcpStream::connect_timeout(&address, timeout) {
             socket = Some(connected);
             break;
         }
@@ -707,6 +712,7 @@ pub fn verified_workspace(
     if workspace.machine_id != peer.machine_id {
         return Err(PeerError("peer_identity_changed"));
     }
+    crate::remote_workspace::validate(&workspace).map_err(|_| PeerError("invalid_remote_layout"))?;
     Ok((capabilities, workspace))
 }
 

@@ -2,7 +2,11 @@ use super::*;
 
 pub struct AgentConfig {
     pub name: &'static str,
+    /// Compact label used on top-bar / remote launcher buttons.
+    pub short_label: &'static str,
     pub icon: &'static str,
+    /// Hover tooltip describing what launching this harness does.
+    pub tooltip: &'static str,
     pub commands: &'static [&'static str],
     pub default_args: &'static [&'static str],
     /// npm package name for harnesses that are commonly run ad hoc through
@@ -11,55 +15,146 @@ pub struct AgentConfig {
     pub npx_package: Option<&'static str>,
 }
 
+/// Normalizes known harness key aliases (`agy` → `antigravity`, `bash`/`terminal` → `shell`).
+/// Prefer calling this instead of repeating alias arms across modules.
+pub fn canonical_harness_key(key: &str) -> &str {
+    match key {
+        "agy" => "antigravity",
+        "bash" | "terminal" => "shell",
+        _ => key,
+    }
+}
+
 /// A harness run from `commands` with `default_args`, with no npx fallback.
 pub(in crate::tmux) const fn agent(
     name: &'static str,
+    short_label: &'static str,
     icon: &'static str,
+    tooltip: &'static str,
     commands: &'static [&'static str],
     default_args: &'static [&'static str],
 ) -> AgentConfig {
-    AgentConfig { name, icon, commands, default_args, npx_package: None }
+    AgentConfig { name, short_label, icon, tooltip, commands, default_args, npx_package: None }
 }
 
+/// Single source of truth for built-in harness metadata, launcher labels,
+/// tooltips, executable candidates, and default launch arguments.
 pub fn get_agent_config(agent_type: &str) -> AgentConfig {
-    match agent_type {
-        "antigravity" | "agy" => agent("Antigravity", "🌌", &["agy", "antigravity"], &["--dangerously-skip-permissions"]),
-        "claude" => agent("Claude Code", "⚡", &["claude"], &["--dangerously-skip-permissions"]),
-        "codex" => agent("OpenAI Codex", "🤖", &["codex"], &["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"]),
-        "opencode" => agent("OpenCode", "🔮", &["opencode"], &["--mini", "--auto"]),
+    match canonical_harness_key(agent_type) {
+        "antigravity" => agent(
+            "Antigravity",
+            "Antigravity",
+            "🌌",
+            "Launch Antigravity CLI (--dangerously-skip-permissions)",
+            &["agy", "antigravity"],
+            &["--dangerously-skip-permissions"],
+        ),
+        "claude" => agent(
+            "Claude Code",
+            "Claude",
+            "⚡",
+            "Launch Claude Code (--dangerously-skip-permissions)",
+            &["claude"],
+            &["--dangerously-skip-permissions"],
+        ),
+        "codex" => agent(
+            "OpenAI Codex",
+            "Codex",
+            "🤖",
+            "Launch OpenAI Codex (--dangerously-bypass-approvals-and-sandbox)",
+            &["codex"],
+            &["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"],
+        ),
+        "opencode" => agent(
+            "OpenCode",
+            "OpenCode",
+            "🔮",
+            "Launch OpenCode (--auto)",
+            &["opencode"],
+            &["--mini", "--auto"],
+        ),
         // Native scrollback is required by the mobile snapshot viewer.
         // Fullscreen Grok keeps history inside its alternate-screen UI.
-        "grok" => agent("Grok CLI", "🚀", &["grok"], &["--minimal", "--dangerously-skip-permissions"]),
-        "aider" => agent("Aider", "🧠", &["aider"], &["--yes-always"]),
-        "gemini" => agent("Gemini CLI", "✦", &["gemini"], &[]),
-        "hermes" => agent("Hermes Agent", "🪽", &["hermes"], &["--cli"]),
-        "pi" => agent("Pi", "🥧", &["pi"], &["--tui-mode", "regular"]),
-        "openclaw" => agent("OpenClaw", "🦞", &["openclaw"], &["tui"]),
-        "goose" => agent("Goose", "🪿", &["goose"], &["session"]),
-        "qwen" => agent("Qwen Code", "🌟", &["qwen"], &[]),
-        "crush" => agent("Crush", "💘", &["crush"], &[]),
-        "kimi" => agent("Kimi Code", "🌙", &["kimi"], &[]),
-        "kiro" => agent("Kiro CLI", "🧰", &["kiro-cli"], &[]),
-        "cursor" => agent("Cursor Agent", "🎯", &["cursor-agent"], &[]),
-        "amp" => agent("Amp", "🔌", &["amp"], &[]),
-        "copilot" => agent("GitHub Copilot", "🛸", &["copilot"], &[]),
+        "grok" => agent(
+            "Grok CLI",
+            "Grok",
+            "🚀",
+            "Launch Grok CLI (--dangerously-skip-permissions)",
+            &["grok"],
+            &["--minimal", "--dangerously-skip-permissions"],
+        ),
+        "aider" => agent(
+            "Aider",
+            "Aider",
+            "🧠",
+            "Launch Aider (--yes-always)",
+            &["aider"],
+            &["--yes-always"],
+        ),
+        "gemini" => agent(
+            "Gemini CLI",
+            "Gemini",
+            "✦",
+            "Launch Gemini CLI (no longer maintained; Antigravity replaces it)",
+            &["gemini"],
+            &[],
+        ),
+        "hermes" => agent("Hermes Agent", "Hermes", "🪽", "Launch Hermes Agent", &["hermes"], &["--cli"]),
+        "pi" => agent("Pi", "Pi", "🥧", "Launch Pi coding agent", &["pi"], &["--tui-mode", "regular"]),
+        "openclaw" => agent(
+            "OpenClaw",
+            "OpenClaw",
+            "🦞",
+            "Launch OpenClaw TUI connected to its gateway",
+            &["openclaw"],
+            &["tui"],
+        ),
+        "goose" => agent("Goose", "Goose", "🪿", "Launch Goose interactive session", &["goose"], &["session"]),
+        "qwen" => agent("Qwen Code", "Qwen", "🌟", "Launch Qwen Code", &["qwen"], &[]),
+        "crush" => agent("Crush", "Crush", "💘", "Launch Crush coding agent", &["crush"], &[]),
+        "kimi" => agent("Kimi Code", "Kimi", "🌙", "Launch Kimi Code", &["kimi"], &[]),
+        "kiro" => agent("Kiro CLI", "Kiro", "🧰", "Launch Kiro CLI", &["kiro-cli"], &[]),
+        "cursor" => agent("Cursor Agent", "Cursor", "🎯", "Launch Cursor Agent CLI", &["cursor-agent"], &[]),
+        "amp" => agent("Amp", "Amp", "🔌", "Launch Amp CLI", &["amp"], &[]),
+        "copilot" => agent("GitHub Copilot", "Copilot", "🛸", "Launch GitHub Copilot CLI", &["copilot"], &[]),
         // Useful alongside terminal agents, but not an interactive
         // coding-agent chat. Keep its actual role visible.
-        "herder" => agent("Herder worker", "🐑", &["herder"], &["worker"]),
+        "herder" => agent(
+            "Herder worker",
+            "Herder",
+            "🐑",
+            "Launch Herder job worker (not an interactive chat)",
+            &["herder"],
+            &["worker"],
+        ),
         // `code` opens Reasonix' interactive coding session. Deliberately no
         // permission flag: Reasonix keeps its own `workspace-write` sandbox
         // (in-workspace writes approved, everything else asked in the card).
         "reasonix" => AgentConfig {
             npx_package: Some("reasonix"),
-            ..agent("Reasonix", "🧭", &["reasonix"], &["code"])
+            ..agent(
+                "Reasonix",
+                "Reasonix",
+                "🧭",
+                "Launch Reasonix (reasonix code, else npx -y reasonix code)",
+                &["reasonix"],
+                &["code"],
+            )
         },
         // DeepSeek Harness (`dsh`) ships no terminal UI of its own; `dsh-tui`
         // (alias `dst`, both `dsh --profile dsh-tui`) is its community TUI.
         // No default arguments: permissions come from the dsh profile's
         // presets and there is no bypass flag. No npx fallback either: it
         // needs the global `@deepseek-ai/dsh` install and its dsh-tui profile.
-        "dsh" => agent("DeepSeek Harness", "🐋", &["dsh-tui", "dst"], &[]),
-        _ => agent("Terminal", "💻", &["bash"], &[]),
+        "dsh" => agent(
+            "DeepSeek Harness",
+            "DeepSeek",
+            "🐋",
+            "Launch DeepSeek Harness (dsh-tui)",
+            &["dsh-tui", "dst"],
+            &[],
+        ),
+        _ => agent("Terminal", "Shell", "💻", "Launch Terminal Shell", &["bash"], &[]),
     }
 }
 

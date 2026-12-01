@@ -707,3 +707,22 @@ fn completion_json_omits_absent_attention_and_includes_present_attention() {
     assert_eq!(alerted["attention"], "waiting");
     assert_eq!(alerted["attentionId"], "f".repeat(64));
 }
+
+#[test]
+fn http_parser_rejects_malformed_content_length_headers_and_request_lines() {
+    for raw in [
+        "GET /api/v1/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: nope\r\n\r\n",
+        "GET /api/v1/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\n",
+        "GET /api/v1/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: +5\r\n\r\n",
+        "GET /api/v1/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "GET /api/v1/ping HTTP/1.1\r\nMalformedHeaderWithoutColon\r\n\r\n",
+        "GET /api/v1/ping HTTP/1.1 EXTRA\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET relative/path HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+    ] {
+        let (mut client, server) = loopback_pair();
+        client.write_all(raw.as_bytes()).unwrap();
+        let _ = client.shutdown(std::net::Shutdown::Write);
+        let mut conn = Connection::plain(server);
+        assert!(read_request(&mut conn, None).is_none(), "expected rejection for: {raw:?}");
+    }
+}

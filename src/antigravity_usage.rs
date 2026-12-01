@@ -526,6 +526,7 @@ pub fn write_cache_file(path: &Path, snap: &LiveSnapshot) -> std::io::Result<()>
 }
 
 fn secret_tool_token(now: i64) -> Option<String> {
+    use std::io::Read;
     let mut child = Command::new("secret-tool")
         .args(["lookup", "service", "gemini", "username", "antigravity"])
         .stdin(Stdio::null())
@@ -533,6 +534,12 @@ fn secret_tool_token(now: i64) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    let stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.take(64 * 1024).read_to_end(&mut buf);
+        buf
+    });
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -540,21 +547,23 @@ fn secret_tool_token(now: i64) -> Option<String> {
             Ok(None) if started.elapsed() >= Duration::from_secs(3) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
                 return None;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
                 return None;
             }
         }
     };
+    let buf = reader.join().ok()?;
     if !status.success() {
         return None;
     }
-    let out = child.wait_with_output().ok()?;
-    let raw = String::from_utf8(out.stdout).ok()?;
+    let raw = String::from_utf8(buf).ok()?;
     parse_oauth_token(&raw, now)
 }
 
@@ -566,7 +575,13 @@ fn read_local_token() -> Option<String> {
     let agy_dir = std::env::var_os("AGY_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gemini/antigravity-cli")))?;
-    let raw = fs::read_to_string(agy_dir.join("antigravity-oauth-token")).ok()?;
+    let bytes = super_desktop::platform::fs::read_private_bounded(
+        &agy_dir.join("antigravity-oauth-token"),
+        64 * 1024,
+        false,
+    )
+    .ok()?;
+    let raw = String::from_utf8(bytes).ok()?;
     parse_oauth_token(&raw, now)
 }
 
@@ -579,11 +594,12 @@ fn validate_cloud_code_url(raw: &str) -> Option<String> {
         || url.query().is_some()
         || url.fragment().is_some()
         || !matches!(url.port(), None | Some(443))
+        || !matches!(url.path(), "" | "/")
     {
         return None;
     }
     let host = url.host_str()?.to_ascii_lowercase();
-    if host != "cloudcode-pa.googleapis.com" && !host.ends_with(".googleapis.com") {
+    if host != "cloudcode-pa.googleapis.com" && !host.ends_with("-cloudcode-pa.googleapis.com") {
         return None;
     }
     Some(url.as_str().trim_end_matches('/').to_string())
@@ -605,6 +621,8 @@ fn post_cloud_code(
     token: &str,
     body: &Value,
 ) -> Option<Value> {
+    use std::io::Read;
+    const MAX_CLOUD_CODE_RESPONSE: usize = 1024 * 1024;
     let resp = http
         .post(format!("{base}/v1internal:{endpoint}"))
         .bearer_auth(token)
@@ -615,7 +633,14 @@ fn post_cloud_code(
     if !resp.status().is_success() {
         return None;
     }
-    resp.json::<Value>().ok()
+    let mut buf = Vec::new();
+    resp.take(MAX_CLOUD_CODE_RESPONSE as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() > MAX_CLOUD_CODE_RESPONSE {
+        return None;
+    }
+    serde_json::from_slice::<Value>(&buf).ok()
 }
 
 fn run_agy_cli_usage() -> Option<Vec<LiveLimit>> {
@@ -677,6 +702,8 @@ fn fetch_cloud_code_tier() -> String {
     };
     let _ = rustls::crypto::ring::default_provider().install_default();
     let Ok(http) = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .build()
@@ -717,6 +744,8 @@ fn fetch_live_with_tier_hint(existing_tier: Option<&str>) -> Option<LiveSnapshot
     let token = read_local_token()?;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let http = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(8))
         .build()

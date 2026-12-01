@@ -526,16 +526,26 @@ pub fn call(spec: &SurfaceSpec, method: &str, params: &Value) -> Result<Value, V
             let path = sound_path(spec, params)?;
             play(&path).map(|()| json!({}))
         }
-        _ => Err(error("unknown_method", format!("unknown method {method:?}"), call_hint())),
+        _ => Err(error("unknown_method", format!("unknown method {method:?}"), &call_hint())),
     }
 }
 
+/// Public list of `sd.call` method names (used for unknown-method hints so the
+/// error text stays aligned with implemented handlers).
+pub const SUPPORTED_METHODS: &[&str] = &[
+    "overlay.show", "overlay.hide", "harness.list", "harness.launch",
+    "cards.list", "cards.focus", "cards.text", "cards.send",
+    "cards.geometry", "cards.move", "cards.resize", "cards.minimize",
+    "cards.restore", "cards.expand", "cards.collapse", "cards.raise",
+    "cards.tag", "cards.close", "workspace.folder", "editor.open",
+    "llm.complete", "notify", "sound.play", "card.new",
+    "panel.open/close/toggle", "card.open/close/toggle",
+    "fullscreen.open/close/toggle", "popup.open/close/toggle", "popup.resize",
+];
+
 /// Every method, for the hint of an unknown one.
-fn call_hint() -> &'static str {
-    "Methods: overlay.show, overlay.hide, harness.list, harness.launch, cards.list, cards.focus, cards.text, cards.send, \
-     cards.geometry, cards.move, cards.resize, cards.minimize, cards.restore, cards.expand, cards.collapse, cards.raise, \
-     cards.tag, cards.close, workspace.folder, editor.open, llm.complete, notify, sound.play, card.new, panel.open/close/toggle, card.open/close/toggle, \
-     fullscreen.open/close/toggle, popup.open/close/toggle, popup.resize."
+fn call_hint() -> String {
+    format!("Methods: {}.", SUPPORTED_METHODS.join(", "))
 }
 
 /// `notify-send` for `{title, body, urgency?, actions?: [{id, label}]}`.

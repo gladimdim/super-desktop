@@ -104,14 +104,18 @@ pub(crate) fn normalize(encoded: &str) -> Result<Vec<u8>, String> {
     }
     // Decode and check canonical padding/trailing bits in the same pass.
     let bytes = STANDARD.decode(encoded).map_err(|_| "invalid_image_encoding")?;
+    normalize_bytes(&bytes)
+}
+
+pub(crate) fn normalize_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.is_empty() || bytes.len() > MAX_IMAGE {
         return Err("invalid_image_encoding".into());
     }
     // Only JPEG/PNG. Reject SVG, animated formats and arbitrary files regardless of MIME.
     let dims = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        png_dimensions(&bytes)
+        png_dimensions(bytes)
     } else if bytes.starts_with(b"\xff\xd8\xff") {
-        jpeg_dimensions(&bytes)
+        jpeg_dimensions(bytes)
     } else {
         return Err("unsupported_image_type".into());
     };
@@ -130,7 +134,7 @@ pub(crate) fn normalize(encoded: &str) -> Result<Vec<u8>, String> {
             loader.set_size(1, 1);
         }
     });
-    let written = loader.write(&bytes);
+    let written = loader.write(bytes);
     let closed = loader.close();
     if written.and(closed).is_err() || bad_size.get() {
         return Err("invalid_or_oversized_image".into());

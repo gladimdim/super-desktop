@@ -19,14 +19,7 @@ pub struct PairingReply {
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let mut diff = (a.len() ^ b.len()) as u8;
-    let max_len = a.len().max(b.len());
-    for i in 0..max_len {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        diff |= x ^ y;
-    }
-    std::hint::black_box(diff) == 0 && a.len() == b.len()
+    super_desktop::platform::fs::constant_time_eq(a, b)
 }
 
 pub fn format_code(code: &str) -> String {

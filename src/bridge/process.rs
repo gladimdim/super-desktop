@@ -72,7 +72,7 @@ pub fn bridge_running() -> bool {
 /// config) and its tail is folded into the error string, so the 📱 panel can
 /// show WHY a start failed instead of doing nothing.
 pub fn start_bridge() -> Result<(), String> {
-    let mut lifecycle = lifecycle::LIFECYCLE.lock().unwrap();
+    let mut lifecycle = lifecycle::LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
     lifecycle.enable(true);
     start_bridge_inner()
 }
@@ -233,7 +233,7 @@ pub(in crate::bridge) fn bridge_log_tail() -> Option<String> {
 /// SIGTERM, and one that keeps holding the port is exactly what makes every
 /// later start fail. Success means the port is free again, not merely "quiet".
 pub fn stop_bridge() -> Result<(), String> {
-    let mut lifecycle = lifecycle::LIFECYCLE.lock().unwrap();
+    let mut lifecycle = lifecycle::LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
     lifecycle.enable(false);
     stop_bridge_inner()
 }

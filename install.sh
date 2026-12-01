@@ -836,10 +836,36 @@ supported_binary_arch() {
     esac
 }
 
+validate_safe_abs_path() {
+    local label="$1" val="$2"
+    [[ "$val" =~ ^/[A-Za-z0-9._/@:+-]+$ && "$val" != *".."* ]] ||
+        die "$label must be a clean absolute path without spaces or shell metacharacters: $val"
+}
+
+validate_https_url() {
+    local label="$1" val="$2"
+    [[ "$val" =~ ^https://[^[:space:]\'\"]+$ ]] ||
+        die "$label must be a valid https:// URL: $val"
+}
+
 pacman_repo_available() {
     local arch="$1"
     [[ "$REPO_KEY_FINGERPRINT" =~ ^[0-9A-F]{40}$ ]] || return 1
-    curl --proto '=https' --tlsv1.2 -fsSI "$PACMAN_REPO_URL/$arch/$PACMAN_REPO_NAME.db" >/dev/null 2>&1
+    validate_https_url "SUPER_DESKTOP_PACMAN_REPO_URL" "$PACMAN_REPO_URL"
+    curl --proto '=https' --tlsv1.2 -fsSI -- "$PACMAN_REPO_URL/$arch/$PACMAN_REPO_NAME.db" >/dev/null 2>&1
+}
+
+fetch_and_verify_repo_key() {
+    local out_key="$1" gpghome="$2" match
+    validate_https_url "SUPER_DESKTOP_PACMAN_REPO_URL" "$PACMAN_REPO_URL"
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$out_key" -- "$PACMAN_REPO_URL/super-desktop.gpg" ||
+        return 1
+    match="$(
+        GNUPGHOME="$gpghome" gpg --batch --show-keys --with-colons "$out_key" 2>/dev/null |
+            awk -F: '$1 == "pub" { in_pub = 1; next } $1 == "sub" { in_pub = 0 } in_pub && $1 == "fpr" { print $10; in_pub = 0 }' |
+            grep -Fx "$REPO_KEY_FINGERPRINT" || true
+    )"
+    [[ -n "$match" ]]
 }
 
 import_repo_key() {
@@ -853,24 +879,15 @@ import_repo_key() {
         die "gpg is required to verify the package signing key."
     command -v sudo >/dev/null 2>&1 ||
         die "sudo is required to trust the package signing key."
-    local work keyfile gpghome match
+    local work keyfile gpghome
     work="$(mktemp -d)"
     keyfile="$work/super-desktop.gpg"
     gpghome="$work/gnupg"
     mkdir -p "$gpghome"
     chmod 700 "$gpghome"
-    if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$keyfile" "$PACMAN_REPO_URL/super-desktop.gpg"; then
+    if ! fetch_and_verify_repo_key "$keyfile" "$gpghome"; then
         rm -rf "$work"
-        die "Could not download the package signing key from $PACMAN_REPO_URL/super-desktop.gpg."
-    fi
-    match="$(
-        GNUPGHOME="$gpghome" gpg --batch --show-keys --with-colons "$keyfile" 2>/dev/null |
-            awk -F: '$1 == "pub" { in_pub = 1; next } $1 == "sub" { in_pub = 0 } in_pub && $1 == "fpr" { print $10; in_pub = 0 }' |
-            grep -Fx "$REPO_KEY_FINGERPRINT" || true
-    )"
-    if [[ -z "$match" ]]; then
-        rm -rf "$work"
-        die "Downloaded signing key does not match expected fingerprint $REPO_KEY_FINGERPRINT."
+        die "Downloaded signing key from $PACMAN_REPO_URL/super-desktop.gpg is missing or does not match expected fingerprint $REPO_KEY_FINGERPRINT."
     fi
     if ! sudo pacman-key --add "$keyfile" </dev/null ||
         ! sudo pacman-key --lsign-key "$REPO_KEY_FINGERPRINT" </dev/null; then
@@ -881,9 +898,42 @@ import_repo_key() {
     say "✓ Trusted SUPER DESKTOP package signing key ($REPO_KEY_FINGERPRINT)"
 }
 
+verify_detached_pkg_signature() {
+    local pkg_file="$1" sig_file="$2"
+    command -v gpg >/dev/null 2>&1 ||
+        die "gpg is required to verify package signature for $(basename "$pkg_file")."
+    local work keyfile gpghome status_out
+    work="$(mktemp -d)"
+    keyfile="$work/super-desktop.gpg"
+    gpghome="$work/gnupg"
+    mkdir -p "$gpghome"
+    chmod 700 "$gpghome"
+    if ! fetch_and_verify_repo_key "$keyfile" "$gpghome"; then
+        rm -rf "$work"
+        die "Could not fetch or verify signing key matching fingerprint $REPO_KEY_FINGERPRINT."
+    fi
+    if ! GNUPGHOME="$gpghome" gpg --batch --import "$keyfile" >/dev/null 2>&1; then
+        rm -rf "$work"
+        die "Could not import signing key into temporary keyring."
+    fi
+    if ! status_out="$(GNUPGHOME="$gpghome" gpg --batch --status-fd 1 --verify "$sig_file" "$pkg_file" 2>/dev/null)"; then
+        rm -rf "$work"
+        die "GPG signature verification failed for $(basename "$pkg_file")."
+    fi
+    if ! printf '%s\n' "$status_out" | awk -v fpr="$REPO_KEY_FINGERPRINT" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == fpr || $12 == fpr) { found = 1 } END { exit !found }'; then
+        rm -rf "$work"
+        die "GPG signature for $(basename "$pkg_file") does not match expected key fingerprint $REPO_KEY_FINGERPRINT."
+    fi
+    rm -rf "$work"
+    say "✓ Verified GPG signature for $(basename "$pkg_file")"
+}
+
 configure_pacman_repo() {
     command -v sudo >/dev/null 2>&1 ||
         die "sudo is required to register the SUPER DESKTOP pacman repository."
+    validate_safe_abs_path "SUPER_DESKTOP_PACMAN_CONF" "$PACMAN_CONF"
+    validate_safe_abs_path "SUPER_DESKTOP_PACMAN_REPO_CONF" "$PACMAN_REPO_CONF"
+    validate_https_url "SUPER_DESKTOP_PACMAN_REPO_URL" "$PACMAN_REPO_URL"
     local work repo_tmp conf_tmp
     work="$(mktemp -d)"
     repo_tmp="$work/super-desktop.conf"
@@ -921,21 +971,28 @@ EOF
     if ((IS_OMARCHY == 1)); then
         local hook_dir="$HOME/.config/omarchy/hooks/pre-refresh-pacman.d"
         local hook_file="$hook_dir/super-desktop"
+        local q_conf q_snippet
+        q_conf="$(printf '%q' "$PACMAN_CONF")"
+        q_snippet="$(printf '%q' "$PACMAN_REPO_CONF")"
         mkdir -p "$hook_dir"
         cat >"$hook_file" <<EOF
 #!/bin/bash
-CONF=$PACMAN_CONF
-SNIPPET=$PACMAN_REPO_CONF
+set -euo pipefail
+CONF=$q_conf
+SNIPPET=$q_snippet
 MARKER="Include = \$SNIPPET"
-[[ -r \$SNIPPET ]] || exit 0
+[[ -r "\$SNIPPET" ]] || exit 0
 grep -qxF "\$MARKER" "\$CONF" && exit 0
 if grep -q '^\[omarchy\]' "\$CONF"; then
-    sudo sed -i "0,/^\[omarchy\]/s||\$MARKER\n\n[omarchy]|" "\$CONF"
+    tmp="\$(mktemp)"
+    trap 'rm -f "\$tmp"' EXIT
+    awk -v marker="\$MARKER" '!done && /^\[omarchy\]/ { print marker; print ""; done = 1 } { print }' "\$CONF" >"\$tmp"
+    sudo install -m 644 "\$tmp" "\$CONF"
 else
     printf '\n%s\n' "\$MARKER" | sudo tee -a "\$CONF" >/dev/null
 fi
 EOF
-        chmod 755 "$hook_file"
+        chmod 700 "$hook_file"
         say "✓ Configured [$PACMAN_REPO_NAME] pacman repository and Omarchy refresh hook"
     else
         say "✓ Configured [$PACMAN_REPO_NAME] pacman repository"
@@ -1040,13 +1097,14 @@ install_from_pacman_repo() {
 install_pinned_package() {
     local version="$1" arch="$2"
     local ver pkg_name base_url work want have
+    validate_https_url "SUPER_DESKTOP_RELEASE_BASE_URL" "$RELEASE_BASE_URL"
     ver="${version#v}"
     pkg_name="super-desktop-bin-${ver}-1-${arch}.pkg.tar.zst"
     base_url="${RELEASE_BASE_URL%/}/$version"
     work="$(mktemp -d)"
 
-    if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name" "$base_url/$pkg_name" 2>/dev/null ||
-        ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/SHA256SUMS" "$base_url/SHA256SUMS" 2>/dev/null; then
+    if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name" -- "$base_url/$pkg_name" 2>/dev/null ||
+        ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/SHA256SUMS" -- "$base_url/SHA256SUMS" 2>/dev/null; then
         rm -rf "$work"
         return 1
     fi
@@ -1062,9 +1120,16 @@ install_pinned_package() {
         die "Checksum mismatch for $pkg_name (expected $want, got $have)."
     fi
 
-    if [[ "$REPO_KEY_FINGERPRINT" =~ ^[0-9A-F]{40}$ ]] &&
-        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name.sig" "$base_url/$pkg_name.sig" 2>/dev/null; then
-        import_repo_key
+    if [[ "$REPO_KEY_FINGERPRINT" =~ ^[0-9A-F]{40}$ ]]; then
+        if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$work/$pkg_name.sig" -- "$base_url/$pkg_name.sig" 2>/dev/null; then
+            if [[ "${SUPER_DESKTOP_ALLOW_UNSIGNED_PKG:-0}" != "1" ]]; then
+                rm -rf "$work"
+                die "Refusing to install unsigned package $pkg_name: missing detached signature $pkg_name.sig (set SUPER_DESKTOP_ALLOW_UNSIGNED_PKG=1 to override)."
+            fi
+        else
+            verify_detached_pkg_signature "$work/$pkg_name" "$work/$pkg_name.sig"
+            import_repo_key
+        fi
     fi
 
     resolve_and_install_pacman_target -U "$work/$pkg_name"
