@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Android companion support · SUPER DESKTOP</title>
+  <meta name="description" content="Set up SUPER DESKTOP on your Omarchy PC, pair your Android phone, and troubleshoot the connection.">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="canonical" href="https://superdesktop.dmytrogladkyi.com/playstore/">
+  <style>
+    :root { color-scheme: dark; font: 100%/1.65 system-ui, sans-serif; background: #121713; color: #e7eee8; }
+    * { box-sizing: border-box; }
+    body { max-width: 49rem; margin: auto; padding: 2rem clamp(1.15rem, 5vw, 3rem); }
+    header { font: bold 1rem/1.4 ui-monospace, monospace; letter-spacing: .08em; color: #b5ed98; }
+    h1 { margin: 2.5rem 0 .6rem; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.08; letter-spacing: -.04em; }
+    h2 { font-size: 1.35rem; margin: 0 0 .6rem; }
+    section, footer { border-top: 1px solid #405044; margin-top: 1.75rem; padding-top: 1.4rem; }
+    p, ol { margin: .5rem 0; }
+    ol { padding-left: 1.5rem; }
+    li { padding-left: .25rem; margin-block: .65rem; }
+    li::marker, a { color: #b5ed98; }
+    a { text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: .25rem; }
+    pre { padding: 1rem; background: #202a22; border-left: .2rem solid #b5ed98; white-space: pre-wrap; overflow-wrap: anywhere; }
+    code, kbd { font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <header>SUPER DESKTOP</header>
+  <main>
+    <h1>Android companion support</h1>
+    <p>Use your phone to view and control coding sessions running on your own Linux PC. To connect for the first time, put both devices on the same Wi-Fi network.</p>
+
+    <section>
+      <h2>Set up your Omarchy PC</h2>
+      <p>If SUPER DESKTOP is already running, go straight to pairing. For a new installation, run this command in a terminal on your Omarchy PC.</p>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/gladimdim/super-desktop/master/install.sh | bash</code></pre>
+      <p>After setup, press <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>Q</kbd> to open SUPER DESKTOP.</p>
+    </section>
+
+    <section>
+      <h2>Pair your phone</h2>
+      <ol>
+        <li><strong>On your PC</strong>, open <strong>Settings → Connections → Add a device → Pair a phone</strong>. Keep the invitation QR code on screen.</li>
+        <li><strong>On your phone</strong>, open <strong>Connections → Add connection → Scan pairing QR</strong>. Scan the code, confirm the computer name, then tap <strong>Continue</strong> and <strong>Request approval</strong>.</li>
+        <li>Compare the six digits on both screens. If they match and you recognize the phone, select <strong>Approve</strong> on your PC.</li>
+        <li>On your phone, tap <strong>Back to Main View</strong> to see the sessions on your PC.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Connection help</h2>
+      <p><strong>Invitation expired?</strong> Select <strong>Create a new invitation</strong> on the PC and scan the new code. Each invitation works once and expires after five minutes.</p>
+      <p><strong>Phone can’t reach the PC?</strong> Check that both devices are on the same network and that the PC is awake. On the PC’s <strong>Pair a phone</strong> screen, check the secure bridge, firewall, and network indicators.</p>
+      <p><strong>Need a hand?</strong> Use the support email under <strong>App support</strong> on the <a href="https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop">SUPER DESKTOP Google Play listing</a>. Include the step where you got stuck. Keep pairing invitations and verification codes private.</p>
+    </section>
+  </main>
+  <footer><a href="/privacy.html">Android privacy policy</a></footer>
+</body>
+</html>
