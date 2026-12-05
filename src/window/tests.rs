@@ -202,6 +202,30 @@ fn cli_notes_inner() {
         assert_eq!(pref_read(PQ::Settings {key:Some("toolbarSize".into())}).data.unwrap()["setting"]["value"],size);
         assert_eq!(window.hud.height_request(),top_bar_height(model.state().borrow().top_bar_size));
     }
+    let position = |value| PE::Setting { key: "toolbarPosition".into(), value };
+    let read_position = || {
+        pref_read(PQ::Settings { key: Some("toolbarPosition".into()) }).data.unwrap()["setting"].clone()
+    };
+    assert_eq!(read_position()["choices"], serde_json::json!(["top", "bottom", "left", "right"]));
+    assert_eq!(read_position()["default"], "top");
+    assert_eq!(apply(&pref_request(position(Some(serde_json::json!("floating"))), "invalid-edge")).exit_code(), 2);
+    let stale = pref_request(position(Some(serde_json::json!("bottom"))), "stale-edge");
+    for (name, edge) in [("left", ToolbarEdge::Left), ("bottom", ToolbarEdge::Bottom),
+        ("top", ToolbarEdge::Top), ("right", ToolbarEdge::Right)] {
+        let request = pref_request(position(Some(serde_json::json!(name))), &format!("set-edge-{name}"));
+        assert!(apply(&request).ok);
+        assert_eq!(read_position()["value"], name);
+        assert_eq!(window.toolbar_fit.get().unwrap().edge(), edge);
+        assert_eq!(window.hud.has_css_class("hud-side"), edge.is_vertical());
+        assert_eq!(crate::state::load_state().toolbar_edge, edge);
+        if name == "left" {
+            assert_eq!(apply(&stale).exit_code(), 5);
+        }
+    }
+    assert!(apply(&pref_request(position(None), "reset-edge")).ok);
+    assert_eq!(read_position()["value"], "top");
+    assert_eq!(window.toolbar_fit.get().unwrap().edge(), ToolbarEdge::Top);
+    assert_eq!(crate::state::load_state().toolbar_edge, ToolbarEdge::Top);
     for (key,value) in [("settingsPanelPosition",serde_json::json!([30,100])),("settingsPanelSize",serde_json::json!([700,650]))] {
         assert!(apply(&pref_request(PE::Setting {key:key.into(),value:Some(value)},key)).ok);
     }

@@ -673,7 +673,8 @@ read data is withheld if its mapping changes during the operation.</p>
 <code>settings get KEY</code> reads one entry. Use <code>settings set KEY --value JSON</code> or
 <code>settings reset KEY</code> with workspace epoch/revision and a request ID. Strings
 need JSON quotes, for example <code>--value '"small"'</code>. Writable keys are
-<code>toolbarSize</code> (small/medium/large), <code>sleepLockOnAc</code> (Linux boolean),
+<code>toolbarSize</code> (small/medium/large), <code>toolbarPosition</code> (top/bottom/left/right,
+default top), <code>sleepLockOnAc</code> (Linux boolean),
 <code>bootAutostart</code> (Linux boolean),
 <code>workspaceDefault</code> (existing absolute directory or null),
 <code>settingsPanelPosition</code> ([x,y] or null) and <code>settingsPanelSize</code> ([width,height]
@@ -681,7 +682,14 @@ or null, 660×620 through 8192×8192). Panel preferences are fitted to the curre
 display; resetting position restores centered placement. Shortcut configuration
 is readable here and editable through Settings. No arbitrary state keys are
 accepted. Close Settings before CLI edits to avoid replacing an in-progress UI
-edit. Toolbar changes apply immediately; launch preferences affect future starts.</p>
+edit. Toolbar changes apply immediately in local and paired-PC views on this
+computer. Launch preferences affect future starts.</p>
+<p>Read the current edge with <code>settings get toolbarPosition</code>. To move the toolbar,
+use <code>settings set toolbarPosition --value '"left"'</code> with the edit guards above.
+For MCP, pass <code>{"kind":"settings","key":"toolbarPosition"}</code> as <code>query</code> to
+<code>read_preferences</code>. Pass <code>{"kind":"setting","key":"toolbarPosition","value":"left"}</code>
+as <code>edit</code> to <code>edit_preferences</code> with <code>expectEpoch</code>, <code>expectRevision</code>, and
+<code>requestId</code>. Resetting the key moves the toolbar to the top edge.</p>
 <p><code>harness args get ID</code> explicitly reads built-in launcher arguments, which can
 contain private values. <code>harness args set ID --file arguments.json</code> accepts a
 JSON array of strings; <code>harness args reset ID</code> restores defaults. Custom

@@ -64,6 +64,19 @@ pub(in crate::window) fn layout_toolbar(
     toolbar_origin(edge, width, height, thickness)
 }
 
+impl SuperDesktopWindow {
+    pub(super) fn apply_toolbar_position(&self) {
+        let (edge, size) = {
+            let state = self.state.borrow();
+            (state.toolbar_edge, state.top_bar_size)
+        };
+        self.toolbar_fit.get().expect("toolbar fit is installed").set_edge(edge);
+        self.machine_view.place_toolbar(edge, size);
+        crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size));
+        self.hud.queue_allocate();
+    }
+}
+
 /// The brand on the left of both top bars, and what is left of it when the
 /// bar does not fit its display.
 pub const BRAND: &str = "⚡ SUPER DESKTOP";

@@ -116,6 +116,7 @@ pub struct SuperDesktopWindow {
     /// the cards' callbacks, which have no `Rc<Self>` to reach the window.
     pub(in crate::window) ghosts: Rc<GhostLayer>,
     pub(in crate::window) hud: gtk4::Box,
+    toolbar_fit: std::cell::OnceCell<Rc<TopBarFit>>,
     pub(in crate::window) screen_width: i32,
     pub(in crate::window) screen_height: i32,
     pub(in crate::window) drag_pending: Rc<RefCell<HashMap<gtk4::Widget, (f64, f64)>>>,
@@ -524,6 +525,7 @@ impl SuperDesktopWindow {
             terminal_cards,
             ghosts,
             hud: hud.clone(),
+            toolbar_fit: std::cell::OnceCell::new(),
             screen_width,
             screen_height,
             drag_pending,
@@ -902,24 +904,18 @@ impl SuperDesktopWindow {
                 }),
             },
         ]);
+        let _ = win_rc.toolbar_fit.set(Rc::clone(&top_bar_fit));
+        win_rc.apply_toolbar_position();
         let edge = win_rc.state.borrow().toolbar_edge;
-        top_bar_fit.set_edge(edge);
-        win_rc.machine_view.place_toolbar(edge, win_rc.state.borrow().top_bar_size);
-        crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(win_rc.state.borrow().top_bar_size));
         let change_edge: Rc<dyn Fn(ToolbarEdge)> = Rc::new({
             let owner = Rc::downgrade(&win_rc);
-            let fit = Rc::downgrade(&top_bar_fit);
             move |edge| {
-                let (Some(owner), Some(fit)) = (owner.upgrade(), fit.upgrade()) else { return };
+                let Some(owner) = owner.upgrade() else { return };
                 if owner.state.borrow().toolbar_edge == edge {
                     return;
                 }
                 persist(&owner.state, |state| state.toolbar_edge = edge);
-                fit.set_edge(edge);
-                let size = owner.state.borrow().top_bar_size;
-                owner.machine_view.place_toolbar(edge, size);
-                crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size));
-                owner.hud.queue_allocate();
+                owner.apply_toolbar_position();
             }
         });
         *edge_change.borrow_mut() = Some(Rc::clone(&change_edge));

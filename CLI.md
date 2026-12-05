@@ -386,7 +386,8 @@ read data is withheld if its mapping changes during the operation.
 `settings get KEY` reads one entry. Use `settings set KEY --value JSON` or
 `settings reset KEY` with workspace epoch/revision and a request ID. Strings
 need JSON quotes, for example `--value '"small"'`. Writable keys are
-`toolbarSize` (small/medium/large), `sleepLockOnAc` (Linux boolean),
+`toolbarSize` (small/medium/large), `toolbarPosition` (top/bottom/left/right,
+default top), `sleepLockOnAc` (Linux boolean),
 `bootAutostart` (Linux boolean),
 `workspaceDefault` (existing absolute directory or null),
 `settingsPanelPosition` ([x,y] or null) and `settingsPanelSize` ([width,height]
@@ -394,7 +395,15 @@ or null, 660×620 through 8192×8192). Panel preferences are fitted to the curre
 display; resetting position restores centered placement. Shortcut configuration
 is readable here and editable through Settings. No arbitrary state keys are
 accepted. Close Settings before CLI edits to avoid replacing an in-progress UI
-edit. Toolbar changes apply immediately; launch preferences affect future starts.
+edit. Toolbar changes apply immediately in local and paired-PC views on this
+computer. Launch preferences affect future starts.
+
+Read the current edge with `settings get toolbarPosition`. To move the toolbar,
+use `settings set toolbarPosition --value '"left"'` with the edit guards above.
+For MCP, pass `{"kind":"settings","key":"toolbarPosition"}` as `query` to
+`read_preferences`. Pass `{"kind":"setting","key":"toolbarPosition","value":"left"}`
+as `edit` to `edit_preferences` with `expectEpoch`, `expectRevision`, and
+`requestId`. Resetting the key moves the toolbar to the top edge.
 
 `harness args get ID` explicitly reads built-in launcher arguments, which can
 contain private values. `harness args set ID --file arguments.json` accepts a

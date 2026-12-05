@@ -9,6 +9,7 @@ fn settings(state: &AppState, launchers: Option<Vec<String>>, toolbar: Option<Ve
         {"key":"toolbarItemOrder","value":state.toolbar_item_order,"effective":toolbar,"default":[],"type":"id-list","writable":true,"restartRequired":false},
         {"key":"editorButtonVisible","value":!state.editor_button_hidden,"default":true,"type":"boolean","writable":true,"restartRequired":false},
         {"key":"toolbarSize","value":state.top_bar_size,"default":"large","type":"enum","choices":["small","medium","large"],"writable":true,"restartRequired":false},
+        {"key":"toolbarPosition","value":state.toolbar_edge,"default":ToolbarEdge::default(),"type":"enum","choices":ToolbarEdge::ALL,"writable":true,"restartRequired":false},
         {"key":"sleepLockOnAc","value":state.sleep_lock_on_ac,"default":false,"type":"boolean","writable":cfg!(target_os="linux"),"restartRequired":false},
         {"key":"bootAutostart","value":state.boot_autostart,"default":false,"type":"boolean","writable":cfg!(target_os="linux"),"restartRequired":false},
         {"key":"workspaceDefault","value":state.workspace_dir,"effective":crate::state::effective_workspace_dir(state),"default":Value::Null,"type":"absolute-directory-or-null","writable":true,"restartRequired":false},
@@ -162,6 +163,16 @@ impl SuperDesktopWindow {
                                         "toolbarSize is small, medium or large.",
                                     )
                                 }
+                            }
+                        };
+                    }
+                    "toolbarPosition" => {
+                        next.toolbar_edge = if v.is_null() {
+                            ToolbarEdge::default()
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(edge) => edge,
+                                Err(_) => return fail("invalid_arguments", "toolbarPosition is top, bottom, left or right."),
                             }
                         };
                     }
@@ -360,6 +371,7 @@ impl SuperDesktopWindow {
                     self.machine_view.paint_top_bar_size(next.top_bar_size);
                     crate::plugin_ui::slots::place_toolbar(next.toolbar_edge, top_bar_height(next.top_bar_size));
                 }
+                "toolbarPosition" => self.apply_toolbar_position(),
                 "launcherOrder" => {
                     if let Some(bar) = self.cli_harness_bar.borrow().as_ref() { bar.set_order(&next.launcher_order); }
                 }

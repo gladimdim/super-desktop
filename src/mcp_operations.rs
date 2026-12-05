@@ -549,6 +549,25 @@ impl Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_position_is_available_through_mcp_preferences() {
+        let read = lookup("read_preferences").unwrap();
+        let args = json!({"query":{"kind":"settings","key":"toolbarPosition"}});
+        assert!(matches!(read.parse(Some(&args)).unwrap().0,
+            Command::Preferences { query: crate::control::PreferencesQuery::Settings { key: Some(key) } }
+            if key == "toolbarPosition"));
+
+        let edit = lookup("edit_preferences").unwrap();
+        let args = json!({"edit":{"kind":"setting","key":"toolbarPosition","value":"right"},
+            "expectEpoch":"epoch","expectRevision":"a".repeat(64),"requestId":"dock-right"});
+        let (command, id) = edit.parse(Some(&args)).unwrap();
+        assert_eq!(id.as_deref(), Some("dock-right"));
+        assert!(matches!(command, Command::PreferencesEdit {
+            edit: crate::control::PreferencesEdit::Setting { key, value: Some(value) }, ..
+        } if key == "toolbarPosition" && value == "right"));
+    }
+
     #[test]
     fn projected_workspace_tools_fix_the_action_and_require_receipt_ids() {
         let op = lookup("move_note").unwrap();
