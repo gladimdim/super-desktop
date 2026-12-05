@@ -211,7 +211,7 @@ impl SuperDesktopWindow {
         let (tx, ty, sx, sy) = match edge {
             ToolbarEdge::Top => hud_slide_pose(hud_measured_height(&self.hud)),
             ToolbarEdge::Bottom => (x, y, x, f64::from(sh) + HUD_OFFSCREEN_PAD),
-            ToolbarEdge::Left => (0.0, 0.0, -f64::from(SIDE_TOOLBAR_WIDTH) - HUD_OFFSCREEN_PAD, 0.0),
+            ToolbarEdge::Left => (0.0, 0.0, -f64::from(top_bar_height(size)) - HUD_OFFSCREEN_PAD, 0.0),
             ToolbarEdge::Right => (x, y, f64::from(sw) + HUD_OFFSCREEN_PAD, y),
         };
         trajs.insert(self.hud.clone().upcast(), Trajectory { sx, sy, tx, ty });

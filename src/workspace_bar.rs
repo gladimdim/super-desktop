@@ -36,6 +36,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod vertical_label;
+
 use crate::state::{
     clean_dir, display_dir, effective_workspace_dir, home_dir_string, remember_workspace_dir,
     resolve_workspace_input, AppState, RECENT_DIRS_VISIBLE,
@@ -98,7 +100,7 @@ fn append_resize_handle(row: &GtkBox, entry: &Entry) {
 /// The parts of a folder control, local or remote: the caption over 📁, the
 /// field, ▾ and the resize handle, and the ▾ list's popover on the field.
 struct FolderControl {
-    bar: GtkBox,
+    bar: gtk4::Stack,
     subtitle: Label,
     icon: Label,
     entry: Entry,
@@ -106,34 +108,26 @@ struct FolderControl {
     popover: Popover,
 }
 
-/// Stack the folder field and its menu along a side toolbar.
-pub(crate) fn orient_toolbar_folder(bar: &GtkBox, orientation: Orientation) {
-    let Some(row) = bar.last_child().and_downcast::<GtkBox>() else { return };
-    let side = orientation == Orientation::Vertical;
-    row.set_orientation(orientation);
-    let mut child = row.first_child();
-    while let Some(widget) = child {
-        child = widget.next_sibling();
-        if widget.has_css_class("ws-icon") || widget.has_css_class("ws-resize-handle") {
-            widget.set_visible(!side);
-        } else if widget.has_css_class("ws-menu-btn") {
-            widget.set_halign(if side { Align::Start } else { Align::Fill });
-        }
-    }
+pub(crate) fn orient_toolbar_folder(bar: &gtk4::Stack, orientation: Orientation) {
+    bar.set_visible_child_name(if orientation == Orientation::Vertical { "side" } else { "field" });
 }
 
 /// A folder control captioned `caption`, whose ▾ says `menu_tooltip`. The
 /// caller decides whether its field can be typed in.
 fn folder_control(caption: &str, menu_tooltip: &str) -> FolderControl {
-    let bar = GtkBox::new(Orientation::Vertical, 0);
+    let bar = gtk4::Stack::new();
     bar.add_css_class("ws-bar");
     bar.set_valign(Align::Center);
     bar.set_hexpand(false);
+    bar.set_hhomogeneous(false);
+    bar.set_vhomogeneous(false);
+    let field = GtkBox::new(Orientation::Vertical, 0);
+    bar.add_named(&field, Some("field"));
 
     let subtitle = Label::new(Some(caption));
     subtitle.add_css_class("ws-subtitle");
     subtitle.set_halign(Align::Start);
-    bar.append(&subtitle);
+    field.append(&subtitle);
 
     let row = GtkBox::new(Orientation::Horizontal, 4);
     row.set_valign(Align::Center);
@@ -161,7 +155,38 @@ fn folder_control(caption: &str, menu_tooltip: &str) -> FolderControl {
     menu_btn.set_tooltip_text(Some(menu_tooltip));
     row.append(&menu_btn);
     append_resize_handle(&row, &entry);
-    bar.append(&row);
+    field.append(&row);
+
+    let side_label = Label::new(None);
+    side_label.add_css_class("ws-side-label");
+    side_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    side_label.set_max_width_chars(16);
+    let side_button = Button::new();
+    side_button.add_css_class("ws-side-button");
+    side_button.update_property(&[gtk4::accessible::Property::Label("Choose working directory")]);
+    side_button.set_child(Some(&vertical_label::VerticalLabel::new(&side_label)));
+    side_button.connect_clicked({
+        let menu_btn = menu_btn.downgrade();
+        move |_| {
+            if let Some(menu_btn) = menu_btn.upgrade() {
+                menu_btn.emit_clicked();
+            }
+        }
+    });
+    entry.connect_changed({
+        let side_button = side_button.clone();
+        move |entry| {
+            let name = row_name(&entry.text());
+            side_label.set_text(&name);
+            let description = if name.is_empty() {
+                "Choose working directory".into()
+            } else {
+                format!("Choose working directory ({name})")
+            };
+            side_button.update_property(&[gtk4::accessible::Property::Label(&description)]);
+        }
+    });
+    bar.add_named(&side_button, Some("side"));
 
     let popover = Popover::new();
     popover.add_css_class("ws-pop");
@@ -170,6 +195,29 @@ fn folder_control(caption: &str, menu_tooltip: &str) -> FolderControl {
     popover.set_offset(0, 6);
     popover.set_can_focus(false);
     popover.set_parent(&entry);
+    bar.connect_visible_child_name_notify({
+        let (popover, entry) = (popover.clone(), entry.clone());
+        move |bar| {
+            let Some(name) = bar.visible_child_name() else { return };
+            let side = name == "side";
+            let anchor: &gtk4::Widget = if side { side_button.upcast_ref() } else { entry.upcast_ref() };
+            if popover.parent().as_ref() == Some(anchor) {
+                return;
+            }
+            popover.popdown();
+            popover.unparent();
+            popover.set_position(if side { PositionType::Right } else { PositionType::Bottom });
+            popover.set_parent(anchor);
+        }
+    });
+    bar.connect_destroy({
+        let popover = popover.clone();
+        move |_| {
+            if popover.parent().is_some() {
+                popover.unparent();
+            }
+        }
+    });
 
     FolderControl { bar, subtitle, icon, entry, menu_btn, popover }
 }
@@ -318,7 +366,7 @@ fn folder_row(dir: &str, active: bool) -> (GtkBox, Button) {
 /// The top bar field and the history popover it owns.
 #[derive(Clone)]
 pub struct WorkspaceBar {
-    pub widget: GtkBox,
+    pub widget: gtk4::Stack,
     pub popover: Popover,
     pub entry: Entry,
     commit_typed: Rc<dyn Fn() -> bool>,
@@ -352,7 +400,7 @@ impl WorkspaceBar {
 /// there; the field and the list follow its answer, like everything else in a
 /// remote workspace.
 pub struct RemoteFolderBar {
-    pub widget: GtkBox,
+    pub widget: gtk4::Stack,
     popover: Popover,
     entry: Entry,
     folders: Rc<RefCell<Vec<String>>>,
@@ -402,35 +450,36 @@ pub fn build_remote_folder_bar(on_pick: Rc<dyn Fn(String)>) -> RemoteFolderBar {
 
     let folders: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 
-    {
-        // The list is built from what the host last reported, so it is as fresh
-        // as the snapshot the rest of the view is drawn from.
+    // Build the list from the latest snapshot before GTK measures the popup.
+    let open = Rc::new({
         let pop = popover.clone();
         let folders_show = Rc::clone(&folders);
         let entry_show = entry.clone();
-        let pick = Rc::clone(&on_pick);
-        popover.connect_show(move |_| {
-            let dirs = folders_show.borrow().clone();
-            let fallback = entry_show.text().to_string();
-            paint_remote_rows(&pop, &dirs, &fallback, &pick);
-        });
-    }
-    let pop_toggle = popover.clone();
-    menu_btn.connect_clicked(move |_| {
-        if pop_toggle.is_visible() {
-            pop_toggle.popdown();
-        } else {
-            pop_toggle.popup();
+        move || {
+            paint_remote_rows(&pop, &folders_show.borrow(), &entry_show.text(), &on_pick);
+            pop.popup();
+        }
+    });
+    menu_btn.connect_clicked({
+        let pop = popover.clone();
+        let open = Rc::clone(&open);
+        move |_| {
+            if pop.is_visible() {
+                pop.popdown();
+            } else {
+                open();
+            }
         }
     });
     // Clicking the field opens the same list: the whole control is one target,
     // exactly like the local bar.
     for widget in [entry.clone().upcast::<gtk4::Widget>(), icon.clone().upcast(), subtitle.clone().upcast()] {
         let pop_click = popover.clone();
+        let open = Rc::clone(&open);
         let click = GestureClick::new();
         click.connect_pressed(move |_, _, _, _| {
             if !pop_click.is_visible() {
-                pop_click.popup();
+                open();
             }
         });
         widget.add_controller(click);
@@ -788,14 +837,6 @@ pub fn build_workspace_bar<FChange: Fn(AppState) + 'static>(
             c.settle(entry_commit.text().to_string());
             pop_commit.popdown();
         }
-    });
-
-    // GTK warns when a widget with children is finalized; detach the popover
-    // with the field (the HUD lives as long as the daemon, but the window can
-    // be rebuilt).
-    let pop_destroy = popover.clone();
-    entry.connect_destroy(move |_| {
-        pop_destroy.unparent();
     });
 
     // A harness click after typing (no Enter): the typed text is the folder
@@ -1369,15 +1410,17 @@ mod tests {
         // Picking from the list asks the host for exactly that folder. The
         // list is built fresh from what the host last offered, so it is as
         // fresh as the snapshot the rest of the view is drawn from.
-        let popover = Popover::new();
-        popover.add_css_class("ws-pop");
-        let dirs = bar.offered();
-        let on_pick: Rc<dyn Fn(String)> = Rc::new({
-            let picked = Rc::clone(&picked);
-            move |dir: String| picked.borrow_mut().push(dir)
-        });
-        paint_remote_rows(&popover, &dirs, "/work/notes", &on_pick);
-        let list = popover.child().expect("one list");
+        orient_toolbar_folder(&bar.widget, Orientation::Vertical);
+        let window = gtk4::Window::new();
+        window.set_child(Some(&bar.widget));
+        window.present();
+        let side: Button = find_first(bar.widget.upcast_ref(), "ws-side-button").unwrap();
+        crate::gtk_test::pump_until("remote folder chooser", || side.is_mapped());
+        let name: Label = find_first(side.upcast_ref(), "ws-side-label").unwrap();
+        assert_eq!(name.text(), "notes");
+        side.emit_clicked();
+        assert!(bar.popover.is_mapped());
+        let list = bar.popover.child().expect("one list");
         let container = find_first::<GtkBox>(&list, "ws-pop-box").expect("the rows' box");
         let second = container
             .first_child()
@@ -1394,6 +1437,8 @@ mod tests {
         // Leaving that PC forgets its folders.
         bar.clear();
         assert!(bar.shown_folder().is_empty() && bar.offered().is_empty());
+        assert!(name.text().is_empty());
+        window.close();
     }
 
     #[test]

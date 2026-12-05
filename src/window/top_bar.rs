@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::ToolbarEdge;
 
-pub(in crate::window) fn top_bar_height(size: TopBarSize) -> i32 {
+pub(crate) fn top_bar_height(size: TopBarSize) -> i32 {
     match size {
         TopBarSize::Small => 36,
         TopBarSize::Medium => 46,
@@ -24,12 +24,12 @@ pub fn paint_top_bar_size(bar: &impl IsA<gtk4::Widget>, size: TopBarSize) {
         TopBarSize::Medium => "hud-size-medium",
         TopBarSize::Large => "hud-size-large",
     });
-    if !bar.has_css_class("hud-side") {
+    if bar.has_css_class("hud-side") {
+        bar.set_width_request(top_bar_height(size));
+    } else {
         bar.set_height_request(top_bar_height(size));
     }
 }
-
-pub(crate) const SIDE_TOOLBAR_WIDTH: i32 = 180;
 
 pub(in crate::window) fn toolbar_origin(
     edge: ToolbarEdge, width: i32, height: i32, thickness: i32,
@@ -49,7 +49,7 @@ pub(in crate::window) fn layout_toolbar(
     height: i32,
 ) -> (f64, f64) {
     let (bar_width, bar_height) = if edge.is_vertical() {
-        (SIDE_TOOLBAR_WIDTH.min(width), height)
+        (top_bar_height(size).min(width), height)
     } else {
         (width, top_bar_height(size))
     };
@@ -115,14 +115,16 @@ fn orient_group(group: &gtk4::Box, orientation: Orientation) {
     let mut next = group.first_child();
     while let Some(child) = next {
         next = child.next_sibling();
-        if let Ok(row) = child.downcast::<gtk4::Box>() {
-            if row.has_css_class("ws-bar") {
-                crate::workspace_bar::orient_toolbar_folder(&row, orientation);
-            } else if ["toolbar-launcher-row", "hud-launchers", "plugin-toolbar", "remote-view-toggle"]
+        if child.has_css_class("ws-bar") {
+            if let Some(folder) = child.downcast_ref::<gtk4::Stack>() {
+                crate::workspace_bar::orient_toolbar_folder(folder, orientation);
+            }
+        } else if let Some(row) = child.downcast_ref::<gtk4::Box>() {
+            if ["toolbar-launcher-row", "hud-launchers", "plugin-toolbar", "remote-view-toggle"]
                 .iter()
                 .any(|class| row.has_css_class(class))
             {
-                orient_group(&row, orientation);
+                orient_group(row, orientation);
             }
         }
     }
@@ -215,6 +217,10 @@ pub struct TopBarFit {
 }
 
 impl TopBarFit {
+    pub(crate) fn edge(&self) -> ToolbarEdge {
+        self.edge.get()
+    }
+
     pub fn new(bar: &gtk4::Box, content: TopBarContent, trims: Vec<Trim>) -> Rc<Self> {
         let fit = Rc::new(Self {
             bar: bar.downgrade(),

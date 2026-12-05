@@ -75,7 +75,9 @@ scrolling controls. On a narrow horizontal toolbar, the shortcut hint
 disappears first, then the brand and launchers switch to icons. Hover over
 Hide for the shortcut or over a launcher for its name. Launchers scroll
 vertically on the left and right edges, and horizontally on the top and bottom
-edges.
+edges. Small, Medium, and Large set the toolbar's thickness on every edge.
+The side toolbar shows the last part of the working directory path vertically.
+Click the folder name to open the folder picker.
 
 Only launchers actually installed on the machine can be started. Settings →
 Harness launchers lists both detected tools and supported tools that are not

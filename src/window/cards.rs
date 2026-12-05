@@ -654,11 +654,12 @@ impl SuperDesktopWindow {
     pub(in crate::window) fn dock_insets(state: &AppState) -> (i32, i32, i32, i32) {
         let (mut left, mut right) = crate::plugin_ui::slots::insets();
         let (mut top, mut bottom) = (0, 0);
+        let thickness = top_bar_height(state.top_bar_size);
         match state.toolbar_edge {
-            ToolbarEdge::Top => top = top_bar_height(state.top_bar_size),
-            ToolbarEdge::Bottom => bottom = top_bar_height(state.top_bar_size),
-            ToolbarEdge::Left => left += SIDE_TOOLBAR_WIDTH,
-            ToolbarEdge::Right => right += SIDE_TOOLBAR_WIDTH,
+            ToolbarEdge::Top => top = thickness,
+            ToolbarEdge::Bottom => bottom = thickness,
+            ToolbarEdge::Left => left += thickness,
+            ToolbarEdge::Right => right += thickness,
         }
         (left, top, right, bottom)
     }

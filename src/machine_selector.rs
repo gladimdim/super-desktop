@@ -37,6 +37,7 @@ pub struct MachineView {
     pub stack: gtk4::Stack,
     pub local_button: gtk4::MenuButton,
     remote_button: gtk4::MenuButton,
+    remote_name: RefCell<String>,
     remote: gtk4::Box,
     remote_toolbar: gtk4::Box,
     /// Fits that bar to this display: icons alone when the names do not fit.
@@ -51,6 +52,7 @@ pub struct MachineView {
     bar: Rc<crate::harness_bar::HarnessBar>,
     /// The host's folders, in the shared folder control.
     folder_bar: crate::workspace_bar::RemoteFolderBar,
+    hide: gtk4::Button,
     /// Where a launch on the selected host goes, from the last snapshot.
     target: RefCell<Option<crate::harness_bar::RemoteTarget>>,
     /// One launch at a time: a slow host must not make two cards per click.
@@ -89,8 +91,9 @@ impl MachineView {
         // connection state and Hide on the right.
         let toolbar = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         toolbar.add_css_class("hud-bar");
-        // The bar's inner viewport expands; the bar itself must not take a
-        // share of the height the workspace canvas needs for pan and zoom.
+        // Only the inner viewport expands. The workspace canvas gets the
+        // remaining space on whichever edge the bar occupies.
+        toolbar.set_hexpand(false);
         toolbar.set_vexpand(false);
         let chrome = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
         chrome.set_hexpand(true);
@@ -209,6 +212,7 @@ impl MachineView {
             stack,
             local_button,
             remote_button,
+            remote_name: RefCell::new(String::new()),
             remote,
             remote_toolbar: toolbar,
             top_bar_fit,
@@ -217,6 +221,7 @@ impl MachineView {
             panel,
             bar,
             folder_bar,
+            hide,
             target: RefCell::new(None),
             launching: Cell::new(false),
             status,
@@ -369,10 +374,20 @@ impl MachineView {
         } else {
             gtk4::Orientation::Vertical
         });
-        self.remote_toolbar.set_width_request(if vertical { crate::window::SIDE_TOOLBAR_WIDTH } else { -1 });
         if vertical {
             self.remote_toolbar.set_height_request(-1);
+            self.hide.set_icon_name("sd-hide-symbolic");
+            self.hide.add_css_class("hud-icon-btn");
+        } else {
+            self.remote_toolbar.set_width_request(-1);
+            self.hide.set_label("✕ Hide");
+            self.hide.remove_css_class("hud-icon-btn");
         }
+        self.hide.set_tooltip_text(Some("Hide Super Desktop"));
+        self.hide.update_property(&[gtk4::accessible::Property::Label("Hide Super Desktop")]);
+        self.paint_connection_label(self.status.has_css_class("remote-connected"));
+        paint_machine_button(&self.local_button, "This PC", edge);
+        paint_machine_button(&self.remote_button, &self.remote_name.borrow(), edge);
         self.paint_top_bar_size(size);
         let after = match edge {
             ToolbarEdge::Top | ToolbarEdge::Left => None,
@@ -691,7 +706,9 @@ impl MachineView {
                 self.selection
                     .borrow_mut()
                     .select(MachineSelection::Remote(id));
-                self.remote_button.set_label(&label);
+                let edge = self.top_bar_fit.edge();
+                paint_machine_button(&self.remote_button, &label, edge);
+                *self.remote_name.borrow_mut() = label;
                 self.set_connection(false, "Connecting to this PC…");
                 self.stack.set_visible_child_name("remote");
                 self.refresh();
@@ -915,8 +932,7 @@ impl MachineView {
         view.bar.note("");
         view.folder_bar.clear();
         if let Some((_, id)) = view.selection.borrow().request() {
-            let label = view.remote_button.label().unwrap_or_default();
-            view.panel.failed(&id, &label, error);
+            view.panel.failed(&id, &view.remote_name.borrow(), error);
         }
         view.canvas.area.set_visible_child_name(CONNECTION_PAGE);
     }
@@ -924,12 +940,38 @@ impl MachineView {
     /// The bar's whole status: "Connected" or "Disconnected", with the detail
     /// (console count, or why it is not connected) as the tooltip.
     fn set_connection(&self, connected: bool, detail: &str) {
-        self.status.set_text(connection_label(connected));
+        self.paint_connection_label(connected);
         self.status.set_tooltip_text(Some(detail));
         let (on, off) = ("remote-connected", "remote-disconnected");
         self.status.add_css_class(if connected { on } else { off });
         self.status.remove_css_class(if connected { off } else { on });
     }
+
+    fn paint_connection_label(&self, connected: bool) {
+        let label = connection_label(connected);
+        let vertical = self.top_bar_fit.edge().is_vertical();
+        self.status.set_text(if vertical { "●" } else { label });
+        self.status.set_xalign(if vertical { 0.5 } else { 0.0 });
+        self.status.update_property(&[gtk4::accessible::Property::Label(label)]);
+    }
+}
+
+fn paint_machine_button(button: &gtk4::MenuButton, label: &str, edge: crate::state::ToolbarEdge) {
+    use crate::state::ToolbarEdge;
+    if edge.is_vertical() {
+        button.set_icon_name("computer-symbolic");
+        button.set_tooltip_text(Some(label));
+    } else {
+        button.set_label(label);
+        button.set_tooltip_text(None);
+    }
+    button.update_property(&[gtk4::accessible::Property::Label(label)]);
+    button.set_direction(match edge {
+        ToolbarEdge::Top => gtk4::ArrowType::Down,
+        ToolbarEdge::Bottom => gtk4::ArrowType::Up,
+        ToolbarEdge::Left => gtk4::ArrowType::Right,
+        ToolbarEdge::Right => gtk4::ArrowType::Left,
+    });
 }
 
 /// Show the view mode on the toggle: which half is on, and the zoom.
@@ -1020,7 +1062,7 @@ mod tests {
         let view = MachineView::new(&local, Rc::new(|| {}), Rc::new(|| {}));
         view.busy.set(true);
         view.select(Some(("a".repeat(32), "Host laptop".into())));
-        view.folder_bar.apply("/home/user/project", &[]);
+        view.folder_bar.apply(&format!("/home/user/{}project", "long-folder/".repeat(40)), &[]);
         view.set_connection(true, "3 consoles");
         view.stack.set_visible_child_name("remote");
         let brand: gtk4::Label = crate::gtk_test::find_first(view.remote_toolbar.upcast_ref(), "hud-title").unwrap();
@@ -1068,25 +1110,42 @@ mod tests {
         }
         assert!(compact_fit_somewhere, "some display must fit the host's icons but not its names");
 
-        for edge in crate::state::ToolbarEdge::ALL {
-            use crate::state::{ToolbarEdge, TopBarSize};
-            view.place_toolbar(edge, TopBarSize::Large);
-            settle(480);
-            let toolbar = view.remote_toolbar.compute_bounds(&view.stack).unwrap();
-            let aligned = match edge {
-                ToolbarEdge::Top => toolbar.y().abs() < 1.0,
-                ToolbarEdge::Bottom => (toolbar.y() + toolbar.height() - 600.0).abs() < 1.0,
-                ToolbarEdge::Left => toolbar.x().abs() < 1.0,
-                ToolbarEdge::Right => (toolbar.x() + toolbar.width() - 480.0).abs() < 1.0,
-            };
-            assert!(aligned, "{edge:?}: {toolbar:?}");
-            let hide: gtk4::Button = crate::gtk_test::find_first(view.remote_toolbar.upcast_ref(), "hud-button-danger").unwrap();
-            for button in [hide.upcast::<gtk4::Widget>(), view.fit_button.clone().upcast(), view.actual_button.clone().upcast()] {
-                let bounds = button.compute_bounds(&view.stack).unwrap();
-                assert!(bounds.x() >= 0.0 && bounds.x() + bounds.width() <= 480.5, "{edge:?}: {bounds:?}");
-                assert!(bounds.y() >= 0.0 && bounds.y() + bounds.height() <= 600.5, "{edge:?}: {bounds:?}");
+        use crate::state::{ToolbarEdge, TopBarSize};
+        let window = gtk4::Window::new();
+        window.set_decorated(false);
+        window.set_resizable(false);
+        window.set_default_size(480, 600);
+        window.set_child(Some(&crate::window::desktop_overlay(&view.stack)));
+        window.present();
+        for size in [TopBarSize::Small, TopBarSize::Large, TopBarSize::Medium] {
+            for edge in ToolbarEdge::ALL {
+                view.place_toolbar(edge, size);
+                crate::gtk_test::pump_until(&format!("remote {size:?} toolbar at {edge:?}"), || {
+                    if (window.width(), window.height()) != (480, 600) {
+                        return false;
+                    }
+                    let Some(toolbar) = view.remote_toolbar.compute_bounds(&window) else { return false; };
+                    let thickness = crate::window::top_bar_height(size) as f32;
+                    let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+                    match edge {
+                        ToolbarEdge::Top => near(toolbar.y(), 0.0) && near(toolbar.height(), thickness),
+                        ToolbarEdge::Bottom => near(toolbar.bottom_right().y(), 600.0) && near(toolbar.height(), thickness),
+                        ToolbarEdge::Left => near(toolbar.x(), 0.0) && near(toolbar.width(), thickness),
+                        ToolbarEdge::Right => near(toolbar.bottom_right().x(), 480.0) && near(toolbar.width(), thickness),
+                    }
+                });
+                for button in [view.hide.upcast_ref::<gtk4::Widget>(), view.fit_button.upcast_ref(), view.actual_button.upcast_ref()] {
+                    let bounds = button.compute_bounds(&window).unwrap();
+                    let picked = window.pick(
+                        f64::from(bounds.x() + bounds.width() / 2.0),
+                        f64::from(bounds.y() + bounds.height() / 2.0),
+                        gtk4::PickFlags::DEFAULT,
+                    ).unwrap();
+                    assert!(picked == *button || picked.is_ancestor(button), "{edge:?} {size:?}: {bounds:?}");
+                }
             }
         }
+        window.close();
     }
 
     #[test]

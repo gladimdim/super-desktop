@@ -30,7 +30,7 @@ mod slide;
 mod top_bar;
 mod toolbar_drag;
 pub(crate) use toolbar_drag::ToolbarDrag;
-pub(crate) use top_bar::SIDE_TOOLBAR_WIDTH;
+pub(crate) use top_bar::top_bar_height;
 use top_bar::layout_toolbar;
 use crate::state::ToolbarEdge;
 #[cfg(test)]
@@ -41,7 +41,7 @@ pub use top_bar::{
     paint_top_bar_size, top_bar_content, watch_frames, TopBarContent, TopBarFit, Trim, BRAND,
     BRAND_ICON,
 };
-pub(in crate::window) use top_bar::{bind_top_bar_width, paint_shortcut_hints, top_bar_height};
+pub(in crate::window) use top_bar::{bind_top_bar_width, paint_shortcut_hints};
 #[cfg(test)]
 pub(in crate::window) use top_bar::fit_top_bar;
 
@@ -391,7 +391,7 @@ impl SuperDesktopWindow {
                     if let Some(view) = machine_for_settings.borrow().as_ref() {
                         view.paint_top_bar_size(size);
                     }
-                    crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+                    crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(size));
                 }
             }),
             Rc::new({
@@ -449,7 +449,7 @@ impl SuperDesktopWindow {
         // Plugin docks: first overlays, so Settings and dialogs float above.
         crate::plugin_ui::apply_theme(&crate::theme::current_theme());
         let plugin_slots = crate::plugin_ui::slots::Slots::install(&root_overlay, top_bar_height(state.borrow().top_bar_size));
-        crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(state.borrow().top_bar_size), SIDE_TOOLBAR_WIDTH);
+        crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(state.borrow().top_bar_size));
         hud_left.append(&machine_view.local_button);
 
         let brand = Label::new(Some(BRAND));
@@ -905,7 +905,7 @@ impl SuperDesktopWindow {
         let edge = win_rc.state.borrow().toolbar_edge;
         top_bar_fit.set_edge(edge);
         win_rc.machine_view.place_toolbar(edge, win_rc.state.borrow().top_bar_size);
-        crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(win_rc.state.borrow().top_bar_size), SIDE_TOOLBAR_WIDTH);
+        crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(win_rc.state.borrow().top_bar_size));
         let change_edge: Rc<dyn Fn(ToolbarEdge)> = Rc::new({
             let owner = Rc::downgrade(&win_rc);
             let fit = Rc::downgrade(&top_bar_fit);
@@ -918,7 +918,7 @@ impl SuperDesktopWindow {
                 fit.set_edge(edge);
                 let size = owner.state.borrow().top_bar_size;
                 owner.machine_view.place_toolbar(edge, size);
-                crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+                crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size));
                 owner.hud.queue_allocate();
             }
         });

@@ -134,7 +134,7 @@ window.sd-hot-corner {{
 .hud-size-medium .hud-icon-btn {{ min-width: 32px; min-height: 32px; padding: 0; }}
 .hud-size-medium .hud-title {{ font-size: 12px; }}
 .hud-size-medium .hud-shortcut {{ font-size: 10px; }}
-.hud-size-medium entry.ws-entry {{ min-height: 24px; padding: 2px 8px; font-size: 12px; }}
+.hud-size-medium entry.ws-entry {{ min-height: 19px; padding: 2px 8px; font-size: 12px; }}
 
 .hud-size-small .hud-button,
 .hud-size-small menubutton.machine-selector > button {{ padding: 2px 8px; font-size: 10px; }}
@@ -144,8 +144,9 @@ window.sd-hot-corner {{
 .hud-size-small .hud-shortcut {{ font-size: 9px; padding-top: 2px; padding-bottom: 2px; }}
 .hud-size-small .ws-subtitle {{ font-size: 8px; padding-bottom: 0; }}
 .hud-size-small .ws-icon {{ font-size: 10px; }}
-.hud-size-small entry.ws-entry {{ min-height: 20px; padding: 1px 7px; font-size: 11px; }}
+.hud-size-small entry.ws-entry {{ min-height: 17px; padding: 1px 7px; font-size: 11px; }}
 .hud-size-small .ws-menu-btn {{ padding: 1px 6px; font-size: 10px; }}
+.hud-size-small .ws-resize-handle {{ min-height: 20px; }}
 
 .hud-title {{
     color: {accent};
@@ -266,6 +267,18 @@ button.machine-peer-selected {{
     box-shadow: inset 0 -2px {bright_red};
 }}
 
+.hud-side menubutton.machine-selector > button,
+.hud-side .hud-launchers .hud-button,
+.hud-side .remote-view-toggle .hud-button {{
+    padding-left: 0;
+    padding-right: 0;
+    min-width: 0;
+}}
+
+.hud-side .remote-view-toggle .hud-button {{
+    font-size: 10px;
+}}
+
 .hud-shortcut {{
     color: {dark_foreground};
     font-size: 11px;
@@ -282,6 +295,27 @@ button.machine-peer-selected {{
 /* The folder new harness cards start in, plus its ▾ re-use history. */
 .ws-bar {{
     margin-left: 2px;
+}}
+
+.hud-side .ws-bar {{
+    margin-left: 0;
+}}
+
+.ws-side-button {{
+    background: transparent;
+    color: {foreground};
+    border: none;
+    border-radius: 5px;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 6px 0;
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+.ws-side-button:hover {{
+    background-color: {btn_hover_bg};
 }}
 
 .ws-subtitle {{
@@ -306,7 +340,7 @@ entry.ws-entry {{
     border-radius: 0;
     box-shadow: none;
     padding: 3px 6px;
-    min-height: 28px;
+    min-height: 23px;
     min-width: 0;
     font-size: 13px;
     font-weight: 600;

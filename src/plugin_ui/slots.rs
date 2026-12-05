@@ -182,9 +182,9 @@ pub fn launchers_replaced() -> bool {
 }
 
 /// Keeps plugin docks clear of the toolbar and sizes its plugin items.
-pub fn place_toolbar(edge: crate::state::ToolbarEdge, height: i32, width: i32) {
+pub fn place_toolbar(edge: crate::state::ToolbarEdge, thickness: i32) {
     if let Some(slots) = get() {
-        slots.place_toolbar(edge, height, width);
+        slots.place_toolbar(edge, thickness);
     }
 }
 
@@ -293,7 +293,7 @@ impl Slots {
             overlay.set_clip_overlay(edge, true);
         }
         slots.slide_with_the_cards();
-        slots.place_toolbar(crate::state::ToolbarEdge::Top, top_inset, 0);
+        slots.place_toolbar(crate::state::ToolbarEdge::Top, top_inset);
         slots.bind_popups();
         SLOTS.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&slots)));
         slots.watch_root();
@@ -380,22 +380,23 @@ impl Slots {
         &self.toolbar
     }
 
-    fn place_toolbar(&self, edge: crate::state::ToolbarEdge, height: i32, width: i32) {
+    fn place_toolbar(&self, edge: crate::state::ToolbarEdge, thickness: i32) {
         use crate::state::ToolbarEdge;
-        let top = if edge == ToolbarEdge::Top { height } else { 0 };
-        let bottom = if edge == ToolbarEdge::Bottom { height } else { 0 };
-        self.toolbar_insets.set((if edge == ToolbarEdge::Left { width } else { 0 }, top,
-            if edge == ToolbarEdge::Right { width } else { 0 }, bottom));
+        let top = if edge == ToolbarEdge::Top { thickness } else { 0 };
+        let bottom = if edge == ToolbarEdge::Bottom { thickness } else { 0 };
+        let left = if edge == ToolbarEdge::Left { thickness } else { 0 };
+        let right = if edge == ToolbarEdge::Right { thickness } else { 0 };
+        self.toolbar_insets.set((left, top, right, bottom));
         self.top.set(top);
         for dock in [&self.left, &self.right] {
             dock.set_margin_top(top + DOCK_GAP);
             dock.set_margin_bottom(bottom + DOCK_GAP);
         }
-        self.left.set_margin_start(if edge == ToolbarEdge::Left { width + DOCK_GAP } else { DOCK_GAP });
-        self.right.set_margin_end(if edge == ToolbarEdge::Right { width + DOCK_GAP } else { DOCK_GAP });
+        self.left.set_margin_start(left + DOCK_GAP);
+        self.right.set_margin_end(right + DOCK_GAP);
         let orientation = if edge.is_vertical() { Orientation::Vertical } else { Orientation::Horizontal };
         self.toolbar_items.set_orientation(orientation);
-        let height = (height - TOOLBAR_ITEM_INSET).max(20);
+        let height = (thickness - TOOLBAR_ITEM_INSET).max(20);
         self.item_height.set(height);
         for loaded in self.plugins.borrow().values() {
             for (surface, widget) in &loaded.surfaces {

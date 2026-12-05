@@ -1197,6 +1197,7 @@ struct TestTopBar {
     actions: Vec<Button>,
     brand: Label,
     hint: Label,
+    folder: crate::workspace_bar::WorkspaceBar,
     launchers: Rc<crate::harness_bar::HarnessBar>,
     fit: Rc<TopBarFit>,
     all_keys: Vec<String>,
@@ -1208,10 +1209,17 @@ fn test_top_bar(custom_count: usize) -> TestTopBar {
     let brand = Label::new(Some(BRAND));
     brand.add_css_class("hud-title");
     left.append(&brand);
-    let folder = gtk4::Entry::new();
-    folder.set_text(&format!("/home/user/{}", "long-project-folder/".repeat(30)));
-    folder.set_width_chars(60);
-    left.append(&folder);
+    let path = format!("/home/user/{}workspace", "long-project-folder/".repeat(30));
+    let folder = crate::workspace_bar::build_workspace_bar(
+        Rc::new(RefCell::new(AppState {
+            recent_dirs: vec![path.clone()],
+            ..AppState::default()
+        })),
+        Rc::new(|_| {}),
+    );
+    folder.show_folder(&path);
+    folder.entry.set_width_chars(34);
+    left.append(&folder.widget);
     let launchers = crate::harness_bar::HarnessBar::new(Rc::new(|_| {}), Rc::new(|_, _| false));
     let custom: Vec<crate::harness_bar::CustomButton> = (0..custom_count)
         .map(|index| crate::harness_bar::CustomButton {
@@ -1263,7 +1271,7 @@ fn test_top_bar(custom_count: usize) -> TestTopBar {
             }),
         },
     ]);
-    TestTopBar { hud, right, actions, brand, hint, launchers, fit, all_keys, custom }
+    TestTopBar { hud, right, actions, brand, hint, folder, launchers, fit, all_keys, custom }
 }
 
 impl TestTopBar {
@@ -1777,13 +1785,14 @@ fn toolbar_edges_mapped_inner() {
         window.present();
         for edge in [ToolbarEdge::Right, ToolbarEdge::Bottom, ToolbarEdge::Left, ToolbarEdge::Top] {
             placement.set((edge, size));
-            crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+            let thickness = top_bar_height(size);
+            crate::plugin_ui::slots::place_toolbar(edge, thickness);
             let limits = crate::mini_terminal::local_workspace_limits((width, height));
             let (x, y) = clamp_card_origin(0, 0, (width, height));
-            assert_eq!(x, if edge == ToolbarEdge::Left { SIDE_TOOLBAR_WIDTH + 10 } else { 10 });
+            assert_eq!(x, if edge == ToolbarEdge::Left { thickness + 10 } else { 10 });
             assert_eq!(y, if edge == ToolbarEdge::Top { top_bar_height(size) + 14 } else { 10 });
             assert_eq!((limits.left, limits.top), (f64::from(x), f64::from(y)));
-            let right = if edge == ToolbarEdge::Right { SIDE_TOOLBAR_WIDTH } else { 0 };
+            let right = if edge == ToolbarEdge::Right { thickness } else { 0 };
             let bottom = if edge == ToolbarEdge::Bottom { top_bar_height(size) } else { 0 };
             assert_eq!(limits.max_width, width - right - 10 - x);
             assert_eq!(limits.max_height, height - bottom - 10 - y);
@@ -1800,14 +1809,14 @@ fn toolbar_edges_mapped_inner() {
                 }
                 let Some(bounds) = bar.hud.compute_bounds(&window) else { return false };
                 let (w, h) = (width as f32, height as f32);
-                let fits = |a: f32, b: f32| (a - b).abs() <= 1.0;
+                let fits = |a: f32, b: f32| (a - b).abs() < 1.0;
                 if edge.is_vertical() {
                     fits(bounds.y(), 0.0) && fits(bounds.height(), h)
-                        && fits(bounds.width(), SIDE_TOOLBAR_WIDTH as f32)
+                        && fits(bounds.width(), thickness as f32)
                         && if edge == ToolbarEdge::Left { fits(bounds.x(), 0.0) } else { fits(bounds.x() + bounds.width(), w) }
                 } else {
                     fits(bounds.x(), 0.0) && fits(bounds.width(), w)
-                        && bounds.height() < h / 2.0
+                        && fits(bounds.height(), thickness as f32)
                         && if edge == ToolbarEdge::Top { fits(bounds.y(), 0.0) } else { fits(bounds.y() + bounds.height(), h) }
                 }
             });
@@ -1820,6 +1829,29 @@ fn toolbar_edges_mapped_inner() {
                 let (x, y) = (f64::from(bounds.x() + bounds.width() / 2.0), f64::from(bounds.y() + bounds.height() / 2.0));
                 let picked = window.pick(x, y, gtk4::PickFlags::DEFAULT).expect("toolbar action under pointer");
                 assert!(picked == *button || picked.is_ancestor(button), "{edge:?} at {width}×{height}: {bounds:?}");
+            }
+            if edge.is_vertical() {
+                let side: Button = crate::gtk_test::find_first(bar.folder.widget.upcast_ref(), "ws-side-button").unwrap();
+                let label: Label = crate::gtk_test::find_first(side.upcast_ref(), "ws-side-label").unwrap();
+                assert_eq!(label.text(), "workspace");
+                let rotated = label.compute_bounds(&side).unwrap();
+                assert!(rotated.height() > rotated.width(), "folder name must be rotated: {rotated:?}");
+                let bounds = side.compute_bounds(&window).unwrap();
+                let picked = window.pick(
+                    f64::from(bounds.x() + bounds.width() / 2.0),
+                    f64::from(bounds.y() + bounds.height() / 2.0),
+                    gtk4::PickFlags::DEFAULT,
+                ).unwrap();
+                assert!(picked == side || picked.is_ancestor(&side), "folder chooser at {edge:?}: {bounds:?}");
+                side.emit_clicked();
+                assert!(bar.folder.popover.is_mapped());
+                assert_eq!(bar.folder.popover.parent().as_ref(), Some(side.upcast_ref()));
+                assert!(crate::gtk_test::find_first::<Button>(bar.folder.popover.upcast_ref(), "ws-row-pick").is_some());
+                bar.folder.popover.popdown();
+            } else {
+                assert!(bar.folder.entry.is_mapped());
+                assert!(bar.folder.entry.text().ends_with("/workspace"));
+                assert_eq!(bar.folder.popover.parent().as_ref(), Some(bar.folder.entry.upcast_ref()));
             }
         }
     }
