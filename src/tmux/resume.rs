@@ -95,7 +95,8 @@ pub(in crate::tmux) fn append_resume_flag(base: &str, flag: &str, markers: &[&st
 /// (Claude: ~/.claude/projects, Codex: ~/.codex/sessions, OpenCode: its
 /// session store, Reasonix: ~/.reasonix/projects, Aider:
 /// .aider.chat.history.md), so relaunching with the agent's native resume
-/// mechanism restores the conversation automatically.
+/// mechanism restores the conversation automatically. Automatic Codex card
+/// restoration instead uses `codex_launch::restore_command`.
 ///
 /// OPENCODE ISOLATION: when `agent_session_id` (persisted per card, see
 /// `TerminalData::agent_session_id`) is known, resume THAT exact session via

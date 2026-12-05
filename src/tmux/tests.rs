@@ -1170,21 +1170,60 @@ fn test_ensure_session_recreates_with_resume_command() {
     if !has_tmux() || !has_py {
         return;
     }
-    for (sess, agent, marker) in [
-        ("test_sd_resume_claude", "claude", "--continue"),
-        ("test_sd_resume_codex", "codex", "resume --last"),
-    ] {
-        tmux(&["kill-session", "-t", sess]);
-        let _cleanup = SessionCleanup(vec![sess.to_string()]);
-        ensure_session(
-            sess,
-            agent,
-            Some("python3 -c 'import time; time.sleep(30)'"),
-            None,
-        );
-        let pane_cmdline = || read_cmdline(tmux_display(sess, "#{pane_pid}")?.parse().ok()?);
-        wait_until(&format!("recreated {sess} to run the resume command"), || {
-            pane_cmdline().is_some_and(|cmdline| cmdline.contains(marker) && cmdline.contains("sleep"))
+    let sess = "test_sd_resume_claude";
+    let _cleanup = SessionCleanup(vec![sess.to_string()]);
+    ensure_session(
+        sess,
+        "claude",
+        Some("python3 -c 'import time; time.sleep(30)'"),
+        None,
+    );
+    let pane_cmdline = || read_cmdline(tmux_display(sess, "#{pane_pid}")?.parse().ok()?);
+    wait_until("recreated Claude card to run the resume command", || {
+        pane_cmdline().is_some_and(|cmdline| cmdline.contains("--continue") && cmdline.contains("sleep"))
+    });
+}
+
+#[test]
+fn codex_reboot_restores_each_cards_exact_thread() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !has_tmux() {
+        return;
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os(crate::test_isolation::ROOT_ENV).unwrap())
+        .join("codex-reboot");
+    std::fs::create_dir_all(&dir).unwrap();
+    let executable = dir.join("codex");
+    std::fs::write(
+        &executable,
+        "#!/bin/sh\nif [ \"$1\" = --help ]; then exit 0; fi\nprintf '%s\\n' \"$@\"\nexec sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let executable = crate::launch_args::quote(executable.to_str().unwrap());
+    let cleanup = SessionCleanup((0..5).map(|i| format!("test_sd_codex_reboot_{i}")).collect());
+    for (index, (args, id)) in [
+        ("", Some("11111111-1111-4111-8111-111111111111")),
+        (" --model resume-test resume 00000000-0000-4000-8000-000000000000", Some("22222222-2222-4222-8222-222222222222")),
+        (" resume --last", Some("33333333-3333-4333-8333-333333333333")),
+        (" resume --last", None),
+        ("", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let session = &cleanup.0[index];
+        let command = format!("{executable}{args}");
+        ensure_session_with_agent_id(session, "codex", Some(&command), id, dir.to_str());
+        wait_until("restored Codex command to print its arguments", || {
+            let Some(output) = tmux_stdout(&["capture-pane", "-p", "-t", session]) else {
+                return false;
+            };
+            output.lines().any(|line| line == "resume")
+                && !output.lines().any(|line| line == "--last")
+                && !output.contains("00000000-0000-4000-8000-000000000000")
+                && id.is_none_or(|id| output.lines().any(|line| line == id))
         });
     }
 }

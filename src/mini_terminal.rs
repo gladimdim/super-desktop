@@ -663,9 +663,11 @@ impl MiniTerminalCard {
         root.add_overlay(&notice);
 
 
-        // Seed from persisted state so rebooted cards resume the SAME agent
-        // session without waiting for the DB mapping to re-resolve.
-        let opencode_session = Rc::new(RefCell::new(data.borrow().agent_session_id.clone()));
+        // Only OpenCode uses this cache. Other agents report their own IDs.
+        let opencode_session = Rc::new(RefCell::new({
+            let card = data.borrow();
+            (card.agent_type == "opencode").then(|| card.agent_session_id.clone()).flatten()
+        }));
         let on_session_persist: Rc<dyn Fn(&TerminalData)> = Rc::new(on_session_persist);
         // A remote card owns the stream that feeds it. The widget is the same
         // either way; this is the only place a session lives.

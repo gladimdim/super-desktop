@@ -15,6 +15,7 @@ const OPTIONS_WITH_VALUES: &[&str] = &[
     "--disable",
     "--remote",
     "--remote-auth-token-env",
+    "--env",
     "-i",
     "--image",
     "-m",
@@ -83,23 +84,61 @@ fn interactive_args(command: &str) -> Option<Vec<String>> {
         if matches!(flag, "-h" | "--help" | "-V" | "--version" | "--") {
             return None;
         }
-        if arg.starts_with('-') {
-            if !arg.contains('=') && OPTIONS_WITH_VALUES.contains(&arg) {
-                i += 2;
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        if !checked_positional {
+        if !arg.starts_with('-') && !checked_positional {
             checked_positional = true;
             if NON_INTERACTIVE_SUBCOMMANDS.contains(&arg) {
                 return None;
             }
         }
-        i += 1;
+        i += option_width(arg);
     }
     Some(args)
+}
+
+fn option_width(arg: &str) -> usize {
+    if OPTIONS_WITH_VALUES.contains(&arg) { 2 } else { 1 }
+}
+
+/// Restore a card by its recorded thread or open Codex's picker. Leave
+/// custom wrappers and explicit legacy selectors to the user.
+pub(crate) fn restore_command(command: String, session_id: Option<&str>) -> String {
+    let Some(args) = interactive_args(&command) else {
+        return command;
+    };
+    let mut options = vec![args[0].as_str()];
+    let mut mode = None;
+    let mut first_positional = true;
+    let mut latest = false;
+    let mut i = 1;
+    while let Some(arg) = args.get(i).map(String::as_str) {
+        if arg.starts_with('-') {
+            let end = (i + option_width(arg)).min(args.len());
+            if mode.is_some() && arg == "--last" {
+                latest = true;
+            } else {
+                options.extend(args[i..end].iter().map(String::as_str));
+            }
+            i = end;
+        } else {
+            if first_positional && matches!(arg, "resume" | "fork") {
+                mode = Some((arg, options.len()));
+            }
+            first_positional = false;
+            i += 1;
+        }
+    }
+    if session_id.is_none() && mode.is_some() && !latest {
+        return command;
+    }
+    let (subcommand, position) = mode.unwrap_or(("resume", options.len()));
+    options.insert(position, if session_id.is_some() { "resume" } else { subcommand });
+    if let Some(id) = session_id {
+        options.insert(position + 1, id);
+    }
+    options.into_iter()
+        .map(crate::launch_args::quote)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn user_configured_daemon(args: &[String]) -> bool {
@@ -198,6 +237,46 @@ fn supports_no_daemon(executable: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_restore_uses_each_cards_saved_thread() {
+        let command = "'/path with spaces/codex' -m resume-test resume --last --all 'old prompt'";
+        for id in [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333",
+        ] {
+            let restored = restore_command(command.into(), Some(id));
+            assert_eq!(
+                shlex::split(&restored).unwrap(),
+                ["/path with spaces/codex", "-m", "resume-test", "resume", id, "--all"]
+            );
+        }
+    }
+
+    #[test]
+    fn codex_restore_opens_picker_without_a_saved_thread() {
+        for command in ["codex -m gpt", "codex -m gpt resume --last 'old prompt'"] {
+            let restored = restore_command(command.into(), None);
+            assert_eq!(shlex::split(&restored).unwrap(), ["codex", "-m", "gpt", "resume"]);
+        }
+    }
+
+    #[test]
+    fn codex_restore_replaces_an_old_resume_or_fork_selector() {
+        let old = "11111111-1111-4111-8111-111111111111";
+        let new = "22222222-2222-4222-8222-222222222222";
+        for mode in ["resume", "fork"] {
+            let command = format!("codex {mode} {old} 'old prompt' --no-alt-screen");
+            let restored = restore_command(command.into(), Some(new));
+            assert_eq!(
+                shlex::split(&restored).unwrap(),
+                ["codex", "resume", new, "--no-alt-screen"]
+            );
+        }
+        let legacy = format!("codex resume {old}");
+        assert_eq!(restore_command(legacy.clone(), None), legacy);
+    }
 
     #[test]
     fn codex_no_daemon_injects_on_interactive_and_resume_commands() {

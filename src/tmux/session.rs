@@ -333,7 +333,12 @@ pub fn ensure_session_with_inventory(
         // native resume mechanism (see resolve_resume_command). Brand-new
         // terminals in create_session() still launch fresh.
         let cwd = resolve_workspace_dir(workspace_dir);
-        let cmd = resolve_resume_command_in(agent_type, custom_command, agent_session_id, Some(&cwd));
+        let cmd = if agent_type == "codex" {
+            let id = agent_session_id.map(str::trim).filter(|id| is_resumable_id(id));
+            crate::codex_launch::restore_command(resolve_command(agent_type, custom_command), id)
+        } else {
+            resolve_resume_command_in(agent_type, custom_command, agent_session_id, Some(&cwd))
+        };
         // Another attach may have created it since the inventory was read.
         if start_session(session_name, agent_type, &cmd, workspace_dir) == Started::Duplicate {
             pin_client_exit(session_name);

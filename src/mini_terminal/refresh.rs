@@ -23,6 +23,21 @@ pub fn forget_session_notifications(session: &str) {
     NOTIFIER.with(|n| n.borrow_mut().forget(session));
 }
 
+fn update_session_id(
+    saved: &mut Option<String>,
+    own_session: Option<String>,
+    opencode_session: Option<String>,
+) -> bool {
+    let Some(observed) = own_session.or(opencode_session) else {
+        return false;
+    };
+    if saved.as_ref() == Some(&observed) {
+        return false;
+    }
+    *saved = Some(observed);
+    true
+}
+
 impl MiniTerminalCard {
     /// Refresh this card alone (one worker, one tmux inventory).
     pub fn refresh_status(&self) {
@@ -85,8 +100,6 @@ impl MiniTerminalCard {
             Rc::clone(&self.notice_generation), self.chrome.header.downgrade(), self.chrome.compact.top_bar.downgrade());
         let notice_session = sess_name.clone();
         let data_weak = Rc::downgrade(&self.data);
-        let data_snapshot: Option<TerminalData> =
-            data_weak.upgrade().map(|d| d.borrow().clone());
         let on_persist = Rc::clone(&self.on_session_persist);
         let in_flight = Rc::downgrade(&self.refresh_in_flight);
         let jump = self.jump.clone();
@@ -175,17 +188,15 @@ impl MiniTerminalCard {
             // later reboot resumes THIS card's conversation (`opencode
             // --session`, `claude --resume`, `codex resume`) instead of every
             // card of a harness sharing the latest one.
-            if let Some(new_id) = oc_id.or(own_session) {
-                let needs_save = data_snapshot
-                    .as_ref()
-                    .map(|d| d.agent_session_id.as_deref() != Some(new_id.as_str()))
-                    .unwrap_or(true);
+            if let Some(data) = data_weak.upgrade() {
+                let needs_save = update_session_id(
+                    &mut data.borrow_mut().agent_session_id,
+                    own_session,
+                    oc_id,
+                );
                 if needs_save {
-                    if let Some(d) = data_weak.upgrade() {
-                        d.borrow_mut().agent_session_id = Some(new_id.clone());
-                        let snapshot = d.borrow().clone();
-                        on_persist(&snapshot);
-                    }
+                    let snapshot = data.borrow().clone();
+                    on_persist(&snapshot);
                 }
             }
             if let Some(flag) = in_flight.upgrade() {
@@ -193,6 +204,25 @@ impl MiniTerminalCard {
             }
         });
         Some(PendingRefresh { request, apply })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::update_session_id;
+
+    #[test]
+    fn codex_new_thread_replaces_the_saved_id_even_with_a_stale_cache() {
+        let old = "11111111-1111-4111-8111-111111111111";
+        let new = "22222222-2222-4222-8222-222222222222";
+        let mut saved = None;
+        assert!(update_session_id(&mut saved, Some(old.into()), None));
+        assert_eq!(saved.as_deref(), Some(old));
+        assert!(update_session_id(&mut saved, Some(new.into()), Some(old.into())));
+        assert_eq!(saved.as_deref(), Some(new));
+        assert!(!update_session_id(&mut saved, Some(new.into()), None));
+        assert!(!update_session_id(&mut saved, None, None));
+        assert_eq!(saved.as_deref(), Some(new));
     }
 }
 
