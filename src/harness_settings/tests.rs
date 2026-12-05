@@ -82,6 +82,7 @@ fn lazy_panel_builds_only_on_open_and_reopens_after_close() {
     let panel = build_lazy_harness_settings_panel(
         Rc::new(RefCell::new(AppState::default())),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     assert!(panel.widget.first_child().is_none());
@@ -157,6 +158,7 @@ fn rescan_discovers_a_later_install_and_updates_launchers_without_saving_visibil
         Rc::new(|_| panic!("rescan must not persist the visibility preference")),
         Rc::new(move |keys| *captured.borrow_mut() = keys),
         Rc::new(|_| {}), Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     assert!(!detected.borrow().contains(&"kiro".to_string()));
@@ -399,6 +401,7 @@ fn custom_launcher_form_saves_and_removes() {
             crate::state::save_state_async(saved.borrow().clone());
         }),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     find_all::<Button>(&panel.widget, "settings-harnesses-entry")[0].emit_clicked();
@@ -507,6 +510,7 @@ fn clone_button_duplicates_a_launcher_as_a_custom_copy() {
             crate::state::save_state_async(saved.borrow().clone());
         }),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     find_all::<Button>(&panel.widget, "settings-harnesses-entry")[0].emit_clicked();
@@ -756,6 +760,7 @@ fn settings_editor_button_switch_inner() {
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     (panel.refresh)();
@@ -821,6 +826,7 @@ fn settings_plugin_row_opens_its_page_inner() {
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     let overlay = gtk4::Overlay::new();
@@ -876,12 +882,14 @@ fn panel_gtk_structure_child() {
     let shortcut_cb = Rc::clone(&shortcut_changes);
     let size_changes: Rc<RefCell<Vec<TopBarSize>>> = Rc::new(RefCell::new(Vec::new()));
     let size_cb = Rc::clone(&size_changes);
+    let edge_state = Rc::clone(&app_state);
     let panel = build_harness_settings_panel(
         Rc::clone(&app_state),
         Rc::new(move |keys: Vec<String>| seen_cb.borrow_mut().push(keys)),
         Rc::new(|_| {}),
         Rc::new(move |combo: String| shortcut_cb.borrow_mut().push(combo)),
         Rc::new(move |size| size_cb.borrow_mut().push(size)),
+        Rc::new(move |edge| edge_state.borrow_mut().toolbar_edge = edge),
         ConnectionHooks::inert(),
     );
     (panel.refresh)();
@@ -920,7 +928,7 @@ fn panel_gtk_structure_child() {
     for (class, page_index, page_title) in [
         ("settings-shortcut-entry", 1, "Keyboard shortcut"),
         ("settings-harnesses-entry", 2, "Harness launchers"),
-        ("settings-top-bar-entry", 4, "Top bar"),
+        ("settings-top-bar-entry", 4, "Toolbar"),
         ("settings-editor-entry", 5, "SD Editor"),
         ("settings-mcp-entry", 6, "MCP"),
         ("settings-plugins-entry", 7, "Plugins"),
@@ -1054,6 +1062,14 @@ fn panel_gtk_structure_child() {
     assert_eq!(*size_changes.borrow(), [TopBarSize::Small]);
     assert!(size_buttons[0].has_css_class("top-bar-size-active"));
     assert!(!size_buttons[2].has_css_class("top-bar-size-active"));
+
+    let positions = find_all::<Button>(&panel.widget, "toolbar-position");
+    assert_eq!(positions.len(), 4);
+    assert!(positions[0].has_css_class("top-bar-size-active"));
+    positions[3].emit_clicked();
+    assert_eq!(app_state.borrow().toolbar_edge, ToolbarEdge::Right);
+    assert!(positions[3].has_css_class("top-bar-size-active"));
+    assert!(!positions[0].has_css_class("top-bar-size-active"));
 
     // One toggle row per detected harness, all ON by default.
     let toggles = find_all::<Button>(&panel.widget, "harness-toggle");

@@ -34,7 +34,7 @@ pub(in crate::harness_settings) use std::time::Duration;
 
 pub(in crate::harness_settings) use crate::launcher_settings::{chip, hint, page_scroll, section_card, ConnectionHooks, ConnectionPage, ConnectionPages};
 pub(in crate::harness_settings) use crate::shortcut::{Capture, CaptureGuard};
-pub(in crate::harness_settings) use crate::state::{AppState, TopBarSize};
+pub(in crate::harness_settings) use crate::state::{AppState, ToolbarEdge, TopBarSize};
 pub(in crate::harness_settings) use crate::tmux::{detect_harnesses, HarnessInfo};
 
 
@@ -98,7 +98,7 @@ impl SettingsPage {
             Self::Harnesses => ("⌘", "Harness launchers", "Choose what appears in the top bar"),
             Self::CustomHarness => ("＋", "Add a harness", "Icon · name · executable · arguments"),
             Self::HarnessArgs => ("⌘", "Harness parameters", "What new cards start with"),
-            Self::TopBar => ("▤", "Top bar", "Choose the desktop dock size"),
+            Self::TopBar => ("▤", "Toolbar", "Choose the toolbar size and position"),
             Self::Editor => ("✎", "SD Editor", "The built-in text editor"),
             Self::Mcp => ("⚙", "MCP", "Local agent access and connection setup"),
             Self::Telegram => ("✈", "Telegram", "Your private Telegram bot and Forum Topics"),
@@ -147,6 +147,7 @@ pub fn build_lazy_harness_settings_panel(
     on_detected: Rc<dyn Fn(Vec<String>)>,
     on_shortcut_change: Rc<dyn Fn(String)>,
     on_top_bar_size_change: Rc<dyn Fn(TopBarSize)>,
+    on_toolbar_edge_change: Rc<dyn Fn(ToolbarEdge)>,
     connections: ConnectionHooks,
 ) -> HarnessSettingsPanel {
     let host = Box::new(Orientation::Vertical, 0);
@@ -165,7 +166,7 @@ pub fn build_lazy_harness_settings_panel(
             Rc::clone(&state), Rc::clone(&on_change),
             Rc::clone(&on_detected),
             Rc::clone(&on_shortcut_change), Rc::clone(&on_top_bar_size_change),
-            connections.clone(),
+            Rc::clone(&on_toolbar_edge_change), connections.clone(),
         );
         // The panel's close button hides its root; mirror that on the host so
         // the next gear click opens it instead of requiring two clicks.
@@ -230,6 +231,7 @@ pub fn build_harness_settings_panel(
     on_detected: Rc<dyn Fn(Vec<String>)>,
     on_shortcut_change: Rc<dyn Fn(String)>,
     on_top_bar_size_change: Rc<dyn Fn(TopBarSize)>,
+    on_toolbar_edge_change: Rc<dyn Fn(ToolbarEdge)>,
     connections: ConnectionHooks,
 ) -> HarnessSettingsPanel {
     let PanelShell { outer, badge, title, subtitle, btn_back } = panel_shell();
@@ -238,7 +240,7 @@ pub fn build_harness_settings_panel(
     let harnesses = harnesses_page();
     let custom = custom_page(&subtitle);
     let args = args_page(&subtitle);
-    let (top_bar_root, paint_size) = top_bar_page(&state, &on_top_bar_size_change);
+    let (top_bar_root, paint_size) = top_bar_page(&state, &on_top_bar_size_change, &on_toolbar_edge_change);
     let editor_root = editor_page(&state);
     let sleep_root = sleep_lock_page(&state);
     let system_launch_root = system_launch_page(&state);
@@ -475,6 +477,7 @@ pub fn build_harness_settings_panel(
 pub(crate) fn inert_panel(state: Rc<RefCell<AppState>>) -> HarnessSettingsPanel {
     build_harness_settings_panel(
         state,
+        Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),

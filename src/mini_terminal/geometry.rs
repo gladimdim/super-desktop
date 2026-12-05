@@ -55,6 +55,19 @@ pub fn workspace_limits((width, height): (i32, i32), scale: f64) -> crate::card_
     }
 }
 
+pub fn local_workspace_limits((width, height): (i32, i32)) -> crate::card_resize::Limits {
+    let (left, top, right, bottom) = crate::plugin_ui::slots::workspace_insets();
+    let left = left + 10;
+    let top = if top > 0 { top + 14 } else { 10 };
+    let right = width - right - 10;
+    let bottom = height - bottom - 10;
+    crate::card_resize::Limits {
+        min_width: MIN_CARD_WIDTH, min_height: MIN_CARD_HEIGHT,
+        max_width: right - left, max_height: bottom - top,
+        left: left.into(), top: top.into(), right: right.into(), bottom: bottom.into(),
+    }
+}
+
 /// The largest card a `width × height` workspace holds at `scale`: all of it
 /// inside the 10 px side and bottom margins and under the 70 px toolbar strip,
 /// so an edge can be dragged right up to the screen's margin.
@@ -96,7 +109,8 @@ pub fn expanded_rect(screen_w: i32, screen_h: i32) -> (f64, f64, f64, f64) {
 }
 
 pub fn clamp_card_size(w: i32, h: i32, screen_w: i32, screen_h: i32) -> (i32, i32) {
-    let (max_w, max_h) = max_card_size(screen_w, screen_h, 1.0);
+    let limits = local_workspace_limits((screen_w, screen_h));
+    let (max_w, max_h) = (limits.max_width, limits.max_height);
     (
         w.clamp(MIN_CARD_WIDTH, max_w.max(MIN_CARD_WIDTH)),
         h.clamp(MIN_CARD_HEIGHT, max_h.max(MIN_CARD_HEIGHT)),

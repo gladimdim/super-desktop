@@ -1,10 +1,13 @@
 use super::*;
 
-/// Settings → Top bar: the dock's scale. Returns the page and what repaints
-/// the size buttons from the state.
-pub(in crate::harness_settings) fn top_bar_page(state: &Rc<RefCell<AppState>>, on_top_bar_size_change: &Rc<dyn Fn(TopBarSize)>) -> (Box, Rc<dyn Fn()>) {
+/// Settings → Toolbar. Returns the page and a refresh for its selections.
+pub(in crate::harness_settings) fn top_bar_page(
+    state: &Rc<RefCell<AppState>>,
+    on_top_bar_size_change: &Rc<dyn Fn(TopBarSize)>,
+    on_toolbar_edge_change: &Rc<dyn Fn(ToolbarEdge)>,
+) -> (Box, Rc<dyn Fn()>) {
     let root = settings_page_root();
-    let (_, body) = section_card(&root, "", "Top bar");
+    let (_, body) = section_card(&root, "", "Toolbar");
     let size_label = Label::new(Some("Size"));
     size_label.add_css_class("launcher-status-text");
     size_label.set_xalign(0.0);
@@ -22,6 +25,23 @@ pub(in crate::harness_settings) fn top_bar_page(state: &Rc<RefCell<AppState>>, o
     }
     body.append(&size_actions);
 
+    let position_label = Label::new(Some("Position"));
+    position_label.add_css_class("launcher-status-text");
+    position_label.set_xalign(0.0);
+    body.append(&position_label);
+
+    let edge_actions = Box::new(Orientation::Horizontal, 8);
+    edge_actions.add_css_class("launcher-actions");
+    let edge_buttons = Rc::new(ToolbarEdge::ALL.map(|edge| {
+        let button = Button::with_label(edge.label());
+        button.add_css_class("launcher-btn");
+        button.add_css_class("toolbar-position");
+        edge_actions.append(&button);
+        (edge, button)
+    }));
+    body.append(&edge_actions);
+    body.append(&hint("Drag an empty part of the toolbar to move it to another edge."));
+
     let size_buttons = Rc::new(vec![
         (TopBarSize::Small, btn_small),
         (TopBarSize::Medium, btn_medium),
@@ -30,10 +50,14 @@ pub(in crate::harness_settings) fn top_bar_page(state: &Rc<RefCell<AppState>>, o
     let paint_size: Rc<dyn Fn()> = {
         let state = Rc::clone(state);
         let size_buttons = Rc::clone(&size_buttons);
+        let edge_buttons = Rc::clone(&edge_buttons);
         Rc::new(move || {
-            let selected = state.borrow().top_bar_size;
+            let state = state.borrow();
             for (size, button) in size_buttons.iter() {
-                paint_size_button(button, *size == selected);
+                paint_size_button(button, *size == state.top_bar_size);
+            }
+            for (edge, button) in edge_buttons.iter() {
+                paint_size_button(button, *edge == state.toolbar_edge);
             }
         })
     };
@@ -46,6 +70,15 @@ pub(in crate::harness_settings) fn top_bar_page(state: &Rc<RefCell<AppState>>, o
             state.borrow_mut().top_bar_size = size;
             paint_size();
             on_top_bar_size_change(size);
+        });
+    }
+    for (edge, button) in edge_buttons.iter() {
+        let edge = *edge;
+        let change = Rc::clone(on_toolbar_edge_change);
+        let refresh = Rc::clone(&paint_size);
+        button.connect_clicked(move |_| {
+            change(edge);
+            refresh();
         });
     }
     paint_size();

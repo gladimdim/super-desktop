@@ -1,5 +1,5 @@
 use crate::card_resize::Rect;
-use crate::mini_terminal::{workspace_limits, MIN_CARD_HEIGHT, MIN_CARD_WIDTH};
+use crate::mini_terminal::{local_workspace_limits, MIN_CARD_HEIGHT, MIN_CARD_WIDTH};
 
 /// Fill the usable workspace, favoring readable landscape terminals. An
 /// incomplete final row stretches across the full width instead of leaving holes.
@@ -50,8 +50,8 @@ pub fn terminal_grid(area: Rect, count: usize) -> Vec<Rect> {
 /// never below `min`; a smaller one keeps its size. Between equal sizes a card
 /// on screen stays where it is and one hanging past an edge comes back in.
 pub fn follow_workspace(rect: Rect, from: (i32, i32), to: (i32, i32), min: (i32, i32)) -> Rect {
-    let old = workspace_limits(from, 1.0);
-    let new = workspace_limits(to, 1.0);
+    let old = local_workspace_limits(from);
+    let new = local_workspace_limits(to);
     let (x, width) = follow_axis(rect.x, rect.width, (old.left, old.right), (new.left, new.right), min.0);
     let (y, height) = follow_axis(rect.y, rect.height, (old.top, old.bottom), (new.top, new.bottom), min.1);
     Rect { x, y, width, height }

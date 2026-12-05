@@ -115,20 +115,6 @@ pub fn resized_rect(edge: Edge, start: Rect, dx: f64, dy: f64, limits: Limits) -
 
 /// Add Windows-style resize targets around an overlay. Motion is coalesced on
 /// its frame clock, so a 1000 Hz mouse still causes at most one layout per frame.
-pub fn attach_resize_borders(
-    root: &Overlay,
-    limits: Limits,
-    get_start: Rc<dyn Fn() -> Option<Rect>>,
-    on_begin: Rc<dyn Fn()>,
-    on_preview: Rc<dyn Fn(Rect)>,
-    on_commit: Rc<dyn Fn(Rect)>,
-) {
-    attach_resize_borders_with(root, Rc::new(move || limits), get_start, on_begin, on_preview, on_commit);
-}
-
-/// The same targets, with bounds read when each resize begins: a workspace
-/// whose size or scale changes while the card lives (a remote view switching
-/// between Fit and 100%, or zooming) keeps resizing inside its current bounds.
 pub fn attach_resize_borders_with(
     root: &Overlay,
     limits_now: Rc<dyn Fn() -> Limits>,

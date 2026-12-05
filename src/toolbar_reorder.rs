@@ -1,7 +1,7 @@
 //! Dragging the top bar's items into another order. A press on an item of a
 //! row that moves past [`THRESHOLD`] takes the pointer from the item (it is
 //! not clicked, not even on release). While it is dragged every item of the
-//! row shows its outline, the dragged one is dimmed, and a vertical line
+//! row shows its outline, the dragged one is dimmed, and a line
 //! marks the gap it will be dropped in; on release it moves there and the
 //! row's owner saves the new order.
 //!
@@ -27,12 +27,12 @@ const LINE_WIDTH: f64 = 2.0;
 /// coordinates), and once it moves, the gap it would be dropped in.
 struct Drag {
     item: gtk4::Widget,
-    x: f64,
+    start: f64,
     moving: bool,
     gap: Option<usize>,
     /// Where the line is drawn; it follows the row's layout, which changes
     /// once the drag starts (the row makes room for a line at its ends).
-    line_x: Option<f64>,
+    line_position: Option<f64>,
 }
 
 /// Let the user drag `row`'s shown children into another order. `on_moved`
@@ -58,9 +58,11 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
         let drag = Rc::clone(&drag);
         let row = row.downgrade();
         drag_gesture.connect_drag_begin(move |_, x, y| {
-            *drag.borrow_mut() = row.upgrade()
-                .and_then(|row| child_at(&row, x, y))
-                .map(|item| Drag { item, x, moving: false, gap: None, line_x: None });
+            *drag.borrow_mut() = row.upgrade().and_then(|row| {
+                let item = child_at(&row, x, y)?;
+                let start = if row.orientation() == gtk4::Orientation::Vertical { y } else { x };
+                Some(Drag { item, start, moving: false, gap: None, line_position: None })
+            });
         });
     }
     {
@@ -90,13 +92,15 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
             let Some(current) = state.as_mut() else { return };
             // The row stays put during the drag: offsets in its coordinates
             // are the pointer's.
-            let edges = shown_edges(&row);
-            let (gap, line_x) = nearest_gap(&edges, row_spacing(&row), current.x + offset_x);
-            let line_x = line_x.clamp(0.0, (f64::from(row.width()) - LINE_WIDTH).max(0.0));
+            let vertical = row.orientation() == gtk4::Orientation::Vertical;
+            let (offset, extent) = if vertical { (offset_y, row.height()) } else { (offset_x, row.width()) };
+            let edges = shown_edges(&row, vertical);
+            let (gap, position) = nearest_gap(&edges, row_spacing(&row), current.start + offset);
+            let position = position.clamp(0.0, (f64::from(extent) - LINE_WIDTH).max(0.0));
             current.gap = Some(gap);
-            if current.line_x != Some(line_x) {
-                current.line_x = Some(line_x);
-                show_line(&line, &name, line_x);
+            if current.line_position != Some(position) {
+                current.line_position = Some(position);
+                show_line(&line, &name, position, vertical);
             }
         });
     }
@@ -173,11 +177,12 @@ fn nearest_gap(edges: &[(f64, f64)], spacing: f64, x: f64) -> (usize, f64) {
         .unwrap()
 }
 
-/// The left and right edges of `row`'s shown children, in order.
-fn shown_edges(row: &gtk4::Box) -> Vec<(f64, f64)> {
+/// The edges along the layout axis of each shown child, in order.
+fn shown_edges(row: &gtk4::Box, vertical: bool) -> Vec<(f64, f64)> {
     shown(row).iter().filter_map(|child| {
         let bounds = child.compute_bounds(row)?;
-        Some((f64::from(bounds.x()), f64::from(bounds.x() + bounds.width())))
+        let (start, extent) = if vertical { (bounds.y(), bounds.height()) } else { (bounds.x(), bounds.width()) };
+        Some((f64::from(start), f64::from(start + extent)))
     }).collect()
 }
 
@@ -212,11 +217,12 @@ fn begin(row: &gtk4::Box, item: &gtk4::Widget) {
 }
 
 /// Draw the drop line `LINE_WIDTH` wide at `x` in the row.
-fn show_line(line: &gtk4::CssProvider, name: &str, x: f64) {
+fn show_line(line: &gtk4::CssProvider, name: &str, x: f64, vertical: bool) {
+    let direction = if vertical { "bottom" } else { "right" };
     let accent = crate::theme::current_theme().accent;
     let end = x + LINE_WIDTH;
     line.load_from_string(&format!(
-        "#{name}.{ROW_CLASS} {{ background-image: linear-gradient(to right, \
+        "#{name}.{ROW_CLASS} {{ background-image: linear-gradient(to {direction}, \
          transparent {x}px, {accent} {x}px, {accent} {end}px, transparent {end}px); }}"
     ));
     #[cfg(test)]
@@ -327,7 +333,7 @@ mod tests {
             let errors = Rc::clone(&errors);
             move |_, _, error| errors.borrow_mut().push(error.to_string())
         });
-        show_line(&provider, "toolbar-reorder-0", 84.5);
+        show_line(&provider, "toolbar-reorder-0", 84.5, false);
         assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
         assert!(provider.to_str().contains("linear-gradient"), "{}", provider.to_str());
     }

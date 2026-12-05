@@ -319,15 +319,16 @@ impl PluginCard {
             let host = Rc::clone(host);
             Rc::new(move || {
                 let (width, height) = (host.size)();
+                let (left, _, right, bottom) = super::slots::workspace_insets();
                 crate::card_resize::Limits {
                     min_width: MIN_WIDTH,
                     min_height: MIN_HEIGHT,
                     max_width: width.max(MIN_WIDTH),
                     max_height: height.max(MIN_HEIGHT),
-                    left: 0.0,
+                    left: f64::from(left),
                     top: f64::from((host.top)()),
-                    right: f64::from(width),
-                    bottom: f64::from(height),
+                    right: f64::from(width - right),
+                    bottom: f64::from(height - bottom),
                 }
             })
         };
@@ -376,17 +377,19 @@ impl PluginCard {
 /// Where a new card goes: its saved place, else centered below the top bar,
 /// kept inside the workspace.
 pub fn initial_geometry(host: &CanvasHost, saved: Option<Geometry>, size: (i32, i32)) -> Geometry {
-    let (sw, sh) = (host.size)();
+    let (w, h) = (host.size)();
+    let (left, _, right, bottom) = super::slots::workspace_insets();
+    let (sw, sh) = (w - right - left, h - bottom);
     let top = (host.top)() + 12;
     let mut g = saved.unwrap_or(Geometry {
-        x: (sw - size.0) / 2,
+        x: left + (sw - size.0) / 2,
         y: top + ((sh - top - size.1) / 2).max(0),
         width: size.0,
         height: size.1,
     });
     g.width = g.width.clamp(MIN_WIDTH, sw.max(MIN_WIDTH));
     g.height = g.height.clamp(MIN_HEIGHT, (sh - top).max(MIN_HEIGHT));
-    g.x = g.x.clamp(0, (sw - 48).max(0));
+    g.x = g.x.clamp(left, left + (sw - 48).max(0));
     g.y = g.y.clamp(top - 12, (sh - 48).max(top - 12));
     g
 }

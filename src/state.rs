@@ -19,6 +19,33 @@ impl Default for TopBarSize {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolbarEdge {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl ToolbarEdge {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Top => "Top",
+            Self::Bottom => "Bottom",
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NoteData {
     pub id: String,
@@ -149,6 +176,8 @@ pub struct AppState {
     /// Large, preserving the size those users already had.
     #[serde(default)]
     pub top_bar_size: TopBarSize,
+    #[serde(default)]
+    pub toolbar_edge: ToolbarEdge,
     /// Prevent suspend while external power is connected. Off by default.
     #[serde(default)]
     pub sleep_lock_on_ac: bool,
@@ -231,6 +260,7 @@ impl Default for AppState {
             recent_dirs: Vec::new(),
             used_dirs: Vec::new(),
             top_bar_size: TopBarSize::Large,
+            toolbar_edge: ToolbarEdge::Top,
             sleep_lock_on_ac: false,
             boot_autostart: false,
             editor_button_hidden: false,
@@ -852,6 +882,7 @@ mod tests {
         }"#;
         let state: AppState = serde_json::from_str(legacy).expect("legacy state must load");
         assert_eq!(state.top_bar_size, TopBarSize::Large);
+        assert_eq!(state.toolbar_edge, ToolbarEdge::Top);
         assert_eq!(state.workspace_dir, None);
         assert!(state.recent_dirs.is_empty());
         assert!(state.used_dirs.is_empty());
@@ -871,12 +902,14 @@ mod tests {
         picked.recent_dirs = vec!["/tmp".to_string()];
         picked.used_dirs = vec!["/tmp".to_string(), "/var/tmp".to_string()];
         picked.top_bar_size = TopBarSize::Small;
+        picked.toolbar_edge = ToolbarEdge::Right;
         let reloaded: AppState =
             serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
         assert_eq!(reloaded.workspace_dir.as_deref(), Some("/tmp"));
         assert_eq!(reloaded.recent_dirs, vec!["/tmp".to_string()]);
         assert_eq!(reloaded.used_dirs, vec!["/tmp", "/var/tmp"]);
         assert_eq!(reloaded.top_bar_size, TopBarSize::Small);
+        assert_eq!(reloaded.toolbar_edge, ToolbarEdge::Right);
     }
 
     #[test]

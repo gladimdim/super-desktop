@@ -66,7 +66,7 @@ pub fn validate_note(data: &NoteData, canvas: &Canvas, geometry: bool) -> Result
         return Err("Tag must be 0..8.");
     }
     if geometry {
-        let top = 70.max(canvas.top_inset as i32 + 10);
+        let top = if canvas.top_inset == 0 { 10 } else { 70.max(canvas.top_inset as i32 + 10) };
         let w = canvas.width as i64;
         let h = canvas.height as i64;
         if data.width < crate::sticky_note::MIN_NOTE_WIDTH
@@ -245,7 +245,7 @@ pub fn arrange(
         .items
         .sort_by(|a, b| (&a.kind, &a.id).cmp(&(&b.kind, &b.id)));
     let left = 10;
-    let top = 70.max(snapshot.canvas.top_inset as i32 + 10);
+    let top = if snapshot.canvas.top_inset == 0 { 10 } else { 70.max(snapshot.canvas.top_inset as i32 + 10) };
     let (mut x, mut y, mut row_height) = (left, top, 0);
     for item in &mut layout.items {
         if x as i64 + item.width as i64 > snapshot.canvas.width as i64 - 10 {

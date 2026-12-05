@@ -1726,3 +1726,102 @@ fn focused_terminal_stacking_inner() {
     // Expanded terminal 1 is at the top of the canvas, above any other icon and even sticky notes!
     assert_eq!(canvas.last_child().as_ref(), Some(term1.upcast_ref::<gtk4::Widget>()));
 }
+
+#[test]
+fn toolbar_edges_stay_clickable_on_mapped_workspace() {
+    crate::gtk_test::run_in_child_process("window::tests::toolbar_edges_mapped_inner");
+}
+
+#[test]
+fn toolbar_edges_mapped_inner() {
+    if !crate::gtk_test::is_child() {
+        return;
+    }
+    gtk4::init().unwrap();
+    crate::styles::apply_styles();
+    let bar = test_top_bar(24);
+    let canvas = Fixed::new();
+    canvas.put(&Label::new(Some("restored off-screen card")), 4000.0, 2000.0);
+    let card = Button::with_label("Card");
+    card.set_size_request(80, 32);
+    canvas.put(&card, 220.0, 10.0);
+    canvas.put(&bar.hud, 0.0, 0.0);
+    let window = gtk4::Window::new();
+    window.set_decorated(false);
+    window.set_resizable(false);
+    let overlay = desktop_overlay(&canvas);
+    let _slots = crate::plugin_ui::slots::Slots::install(&overlay, 56);
+    window.set_child(Some(&overlay));
+    let placement = Rc::new(Cell::new((ToolbarEdge::Top, TopBarSize::Large)));
+    let last_origin = Cell::new(None);
+    bind_top_bar_width(&bar.hud, &window, Rc::clone(&bar.fit), Rc::new({
+        let canvas = canvas.clone();
+        let hud = bar.hud.clone();
+        let placement = Rc::clone(&placement);
+        move |width, height| {
+            let (edge, size) = placement.get();
+            let origin = layout_toolbar(&hud, edge, size, width, height);
+            if last_origin.replace(Some(origin)) != Some(origin) {
+                canvas.move_(&hud, origin.0, origin.1);
+            }
+        }
+    }));
+    for ((width, height), size, count) in [
+        ((480, 320), TopBarSize::Small, 0),
+        ((960, 680), TopBarSize::Medium, bar.all_keys.len()),
+        ((480, 320), TopBarSize::Large, bar.all_keys.len()),
+        ((960, 680), TopBarSize::Small, 0),
+    ] {
+        bar.offer(count);
+        window.set_default_size(width, height);
+        window.present();
+        for edge in [ToolbarEdge::Right, ToolbarEdge::Bottom, ToolbarEdge::Left, ToolbarEdge::Top] {
+            placement.set((edge, size));
+            crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+            let limits = crate::mini_terminal::local_workspace_limits((width, height));
+            let (x, y) = clamp_card_origin(0, 0, (width, height));
+            assert_eq!(x, if edge == ToolbarEdge::Left { SIDE_TOOLBAR_WIDTH + 10 } else { 10 });
+            assert_eq!(y, if edge == ToolbarEdge::Top { top_bar_height(size) + 14 } else { 10 });
+            assert_eq!((limits.left, limits.top), (f64::from(x), f64::from(y)));
+            let right = if edge == ToolbarEdge::Right { SIDE_TOOLBAR_WIDTH } else { 0 };
+            let bottom = if edge == ToolbarEdge::Bottom { top_bar_height(size) } else { 0 };
+            assert_eq!(limits.max_width, width - right - 10 - x);
+            assert_eq!(limits.max_height, height - bottom - 10 - y);
+            bar.fit.set_edge(edge);
+            assert_eq!(
+                bar.launchers.group.orientation(),
+                if edge.is_vertical() { Orientation::Vertical } else { Orientation::Horizontal },
+            );
+            paint_top_bar_size(&bar.hud, size);
+            bar.hud.queue_allocate();
+            crate::gtk_test::pump_until("toolbar at its selected edge", || {
+                if (window.width(), window.height()) != (width, height) {
+                    return false;
+                }
+                let Some(bounds) = bar.hud.compute_bounds(&window) else { return false };
+                let (w, h) = (width as f32, height as f32);
+                let fits = |a: f32, b: f32| (a - b).abs() <= 1.0;
+                if edge.is_vertical() {
+                    fits(bounds.y(), 0.0) && fits(bounds.height(), h)
+                        && fits(bounds.width(), SIDE_TOOLBAR_WIDTH as f32)
+                        && if edge == ToolbarEdge::Left { fits(bounds.x(), 0.0) } else { fits(bounds.x() + bounds.width(), w) }
+                } else {
+                    fits(bounds.x(), 0.0) && fits(bounds.width(), w)
+                        && bounds.height() < h / 2.0
+                        && if edge == ToolbarEdge::Top { fits(bounds.y(), 0.0) } else { fits(bounds.y() + bounds.height(), h) }
+                }
+            });
+            if edge != ToolbarEdge::Top {
+                let picked = window.pick(250.0, 24.0, gtk4::PickFlags::DEFAULT).unwrap();
+                assert!(picked == card || picked.is_ancestor(&card), "old toolbar strip blocked at {edge:?}");
+            }
+            for button in &bar.actions {
+                let bounds = button.compute_bounds(&window).unwrap();
+                let (x, y) = (f64::from(bounds.x() + bounds.width() / 2.0), f64::from(bounds.y() + bounds.height() / 2.0));
+                let picked = window.pick(x, y, gtk4::PickFlags::DEFAULT).expect("toolbar action under pointer");
+                assert!(picked == *button || picked.is_ancestor(button), "{edge:?} at {width}×{height}: {bounds:?}");
+            }
+        }
+    }
+    window.close();
+}

@@ -63,13 +63,19 @@ Android labels; AI harness prompt titles are unchanged.
 
 Fresh installations show the first three detected harnesses in the toolbar (or
 fewer if fewer are installed). Settings → Harness launchers lets you enable more;
-existing installations keep their selection. Arrange, Settings, and Hide stay at
-the display's right edge. When the toolbar does not fit the display at full
-size, it gives things up in order until it does: first the shortcut hint after
-Hide (its tooltip still shows the shortcut), then the brand label shrinks to its
-⚡ icon and the launchers show their logos without names (hover one for its
-name). Everything comes back on a wider display or with fewer launchers turned
-on, and whatever still does not fit scrolls horizontally.
+existing installations keep their selection.
+
+Drag an empty part of the toolbar to move it. Guide lines mark the four
+screen edges and highlight the edge you can drop onto. You can also choose an
+edge in **Settings → Toolbar → Position**. The position is saved on this PC
+and applies while viewing a paired PC.
+
+Arrange, Settings, and Hide stay at the end of the toolbar, outside the
+scrolling controls. On a narrow horizontal toolbar, the shortcut hint
+disappears first, then the brand and launchers switch to icons. Hover over
+Hide for the shortcut or over a launcher for its name. Launchers scroll
+vertically on the left and right edges, and horizontally on the top and bottom
+edges.
 
 Only launchers actually installed on the machine can be started. Settings →
 Harness launchers lists both detected tools and supported tools that are not

@@ -516,7 +516,7 @@ impl MiniTerminalCard {
     /// The bounds a resize of this card starts with right now.
     #[cfg(test)]
     pub fn resize_limits(&self) -> crate::card_resize::Limits {
-        workspace_limits(self.workspace.get(), self.fit.get().2)
+        if self.source.is_remote() { workspace_limits(self.workspace.get(), self.fit.get().2) } else { local_workspace_limits(self.workspace.get()) }
     }
 
     /// Remember the size and fit scale the owning view drew this card at, and

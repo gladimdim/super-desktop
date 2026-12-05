@@ -28,6 +28,11 @@ mod lifecycle;
 mod plugin_hooks;
 mod slide;
 mod top_bar;
+mod toolbar_drag;
+pub(crate) use toolbar_drag::ToolbarDrag;
+pub(crate) use top_bar::SIDE_TOOLBAR_WIDTH;
+use top_bar::layout_toolbar;
+use crate::state::ToolbarEdge;
 #[cfg(test)]
 mod tests;
 
@@ -286,6 +291,7 @@ impl SuperDesktopWindow {
 
         // The settings panel is built before the dock. This holder lets its
         // size buttons repaint the live dock once construction has finished.
+        let edge_change: Rc<RefCell<Option<Rc<dyn Fn(ToolbarEdge)>>>> = Rc::new(RefCell::new(None));
         let hud_for_settings: Rc<RefCell<Option<gtk4::Box>>> = Rc::new(RefCell::new(None));
         // The harness bar is built with the dock, after this panel; its size
         // buttons and its harness toggles reach it through this holder.
@@ -385,7 +391,15 @@ impl SuperDesktopWindow {
                     if let Some(view) = machine_for_settings.borrow().as_ref() {
                         view.paint_top_bar_size(size);
                     }
-                    crate::plugin_ui::slots::set_top_inset(top_bar_height(size));
+                    crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+                }
+            }),
+            Rc::new({
+                let edge_change = Rc::clone(&edge_change);
+                move |edge| {
+                    if let Some(change) = edge_change.borrow().as_ref() {
+                        change(edge);
+                    }
                 }
             }),
             connection_hooks,
@@ -430,12 +444,12 @@ impl SuperDesktopWindow {
             }
         }));
         machine_view.bind_keyboard(&window);
-        machine_view.paint_top_bar_size(state.borrow().top_bar_size);
         *machine_for_settings.borrow_mut() = Some(Rc::clone(&machine_view));
         let root_overlay = desktop_overlay(&machine_view.stack);
         // Plugin docks: first overlays, so Settings and dialogs float above.
         crate::plugin_ui::apply_theme(&crate::theme::current_theme());
         let plugin_slots = crate::plugin_ui::slots::Slots::install(&root_overlay, top_bar_height(state.borrow().top_bar_size));
+        crate::plugin_ui::slots::place_toolbar(state.borrow().toolbar_edge, top_bar_height(state.borrow().top_bar_size), SIDE_TOOLBAR_WIDTH);
         hud_left.append(&machine_view.local_button);
 
         let brand = Label::new(Some(BRAND));
@@ -486,7 +500,7 @@ impl SuperDesktopWindow {
             crate::welcome_tour::TourHooks {
                 top: Rc::new({
                     let state = Rc::clone(&state);
-                    move || top_bar_height(state.borrow().top_bar_size)
+                    move || top_bar::top_inset(&state.borrow())
                 }),
                 hide_overlay: Rc::new({
                     let on_close = Rc::clone(&on_close_rc);
@@ -760,6 +774,7 @@ impl SuperDesktopWindow {
         // Plugin toolbar items and ✨ Create Plugin scroll with the launchers;
         // the actions on the right never move.
         let launchers = gtk4::Box::new(Orientation::Horizontal, 10);
+        launchers.add_css_class("toolbar-launcher-row");
         launchers.append(&harness_bar.group);
         launchers.append(plugin_slots.toolbar());
         // Plugin toolbar items stay in the order the user dragged them to.
@@ -801,6 +816,7 @@ impl SuperDesktopWindow {
         plugin_slots.on_change(refresh_card_buttons);
         let top_bar = top_bar_content(&hud_left, &launchers, &hud_right);
         hud.append(&top_bar.widget);
+        let toolbar_drag = ToolbarDrag::install(&root_overlay);
 
         // Arrange — icon-only symbolic SVG (themeable via `.hud-icon-btn`).
         let btn_arrange = Button::from_icon_name("sd-arrange-symbolic");
@@ -886,14 +902,45 @@ impl SuperDesktopWindow {
                 }),
             },
         ]);
-        bind_top_bar_width(&hud, &win_rc.window, top_bar_fit, Rc::new({
+        let edge = win_rc.state.borrow().toolbar_edge;
+        top_bar_fit.set_edge(edge);
+        win_rc.machine_view.place_toolbar(edge, win_rc.state.borrow().top_bar_size);
+        crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(win_rc.state.borrow().top_bar_size), SIDE_TOOLBAR_WIDTH);
+        let change_edge: Rc<dyn Fn(ToolbarEdge)> = Rc::new({
             let owner = Rc::downgrade(&win_rc);
-            let previous = Cell::new((0, 0));
-            move |width, height| {
-                if previous.replace((width, height)) == (width, height) {
+            let fit = Rc::downgrade(&top_bar_fit);
+            move |edge| {
+                let (Some(owner), Some(fit)) = (owner.upgrade(), fit.upgrade()) else { return };
+                if owner.state.borrow().toolbar_edge == edge {
                     return;
                 }
-                if let Some(owner) = owner.upgrade() {
+                persist(&owner.state, |state| state.toolbar_edge = edge);
+                fit.set_edge(edge);
+                let size = owner.state.borrow().top_bar_size;
+                owner.machine_view.place_toolbar(edge, size);
+                crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size), SIDE_TOOLBAR_WIDTH);
+                owner.hud.queue_allocate();
+            }
+        });
+        *edge_change.borrow_mut() = Some(Rc::clone(&change_edge));
+        toolbar_drag.attach(&hud, &root_overlay, Rc::clone(&change_edge));
+        win_rc.machine_view.attach_toolbar_drag(&toolbar_drag, &root_overlay, change_edge);
+
+        bind_top_bar_width(&hud, &win_rc.window, top_bar_fit, Rc::new({
+            let owner = Rc::downgrade(&win_rc);
+            let previous_size = Cell::new((0, 0));
+            let previous_dock = Cell::new(None);
+            move |width, height| {
+                let Some(owner) = owner.upgrade() else { return };
+                let (edge, size) = {
+                    let state = owner.state.borrow();
+                    (state.toolbar_edge, state.top_bar_size)
+                };
+                let (x, y) = layout_toolbar(&owner.hud, edge, size, width, height);
+                if !owner.slide.running.get() && previous_dock.replace(Some((x, y))) != Some((x, y)) {
+                    owner.canvas.move_(&owner.hud, x, y);
+                }
+                if previous_size.replace((width, height)) != (width, height) {
                     owner.follow_workspace_size((width, height));
                 }
             }
@@ -905,7 +952,8 @@ impl SuperDesktopWindow {
         hud.set_vexpand(false);
         hud.set_halign(Align::Start);
         hud.set_valign(Align::Start);
-        win_rc.canvas.put(&hud, 0.0, 0.0);
+        let (x, y) = layout_toolbar(&hud, edge, win_rc.state.borrow().top_bar_size, screen_width, screen_height);
+        win_rc.canvas.put(&hud, x, y);
         raise_canvas_child(&win_rc.canvas, &hud);
 
         // Plugin cards share the canvas, its drag handling and its edges.
@@ -938,7 +986,7 @@ impl SuperDesktopWindow {
                 size: Rc::new(move || live_workspace_size(&window, fallback)),
                 top: Rc::new({
                     let state = Rc::clone(&win_rc.state);
-                    move || top_bar_height(state.borrow().top_bar_size)
+                    move || top_bar::top_inset(&state.borrow())
                 }),
             });
             // SD Editor cards share that canvas; the ones open at the last
@@ -969,7 +1017,7 @@ impl SuperDesktopWindow {
             },
             Rc::new({
                 let state = Rc::clone(&win_rc.state);
-                move || top_bar_height(state.borrow().top_bar_size)
+                move || top_bar::top_inset(&state.borrow())
             }),
             Rc::new({
                 let state = Rc::clone(&win_rc.state);
@@ -998,7 +1046,7 @@ impl SuperDesktopWindow {
             &root_overlay,
             Rc::new({
                 let state = Rc::clone(&win_rc.state);
-                move || top_bar_height(state.borrow().top_bar_size)
+                move || top_bar::top_inset(&state.borrow())
             }),
             &pairing_wizard.widget,
         );

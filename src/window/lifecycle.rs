@@ -31,12 +31,7 @@ impl SuperDesktopWindow {
     /// transient and must not overwrite the saved origin.
     pub fn move_terminal_card(&self, card_id: &str, x: i32, y: i32) -> Result<(), &'static str> {
         let card = self.terminal_card(card_id)?;
-        let (x, y) = crate::remote_workspace::clamp_card_origin(
-            self.screen_width().max(0) as u32,
-            self.screen_height().max(0) as u32,
-            x,
-            y,
-        );
+        let (x, y) = clamp_card_origin(x, y, (self.screen_width(), self.screen_height()));
         crate::mini_terminal::set_displayed_pos(&mut card.data.borrow_mut(), x, y);
         let (px, py) = crate::mini_terminal::displayed_pos(&card.data.borrow());
         self.canvas.move_(&card.container, px, py);

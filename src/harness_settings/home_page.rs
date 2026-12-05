@@ -142,11 +142,11 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
 
     let (btn_top_bar, _) = settings_entry(
         "▤",
-        "Top bar",
-        "Choose the size of the desktop dock.",
+        "Toolbar",
+        "Choose the toolbar size and screen edge.",
         "settings-top-bar-entry",
     );
-    btn_top_bar.set_tooltip_text(Some("Change the top-bar size"));
+    btn_top_bar.set_tooltip_text(Some("Change the toolbar size and position"));
     root.append(&btn_top_bar);
 
     let (btn_editor, _) = settings_entry(

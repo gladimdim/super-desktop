@@ -41,7 +41,6 @@ pub struct MachineView {
     remote_toolbar: gtk4::Box,
     /// Fits that bar to this display: icons alone when the names do not fit.
     /// Driven by the frame clock; held for the tests, which have no frames.
-    #[cfg_attr(not(test), allow(dead_code))]
     top_bar_fit: Rc<crate::window::TopBarFit>,
     selection: RefCell<Selection>,
     canvas: Rc<RemoteCanvas>,
@@ -195,11 +194,15 @@ impl MachineView {
             move || fit.fit()
         }));
         remote.append(&toolbar);
-        remote.append(&bar.note);
+        let workspace = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        workspace.set_hexpand(true);
+        workspace.set_vexpand(true);
+        workspace.append(&bar.note);
         let canvas = RemoteCanvas::new();
         let panel = ConnectionPanel::new();
         canvas.area.add_named(&panel.widget, Some(CONNECTION_PAGE));
-        remote.append(&canvas.area);
+        workspace.append(&canvas.area);
+        remote.append(&workspace);
         stack.add_named(&remote, Some("remote"));
         stack.set_visible_child_name("local");
         let view = Rc::new(Self {
@@ -355,6 +358,37 @@ impl MachineView {
 
     pub fn select_saved_peer(self: &Rc<Self>, peer: peer_client::PeerSummary) {
         self.select(Some((peer.machine_id, peer.label)));
+    }
+
+    pub(crate) fn place_toolbar(&self, edge: crate::state::ToolbarEdge, size: crate::state::TopBarSize) {
+        use crate::state::ToolbarEdge;
+        self.top_bar_fit.set_edge(edge);
+        let vertical = edge.is_vertical();
+        self.remote.set_orientation(if vertical {
+            gtk4::Orientation::Horizontal
+        } else {
+            gtk4::Orientation::Vertical
+        });
+        self.remote_toolbar.set_width_request(if vertical { crate::window::SIDE_TOOLBAR_WIDTH } else { -1 });
+        if vertical {
+            self.remote_toolbar.set_height_request(-1);
+        }
+        self.paint_top_bar_size(size);
+        let after = match edge {
+            ToolbarEdge::Top | ToolbarEdge::Left => None,
+            ToolbarEdge::Bottom | ToolbarEdge::Right => self.remote_toolbar.next_sibling()
+                .or_else(|| self.remote_toolbar.prev_sibling()),
+        };
+        self.remote.reorder_child_after(&self.remote_toolbar, after.as_ref());
+    }
+
+    pub(crate) fn attach_toolbar_drag(
+        &self,
+        drag: &crate::window::ToolbarDrag,
+        root: &gtk4::Overlay,
+        on_drop: Rc<dyn Fn(crate::state::ToolbarEdge)>,
+    ) {
+        drag.attach(&self.remote_toolbar, root, on_drop);
     }
 
     /// The remote bar's harness logos, for the window's theme swap.
@@ -1033,6 +1067,26 @@ mod tests {
             }
         }
         assert!(compact_fit_somewhere, "some display must fit the host's icons but not its names");
+
+        for edge in crate::state::ToolbarEdge::ALL {
+            use crate::state::{ToolbarEdge, TopBarSize};
+            view.place_toolbar(edge, TopBarSize::Large);
+            settle(480);
+            let toolbar = view.remote_toolbar.compute_bounds(&view.stack).unwrap();
+            let aligned = match edge {
+                ToolbarEdge::Top => toolbar.y().abs() < 1.0,
+                ToolbarEdge::Bottom => (toolbar.y() + toolbar.height() - 600.0).abs() < 1.0,
+                ToolbarEdge::Left => toolbar.x().abs() < 1.0,
+                ToolbarEdge::Right => (toolbar.x() + toolbar.width() - 480.0).abs() < 1.0,
+            };
+            assert!(aligned, "{edge:?}: {toolbar:?}");
+            let hide: gtk4::Button = crate::gtk_test::find_first(view.remote_toolbar.upcast_ref(), "hud-button-danger").unwrap();
+            for button in [hide.upcast::<gtk4::Widget>(), view.fit_button.clone().upcast(), view.actual_button.clone().upcast()] {
+                let bounds = button.compute_bounds(&view.stack).unwrap();
+                assert!(bounds.x() >= 0.0 && bounds.x() + bounds.width() <= 480.5, "{edge:?}: {bounds:?}");
+                assert!(bounds.y() >= 0.0 && bounds.y() + bounds.height() <= 600.5, "{edge:?}: {bounds:?}");
+            }
+        }
     }
 
     #[test]

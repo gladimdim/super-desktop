@@ -358,6 +358,7 @@ impl SuperDesktopWindow {
                 "toolbarSize" => {
                     paint_top_bar_size(&self.hud, next.top_bar_size);
                     self.machine_view.paint_top_bar_size(next.top_bar_size);
+                    crate::plugin_ui::slots::place_toolbar(next.toolbar_edge, top_bar_height(next.top_bar_size), SIDE_TOOLBAR_WIDTH);
                 }
                 "launcherOrder" => {
                     if let Some(bar) = self.cli_harness_bar.borrow().as_ref() { bar.set_order(&next.launcher_order); }

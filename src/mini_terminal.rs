@@ -34,6 +34,7 @@ pub(in crate::mini_terminal) use chrome::{
 };
 #[allow(unused_imports)]
 pub use geometry::{
+    local_workspace_limits,
     clamp_card_size, displayed_pos, expanded_rect, icon_side, max_card_size, min_card_size,
     set_displayed_pos, workspace_limits, CARD_HEIGHT, CARD_HINT, CARD_WIDTH, EXPAND_RATIO,
     ICON_SIZE, MAX_ICON_RADIUS, MIN_CARD_HEIGHT, MIN_CARD_WIDTH, NEW_TERM_HEIGHT, NEW_TERM_WIDTH,
@@ -178,12 +179,18 @@ impl MiniTerminalCard {
         FInteraction: Fn() + 'static,
     {
         let scale = source.scale();
+        let remote_card = source.is_remote();
+        let clamp_size = move |w, h, sw, sh, scale| if remote_card {
+            clamp_card_size_at(w, h, sw, sh, scale)
+        } else {
+            clamp_card_size(w, h, sw, sh)
+        };
         if term_data.iconified {
             term_data.width = icon_side(scale);
             term_data.height = icon_side(scale);
         } else {
             let (cw, ch) =
-                clamp_card_size_at(term_data.width, term_data.height, screen_w, screen_h, scale);
+                clamp_size(term_data.width, term_data.height, screen_w, screen_h, scale);
             term_data.width = cw;
             term_data.height = ch;
         }
@@ -917,7 +924,7 @@ impl MiniTerminalCard {
                         CARD_HEIGHT
                     };
                     let (screen_w, screen_h) = workspace.get();
-                    clamp_card_size_at(rw, rh, screen_w, screen_h, fit.get().2)
+                    clamp_size(rw, rh, screen_w, screen_h, fit.get().2)
                 };
                 {
                     let mut d = data.borrow_mut();
@@ -1032,7 +1039,7 @@ impl MiniTerminalCard {
         let resize_limits: Rc<dyn Fn() -> crate::card_resize::Limits> = {
             let workspace = Rc::clone(&card.workspace);
             let fit = Rc::clone(&card.fit);
-            Rc::new(move || workspace_limits(workspace.get(), fit.get().2))
+            Rc::new(move || if remote_card { workspace_limits(workspace.get(), fit.get().2) } else { local_workspace_limits(workspace.get()) })
         };
         let data_start = Rc::clone(&card.data);
         let expanded_start = Rc::clone(&card.expanded);

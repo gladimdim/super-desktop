@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::ToolbarEdge;
 
 pub(in crate::window) fn top_bar_height(size: TopBarSize) -> i32 {
     match size {
@@ -6,6 +7,10 @@ pub(in crate::window) fn top_bar_height(size: TopBarSize) -> i32 {
         TopBarSize::Medium => 46,
         TopBarSize::Large => HUD_MIN_HEIGHT,
     }
+}
+
+pub(super) fn top_inset(state: &AppState) -> i32 {
+    if state.toolbar_edge == ToolbarEdge::Top { top_bar_height(state.top_bar_size) } else { 0 }
 }
 
 /// One bar style for both the local dock and the remote one, so switching PCs
@@ -19,7 +24,44 @@ pub fn paint_top_bar_size(bar: &impl IsA<gtk4::Widget>, size: TopBarSize) {
         TopBarSize::Medium => "hud-size-medium",
         TopBarSize::Large => "hud-size-large",
     });
-    bar.set_height_request(top_bar_height(size));
+    if !bar.has_css_class("hud-side") {
+        bar.set_height_request(top_bar_height(size));
+    }
+}
+
+pub(crate) const SIDE_TOOLBAR_WIDTH: i32 = 180;
+
+pub(in crate::window) fn toolbar_origin(
+    edge: ToolbarEdge, width: i32, height: i32, thickness: i32,
+) -> (f64, f64) {
+    match edge {
+        ToolbarEdge::Top | ToolbarEdge::Left => (0.0, 0.0),
+        ToolbarEdge::Bottom => (0.0, f64::from((height - thickness).max(0))),
+        ToolbarEdge::Right => (f64::from((width - thickness).max(0)), 0.0),
+    }
+}
+
+pub(in crate::window) fn layout_toolbar(
+    hud: &gtk4::Box,
+    edge: ToolbarEdge,
+    size: TopBarSize,
+    width: i32,
+    height: i32,
+) -> (f64, f64) {
+    let (bar_width, bar_height) = if edge.is_vertical() {
+        (SIDE_TOOLBAR_WIDTH.min(width), height)
+    } else {
+        (width, top_bar_height(size))
+    };
+    if (hud.width_request(), hud.height_request()) != (bar_width, bar_height) {
+        hud.set_size_request(bar_width, bar_height);
+    }
+    let thickness = if edge.is_vertical() {
+        hud.measure(Orientation::Horizontal, bar_height).1
+    } else {
+        hud.measure(Orientation::Vertical, bar_width).1
+    };
+    toolbar_origin(edge, width, height, thickness)
 }
 
 /// The brand on the left of both top bars, and what is left of it when the
@@ -31,39 +73,78 @@ pub const BRAND_ICON: &str = "⚡";
 /// viewports, the actions on the right outside every one of them.
 pub struct TopBarContent {
     pub widget: gtk4::Box,
-    pub(in crate::window) left: gtk4::ScrolledWindow,
-    pub(in crate::window) center: gtk4::ScrolledWindow,
-    pub(in crate::window) right: gtk4::Widget,
+    left: gtk4::ScrolledWindow,
+    center: gtk4::ScrolledWindow,
+    groups: [gtk4::Box; 3],
+    row: gtk4::CenterBox,
+    viewport: gtk4::ScrolledWindow,
+    grip: gtk4::Box,
 }
 
 impl TopBarContent {
+    fn orient(&self, vertical: bool) {
+        let orientation = if vertical { Orientation::Vertical } else { Orientation::Horizontal };
+        self.widget.set_orientation(orientation);
+        self.row.set_orientation(orientation);
+        for group in &self.groups {
+            orient_group(group, orientation);
+        }
+        use gtk4::PolicyType::{External, Never};
+        self.viewport.set_policy(External, if vertical { External } else { Never });
+        for scroll in [&self.left, &self.center] {
+            scroll.set_propagate_natural_width(!vertical);
+        }
+        self.grip.set_size_request(if vertical { -1 } else { 12 }, if vertical { 12 } else { -1 });
+    }
+
     /// The width the bar needs to show everything at its natural size, with
     /// nothing scrolled: what [`TopBarFit`] compares with the allocation.
     pub fn needed_width(&self) -> i32 {
         let natural = |widget: &gtk4::Widget| widget.measure(Orientation::Horizontal, -1).1;
         natural(self.left.upcast_ref())
             + natural(self.center.upcast_ref())
-            + natural(&self.right)
-            + self.widget.spacing()
+            + natural(self.groups[2].upcast_ref())
+            + self.grip.width_request() + 2 * self.widget.spacing()
+    }
+}
+
+// Only the toolbar groups and nested launcher rows change orientation.
+fn orient_group(group: &gtk4::Box, orientation: Orientation) {
+    group.set_orientation(orientation);
+    group.add_css_class("toolbar-drag-space");
+    let mut next = group.first_child();
+    while let Some(child) = next {
+        next = child.next_sibling();
+        if let Ok(row) = child.downcast::<gtk4::Box>() {
+            if row.has_css_class("ws-bar") {
+                crate::workspace_bar::orient_toolbar_folder(&row, orientation);
+            } else if ["toolbar-launcher-row", "hud-launchers", "plugin-toolbar", "remote-view-toggle"]
+                .iter()
+                .any(|class| row.has_css_class(class))
+            {
+                orient_group(&row, orientation);
+            }
+        }
     }
 }
 
 /// The controls on the right are outside every scrolling viewport. The left
 /// and launcher groups share the remaining space and scroll when necessary.
 pub fn top_bar_content(
-    left: &impl IsA<gtk4::Widget>,
-    launchers: &impl IsA<gtk4::Widget>,
-    right: &impl IsA<gtk4::Widget>,
+    left: &gtk4::Box,
+    launchers: &gtk4::Box,
+    right: &gtk4::Box,
 ) -> TopBarContent {
-    let scroll_group = |child: &gtk4::Widget| {
+    let scroll_group = |child: &gtk4::Box| {
         let scroll = gtk4::ScrolledWindow::new();
         scroll.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::Never);
         scroll.set_propagate_natural_width(true);
         scroll.set_child(Some(child));
         scroll
     };
-    let left = scroll_group(left.as_ref());
-    let center = scroll_group(launchers.as_ref());
+    let groups = [left.clone(), launchers.clone(), right.clone()];
+    let left = scroll_group(left);
+    let center = scroll_group(launchers);
     let row = gtk4::CenterBox::new();
     row.set_halign(Align::Fill);
     row.set_valign(Align::Fill);
@@ -80,8 +161,26 @@ pub fn top_bar_content(
     content.set_hexpand(true);
     content.set_vexpand(true);
     content.append(&viewport);
+    let grip = gtk4::Box::new(Orientation::Horizontal, 0);
+    grip.set_width_request(12);
+    grip.set_cursor_from_name(Some("grab"));
+    grip.set_tooltip_text(Some("Drag the toolbar to another edge"));
+    content.append(&grip);
     content.append(right);
-    TopBarContent { widget: content, left, center, right: right.as_ref().clone() }
+    for widget in [
+        left.upcast_ref::<gtk4::Widget>(),
+        center.upcast_ref(),
+        row.upcast_ref(),
+        viewport.upcast_ref(),
+        content.upcast_ref(),
+        grip.upcast_ref(),
+    ] {
+        widget.add_css_class("toolbar-drag-space");
+    }
+    for group in &groups {
+        orient_group(group, Orientation::Horizontal);
+    }
+    TopBarContent { widget: content, left, center, groups, row, viewport, grip }
 }
 
 /// One thing a top bar gives up to fit its display, in the order given up.
@@ -112,6 +211,7 @@ pub struct TopBarFit {
     pub(in crate::window) level: Cell<usize>,
     /// The allocation and the contents' width the last decision was made for.
     pub(in crate::window) decided: Cell<Option<(i32, i32)>>,
+    edge: Cell<ToolbarEdge>,
 }
 
 impl TopBarFit {
@@ -122,15 +222,37 @@ impl TopBarFit {
             trims,
             level: Cell::new(0),
             decided: Cell::new(None),
+            edge: Cell::new(ToolbarEdge::Top),
         });
         fit.apply(0);
         fit
+    }
+
+    pub fn set_edge(&self, edge: ToolbarEdge) {
+        let old = self.edge.replace(edge);
+        if old.is_vertical() == edge.is_vertical() {
+            return;
+        }
+        let vertical = edge.is_vertical();
+        self.content.orient(vertical);
+        if let Some(bar) = self.bar.upgrade() {
+            if vertical {
+                bar.add_css_class("hud-side");
+            } else {
+                bar.remove_css_class("hud-side");
+            }
+        }
+        self.decided.set(None);
+        self.apply(if vertical { self.trims.len() } else { 0 });
     }
 
     /// Compare the contents with the bar's current allocation and show the
     /// most that fits. Called every frame; it changes nothing, and measures
     /// one width, while the bar and its contents stay as they were.
     pub fn fit(&self) {
+        if self.edge.get().is_vertical() {
+            return;
+        }
         let Some(bar) = self.bar.upgrade() else {
             return;
         };
@@ -270,7 +392,9 @@ pub(in crate::window) fn bind_top_bar_width(
     let weak = hud.downgrade();
     watch_frames(hud, Rc::new(move || {
         if let (Some(window), Some(hud)) = (window.upgrade(), weak.upgrade()) {
-            fit_top_bar(&hud, window.width(), &fit);
+            if !fit.edge.get().is_vertical() {
+                fit_top_bar(&hud, window.width(), &fit);
+            }
             if window.width() > 0 && window.height() > 0 {
                 on_allocate(window.width(), window.height());
             }

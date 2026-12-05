@@ -123,6 +123,11 @@ window.sd-hot-corner {{
     padding: 2px 10px;
 }}
 
+.hud-bar.hud-side {{
+    padding: 8px 4px;
+    border-bottom: 0;
+}}
+
 .hud-size-medium .hud-button,
 .hud-size-medium menubutton.machine-selector > button {{ padding: 4px 10px; font-size: 11px; }}
 .hud-size-medium .hud-gear,

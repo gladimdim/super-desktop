@@ -169,12 +169,9 @@ impl SuperDesktopWindow {
 
     /// The box (left, top, right, bottom) cards may cover.
     pub(in crate::window) fn plugin_card_area(&self) -> (i32, i32, i32, i32) {
-        let (sw, sh) = (self.screen_width(), self.screen_height());
-        let (dock_left, dock_right) = crate::plugin_ui::slots::insets();
-        let top = 70.max(top_bar_height(self.state.borrow().top_bar_size) + 10);
-        let left = 10 + dock_left;
-        let right = (sw - 10 - dock_right).max(left + 1);
-        (left, top, right, (sh - 10).max(top + 1))
+        let limits = crate::mini_terminal::local_workspace_limits((self.screen_width(), self.screen_height()));
+        let (left, top) = (limits.left as i32, limits.top as i32);
+        (left, top, (limits.right as i32).max(left + 1), (limits.bottom as i32).max(top + 1))
     }
 
     /// A plugin's `cards.*` command on a local terminal card: what the card's

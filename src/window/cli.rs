@@ -37,7 +37,7 @@ impl SuperDesktopWindow {
         let canvas = crate::desktop_protocol::Canvas {
             x: 0, y: 0, width: self.screen_width() as u32, height: self.screen_height() as u32,
             scale: self.window.scale_factor() as f64,
-            top_inset: top_bar_height(self.state.borrow().top_bar_size) as u32,
+            top_inset: top_bar::top_inset(&self.state.borrow()) as u32,
         };
         model.snapshot(canvas, &presentation)
     }

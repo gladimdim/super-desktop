@@ -106,6 +106,22 @@ struct FolderControl {
     popover: Popover,
 }
 
+/// Stack the folder field and its menu along a side toolbar.
+pub(crate) fn orient_toolbar_folder(bar: &GtkBox, orientation: Orientation) {
+    let Some(row) = bar.last_child().and_downcast::<GtkBox>() else { return };
+    let side = orientation == Orientation::Vertical;
+    row.set_orientation(orientation);
+    let mut child = row.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if widget.has_css_class("ws-icon") || widget.has_css_class("ws-resize-handle") {
+            widget.set_visible(!side);
+        } else if widget.has_css_class("ws-menu-btn") {
+            widget.set_halign(if side { Align::Start } else { Align::Fill });
+        }
+    }
+}
+
 /// A folder control captioned `caption`, whose ▾ says `menu_tooltip`. The
 /// caller decides whether its field can be typed in.
 fn folder_control(caption: &str, menu_tooltip: &str) -> FolderControl {

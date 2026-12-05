@@ -140,6 +140,8 @@ pub struct Slots {
     popup: RefCell<Option<Popup>>,
     /// The popup a press on its own caller just closed, and when.
     popup_pressed: RefCell<Option<(String, String, Instant)>>,
+    plugin_insets: Cell<(i32, i32)>,
+    toolbar_insets: Cell<(i32, i32, i32, i32)>,
     top: Cell<i32>,
     item_height: Cell<i32>,
     root_monitor: RefCell<Option<gio::FileMonitor>>,
@@ -166,17 +168,23 @@ pub fn insets() -> (i32, i32) {
     get().map_or((0, 0), |slots| slots.insets())
 }
 
+pub fn workspace_insets() -> (i32, i32, i32, i32) {
+    let Some(slots) = get() else { return (0, 56, 0, 0) };
+    let (l, t, r, b) = slots.toolbar_insets.get();
+    let (left, right) = slots.plugin_insets.get();
+    (l + left, t, r + right, b)
+}
+
 /// Whether a running plugin's top-bar item or dock replaces the built-in agent
 /// launchers ("replacesLaunchers" in its plugin.json).
 pub fn launchers_replaced() -> bool {
     get().is_some_and(|slots| slots.launchers_replaced())
 }
 
-/// Keeps docks below the top bar and toolbar items inside it after the top
-/// bar's size changes.
-pub fn set_top_inset(top: i32) {
+/// Keeps plugin docks clear of the toolbar and sizes its plugin items.
+pub fn place_toolbar(edge: crate::state::ToolbarEdge, height: i32, width: i32) {
     if let Some(slots) = get() {
-        slots.set_top_inset(top);
+        slots.place_toolbar(edge, height, width);
     }
 }
 
@@ -259,6 +267,8 @@ impl Slots {
             fullscreen: RefCell::new(None),
             popup: RefCell::new(None),
             popup_pressed: RefCell::new(None),
+            plugin_insets: Cell::new((0, 0)),
+            toolbar_insets: Cell::new((0, top_inset, 0, 0)),
             top: Cell::new(top_inset),
             item_height: Cell::new(26),
             root_monitor: RefCell::new(None),
@@ -283,7 +293,7 @@ impl Slots {
             overlay.set_clip_overlay(edge, true);
         }
         slots.slide_with_the_cards();
-        slots.set_top_inset(top_inset);
+        slots.place_toolbar(crate::state::ToolbarEdge::Top, top_inset, 0);
         slots.bind_popups();
         SLOTS.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&slots)));
         slots.watch_root();
@@ -370,12 +380,22 @@ impl Slots {
         &self.toolbar
     }
 
-    pub fn set_top_inset(&self, top: i32) {
+    fn place_toolbar(&self, edge: crate::state::ToolbarEdge, height: i32, width: i32) {
+        use crate::state::ToolbarEdge;
+        let top = if edge == ToolbarEdge::Top { height } else { 0 };
+        let bottom = if edge == ToolbarEdge::Bottom { height } else { 0 };
+        self.toolbar_insets.set((if edge == ToolbarEdge::Left { width } else { 0 }, top,
+            if edge == ToolbarEdge::Right { width } else { 0 }, bottom));
         self.top.set(top);
-        for edge in [&self.left, &self.right] {
-            edge.set_margin_top(top + DOCK_GAP);
+        for dock in [&self.left, &self.right] {
+            dock.set_margin_top(top + DOCK_GAP);
+            dock.set_margin_bottom(bottom + DOCK_GAP);
         }
-        let height = (top - TOOLBAR_ITEM_INSET).max(20);
+        self.left.set_margin_start(if edge == ToolbarEdge::Left { width + DOCK_GAP } else { DOCK_GAP });
+        self.right.set_margin_end(if edge == ToolbarEdge::Right { width + DOCK_GAP } else { DOCK_GAP });
+        let orientation = if edge.is_vertical() { Orientation::Vertical } else { Orientation::Horizontal };
+        self.toolbar_items.set_orientation(orientation);
+        let height = (height - TOOLBAR_ITEM_INSET).max(20);
         self.item_height.set(height);
         for loaded in self.plugins.borrow().values() {
             for (surface, widget) in &loaded.surfaces {
@@ -1304,6 +1324,7 @@ impl Slots {
 
     /// Puts every running surface in its place, in plugin-id order.
     fn relayout(&self) {
+        self.plugin_insets.set(self.insets());
         for target in [&self.left, &self.right, &self.toolbar_items] {
             while let Some(child) = target.first_child() {
                 target.remove(&child);

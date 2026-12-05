@@ -283,16 +283,18 @@ impl StickyNote {
 
         header.add_controller(drag);
 
-        let resize_limits = crate::card_resize::Limits {
-            min_width: MIN_NOTE_WIDTH,
-            min_height: MIN_NOTE_HEIGHT,
-            max_width: ((screen_w as f64) * 0.70).round() as i32,
-            max_height: ((screen_h as f64) * 0.75).round() as i32,
-            left: 10.0,
-            top: 70.0,
-            right: (screen_w - 10) as f64,
-            bottom: (screen_h - 10) as f64,
-        };
+        let resize_root = container.downgrade();
+        let resize_limits = Rc::new(move || {
+            let size = resize_root.upgrade().and_then(|w| w.parent())
+                .map(|p| (p.width(), p.height())).filter(|(w,h)| *w > 0 && *h > 0)
+                .unwrap_or((screen_w, screen_h));
+            let mut limits = crate::mini_terminal::local_workspace_limits(size);
+            limits.min_width = MIN_NOTE_WIDTH;
+            limits.min_height = MIN_NOTE_HEIGHT;
+            limits.max_width = limits.max_width.min((size.0 as f64 * 0.70).round() as i32);
+            limits.max_height = limits.max_height.min((size.1 as f64 * 0.75).round() as i32);
+            limits
+        });
         let data_start = Rc::clone(&data);
         let get_start: Rc<dyn Fn() -> Option<crate::card_resize::Rect>> = Rc::new(move || {
             let d = data_start.borrow();
@@ -334,7 +336,7 @@ impl StickyNote {
             root_commit.remove_css_class("resizing");
             on_drag_end_resize(root_commit.clone().upcast(), &data_commit.borrow());
         });
-        crate::card_resize::attach_resize_borders(
+        crate::card_resize::attach_resize_borders_with(
             &container,
             resize_limits,
             get_start,

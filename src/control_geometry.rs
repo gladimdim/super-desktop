@@ -114,7 +114,7 @@ pub fn describe(snapshot: &LocalWorkspaceSnapshot, card: &DesktopCard) -> Value 
 }
 
 fn top(canvas: &Canvas) -> i32 {
-    70.max(canvas.top_inset as i32 + 10)
+    if canvas.top_inset == 0 { 10 } else { 70.max(canvas.top_inset as i32 + 10) }
 }
 fn max_size(canvas: &Canvas) -> (i32, i32) {
     (canvas.width as i32 - 20, canvas.height as i32 - top(canvas) - 10)

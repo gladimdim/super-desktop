@@ -203,7 +203,17 @@ impl SuperDesktopWindow {
             trajs.insert(card.container.clone().upcast(), Trajectory { sx, sy, tx, ty });
         }
 
-        let (tx, ty, sx, sy) = hud_slide_pose(hud_measured_height(&self.hud));
+        let (edge, size) = {
+            let state = self.state.borrow();
+            (state.toolbar_edge, state.top_bar_size)
+        };
+        let (x, y) = layout_toolbar(&self.hud, edge, size, sw, sh);
+        let (tx, ty, sx, sy) = match edge {
+            ToolbarEdge::Top => hud_slide_pose(hud_measured_height(&self.hud)),
+            ToolbarEdge::Bottom => (x, y, x, f64::from(sh) + HUD_OFFSCREEN_PAD),
+            ToolbarEdge::Left => (0.0, 0.0, -f64::from(SIDE_TOOLBAR_WIDTH) - HUD_OFFSCREEN_PAD, 0.0),
+            ToolbarEdge::Right => (x, y, f64::from(sw) + HUD_OFFSCREEN_PAD, y),
+        };
         trajs.insert(self.hud.clone().upcast(), Trajectory { sx, sy, tx, ty });
         raise_canvas_child(&self.canvas, &self.hud);
     }

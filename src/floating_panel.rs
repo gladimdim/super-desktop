@@ -41,13 +41,14 @@ pub fn place(
     wanted: Option<(i32, i32)>,
     small_screen_share: Option<f64>,
 ) -> (i32, i32, i32, i32) {
-    let (screen_width, screen_height) = bounds;
+    let (left, _, right, bottom) = crate::plugin_ui::slots::workspace_insets();
+    let (screen_width, screen_height) = (bounds.0 - left - right, bounds.1 - bottom);
     let width = size.0.min(max_width(screen_width, small_screen_share)).max(1);
     let height = size.1.min(screen_height - top - 2 * MARGIN).max(1);
-    let (x, y) = wanted.unwrap_or(((screen_width - width) / 2, (screen_height - height) / 2));
+    let (x, y) = wanted.map(|(x,y)| (x - left,y)).unwrap_or(((screen_width - width) / 2, (screen_height - height) / 2));
     let clamp = |value: i32, min: i32, max: i32| value.clamp(min, max.max(min));
     (
-        clamp(x, MARGIN, screen_width - width - MARGIN),
+        left + clamp(x, MARGIN, screen_width - width - MARGIN),
         clamp(y, top + MARGIN, screen_height - height - MARGIN),
         width,
         height,
@@ -246,16 +247,17 @@ impl MovablePanel {
     /// Where a resize may take each edge, and how big the result may be: on
     /// screen, below the top bar, and never below what the pages need.
     fn limits(&self) -> Limits {
-        let (screen_width, screen_height) = (self.overlay.width(), self.overlay.height());
+        let (left, _, right, bottom) = crate::plugin_ui::slots::workspace_insets();
+        let (screen_width, screen_height) = (self.overlay.width() - left - right, self.overlay.height() - bottom);
         let top = (self.top)();
         Limits {
             min_width: self.min_size.0,
             min_height: self.min_size.1,
             max_width: max_width(screen_width, self.small_screen_share).max(self.min_size.0),
             max_height: (screen_height - top - 2 * MARGIN).max(self.min_size.1),
-            left: MARGIN as f64,
+            left: (left + MARGIN) as f64,
             top: (top + MARGIN) as f64,
-            right: (screen_width - MARGIN) as f64,
+            right: (left + screen_width - MARGIN) as f64,
             bottom: (screen_height - MARGIN) as f64,
         }
     }

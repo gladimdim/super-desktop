@@ -331,11 +331,11 @@ impl SuperDesktopWindow {
     /// Where a new card of this size opens: centered on screen, cascaded
     /// slightly so stacked harnesses don't overlap exactly.
     pub(in crate::window) fn new_card_origin(&self, width: i32, height: i32) -> (i32, i32) {
-        let (sw, sh) = (self.screen_width(), self.screen_height());
+        let (left, top, right, bottom) = self.plugin_card_area();
         let cascade = (self.terminal_cards.borrow().len() as i32 % 5) * 32;
         (
-            ((sw - width) / 2 + cascade).clamp(10, (sw - width - 10).max(10)),
-            ((sh - height) / 2 + cascade).clamp(70, (sh - height - 10).max(70)),
+            ((left + right - width) / 2 + cascade).clamp(left, (right - width).max(left)),
+            ((top + bottom - height) / 2 + cascade).clamp(top, (bottom - height).max(top)),
         )
     }
 
@@ -650,19 +650,32 @@ impl SuperDesktopWindow {
         ghosts.refresh();
     }
 
+    // Toolbar and plugin docks reserve space for newly arranged cards and icons.
+    pub(in crate::window) fn dock_insets(state: &AppState) -> (i32, i32, i32, i32) {
+        let (mut left, mut right) = crate::plugin_ui::slots::insets();
+        let (mut top, mut bottom) = (0, 0);
+        match state.toolbar_edge {
+            ToolbarEdge::Top => top = top_bar_height(state.top_bar_size),
+            ToolbarEdge::Bottom => bottom = top_bar_height(state.top_bar_size),
+            ToolbarEdge::Left => left += SIDE_TOOLBAR_WIDTH,
+            ToolbarEdge::Right => right += SIDE_TOOLBAR_WIDTH,
+        }
+        (left, top, right, bottom)
+    }
+
     /// Where a local card's icon lands the first time it is minimized: the
     /// first free spot in rows of icons that fill from the bottom-left corner
     /// to the right, then the row above (see `first_free_icon_slot`).
     pub(in crate::window) fn first_icon_spot(&self, sw: i32, sh: i32) -> Rc<dyn Fn(&str, i32) -> Option<(i32, i32)>> {
         let cards = Rc::clone(&self.terminal_cards);
         let window = self.window.downgrade();
-        let hud = self.hud.clone();
         let state = Rc::clone(&self.state);
         Rc::new(move |session: &str, side: i32| {
             let (width, height) = live_workspace_size(&window, (sw, sh));
-            let size = state.try_borrow().ok()?.top_bar_size;
-            let top = hud.height().max(top_bar_height(size)) + ICON_ROW_GAP;
-            let (dock_left, dock_right) = crate::plugin_ui::slots::insets();
+            let (dock_left, dock_top, dock_right, dock_bottom) = {
+                let state = state.try_borrow().ok()?;
+                Self::dock_insets(&state)
+            };
             // Only other icons take a spot: an icon may land under an open
             // card, as an icon dragged there does.
             let icons: Vec<(i32, i32, i32, i32)> = cards
@@ -680,9 +693,9 @@ impl SuperDesktopWindow {
                 .collect();
             let area = IconArea {
                 left: ICON_ROW_GAP + dock_left,
-                top,
+                top: dock_top + ICON_ROW_GAP,
                 right: width - ICON_ROW_GAP - dock_right,
-                bottom: height - ICON_ROW_GAP,
+                bottom: height - ICON_ROW_GAP - dock_bottom,
             };
             Some(first_free_icon_slot(&icons, area, side, ICON_ROW_GAP))
         })
@@ -704,11 +717,10 @@ impl SuperDesktopWindow {
 
         let margin = 12;
         let gap = 12;
-        let top = self.hud.height().max(top_bar_height(self.state.borrow().top_bar_size)) + gap;
-        // Plugin docks own the screen edges they sit on.
-        let (dock_left, dock_right) = crate::plugin_ui::slots::insets();
+        let (dock_left, dock_top, dock_right, dock_bottom) = Self::dock_insets(&self.state.borrow());
+        let top = dock_top + gap;
         let width = (self.screen_width() - 2 * margin - dock_left - dock_right).max(1);
-        let height = (self.screen_height() - top - margin).max(1);
+        let height = (self.screen_height() - top - margin - dock_bottom).max(1);
         // Keep notes in their own lane; terminal geometry never depends on
         // saved card extents or a previously connected output.
         let note_width = if notes.is_empty() { 0 } else {
@@ -946,7 +958,9 @@ pub(in crate::window) fn clamp_card_origin<T: PartialOrd + From<i32>>(x: T, y: T
             value
         }
     };
-    (clamp(x, 10, (sw - 80).max(10)), clamp(y, 70, (sh - 60).max(70)))
+    let area = crate::mini_terminal::local_workspace_limits((sw, sh));
+    let (left, top) = (area.left as i32, area.top as i32);
+    (clamp(x, left, (area.right as i32 - 70).max(left)), clamp(y, top, (area.bottom as i32 - 50).max(top)))
 }
 
 /// Change the saved state, then write it off the main thread. The borrow ends
