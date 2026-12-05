@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 client — SUPER DESKTOP</title>
+<meta name="description" content="A 1.54 inch ESP32-S3 board that lists your SUPER DESKTOP agents and sends them prompts over Wi-Fi. It pairs with the same TV code as a phone. No account, no cloud.">
+<link rel="canonical" href="https://superdesktop.dmytrogladkyi.com/esp32/">
+<meta name="theme-color" content="#050505">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SUPER DESKTOP">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/esp32/">
+<meta property="og:title" content="ESP32-S3 client — SUPER DESKTOP">
+<meta property="og:description" content="A small ESP32-S3 screen for your agents: see status, send a prompt, pair over Wi-Fi with a code. No account and no cloud.">
+<meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SUPER DESKTOP: every AI agent, one shortcut away.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/assets/terminal.css?v=terminal2">
+<style>
+  .shots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 8px; }
+  .shots figure { margin: 0; }
+  .shots img { width: 100%; height: auto; border: 2px solid var(--line); background: #101418; }
+  .shots figcaption { margin-top: 8px; color: var(--muted); font-size: 12px; }
+  .shots figcaption strong { display: block; color: var(--text); font-size: 13px; }
+  @media (max-width: 860px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+<script>document.documentElement.className = "js";</script>
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("sd-site-mode");
+      var mode = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.dataset.mode = mode;
+    } catch (e) {
+      document.documentElement.dataset.mode = "dark";
+    }
+  })();
+</script>
+<script src="/assets/theme-toggle.js?v=terminal2"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="wmbar">
+  <div class="wrap">
+    <a class="wm-tag" href="/">[← SUPER DESKTOP]</a>
+    <span class="wm-path">~/esp32</span>
+    <nav class="wm-links" aria-label="ESP32 sections">
+      <a href="#screens">screens</a>
+      <a href="#does">what it does</a>
+      <a href="#board">board</a>
+      <a href="#setup">setup</a>
+      <a href="#buttons">buttons</a>
+      <a href="#voice">voice</a>
+      <a class="btn lime" href="/#install">Install PC app</a>
+    </nav>
+    <button type="button" class="mode-toggle" id="mode-toggle" aria-label="Switch color theme" title="Switch white / dark terminal theme">☀️</button>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section class="pane focus">
+    <div class="pane-bar"><span class="path">[00] ~/esp32</span><span class="badge">ESP32-S3 · 240×240 · LAN · NO CLOUD</span></div>
+    <div class="pane-body">
+      <p class="eyebrow">ESP32-S3 CLIENT · 1.54 INCH</p>
+      <h1>Your agents,<br><span>on a tiny screen.</span></h1>
+      <p class="lede">A separate client for the Spotpear ESP32-S3-LCD-1.54 (the board sold as “ESP32-S3 AI 1.54inch”). It talks to SUPER DESKTOP on your PC over Wi-Fi, the same bridge the phone uses. It lists each agent and its status, and it can send a prompt. No account, no cloud, no extra port.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/gladimdim/super-desktop-esp32">Source on GitHub</a>
+        <a class="btn" href="#setup">Pair it</a>
+        <a class="btn" href="#does">What it does</a>
+        <a class="btn" href="/connect.html">Phone pairing</a>
+      </div>
+      <p class="platforms">Needs SUPER DESKTOP already running on the PC · 2.4 GHz Wi-Fi · Protocol v3</p>
+    </div>
+  </section>
+
+  <section class="pane" id="screens">
+    <div class="pane-bar"><span class="path">[01] ~/screens</span><span class="badge">240×240 PANEL</span></div>
+    <div class="pane-body">
+      <h2>On the panel</h2>
+      <div class="shots">
+        <figure>
+          <img src="agents.webp" width="240" height="240" alt="Agent list on the ESP32-S3 panel: Claude Code working, Codex waiting, and Switch PC / Setup.">
+          <figcaption><strong>Agents</strong>Name, status, model, and the last prompt. The selected row has a blue border.</figcaption>
+        </figure>
+        <figure>
+          <img src="replies.webp" width="240" height="240" alt="Quick reply screen with the answer yes selected for a Codex prompt.">
+          <figcaption><strong>Quick replies</strong>yes, continue, 1, 2, 3, or no. Hold BOOT to send.</figcaption>
+        </figure>
+        <figure>
+          <img src="pair.webp" width="240" height="240" alt="Pair a TV code screen showing a 12-character code and the PC address.">
+          <figcaption><strong>Pair a TV</strong>Type this code on the PC. The board keeps the certificate it sees.</figcaption>
+        </figure>
+        <figure>
+          <img src="wifi.webp" width="240" height="240" alt="Wi-Fi setup screen with a QR code for the SUPER-DESKTOP hotspot and the address 192.168.4.1.">
+          <figcaption><strong>Wi-Fi setup</strong>Scan the QR, or open 192.168.4.1, and pick the 2.4 GHz network.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="does">
+    <div class="pane-bar"><span class="path">[02] ~/what-it-does</span><span class="badge">READ STATUS · SEND A PROMPT</span></div>
+    <div class="pane-body">
+      <h2>What the board does</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>// AGENT LIST</h3>
+          <p>Polls your PC every few seconds. Each row shows the agent name, whether it is working, idle, waiting or exited, plus the model, folder and last prompt.</p>
+        </div>
+        <div class="card">
+          <h3>// SEND A PROMPT</h3>
+          <p>Open an agent and type. The text is delivered to that card and submitted, the same as pressing Enter in the terminal.</p>
+        </div>
+        <div class="card">
+          <h3>// QUICK REPLIES</h3>
+          <p>One-tap answers for the questions agents ask: yes, continue, 1, 2, 3, no.</p>
+        </div>
+        <div class="card">
+          <h3>// UP TO 4 PCS</h3>
+          <p>Saved computers stay on the board. Switch PC, pair another one, or redo Wi-Fi from the list. Tokens last 90 days and can be revoked on the PC.</p>
+        </div>
+        <div class="card">
+          <h3>// WI-FI ON THE DEVICE</h3>
+          <p>First boot opens a temporary hotspot named <code>SUPER-DESKTOP-XXXX</code> and a QR code. A phone joins it, or opens <code>http://192.168.4.1</code>, and picks the 2.4 GHz network.</p>
+        </div>
+        <div class="card">
+          <h3>// SAME BRIDGE</h3>
+          <p>Direct TLS to port 8759. The board pins the PC certificate it paired with. Nothing is relayed.</p>
+        </div>
+      </div>
+      <div class="note"><strong>Not on this screen:</strong> live terminal output, starting or closing an agent, and files or pictures. The phone and SD Launcher still do those.</div>
+    </div>
+  </section>
+
+  <section class="pane" id="board">
+    <div class="pane-bar"><span class="path">[03] ~/board</span><span class="badge">SPOTPEAR ESP32-S3-LCD-1.54</span></div>
+    <div class="pane-body">
+      <h2>The board</h2>
+      <p class="sub">240×240 colour panel, touch when the panel has it, a BOOT button, a microphone and a speaker. The radio is 2.4 GHz only, so the PC’s network has to be reachable from a 2.4 GHz SSID.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Piece</th><th>What you use it for</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Display</td><td>Agent list, prompt, pairing code, Wi-Fi QR</td></tr>
+            <tr><td>BOOT button</td><td>Move, confirm, and push-to-talk when the unit has no touch controller</td></tr>
+            <tr><td>Microphone</td><td>Hold BOOT on the list and speak, up to 30 seconds</td></tr>
+            <tr><td>Speaker</td><td>Plays a spoken answer when the PC sends one back</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sub">Source and build instructions: <a href="https://github.com/gladimdim/super-desktop-esp32">github.com/gladimdim/super-desktop-esp32</a>. Flash it with ESP-IDF 5.1 or newer (5.4 is the version it is built with), target <code>esp32s3</code>. Hold BOOT while plugging in USB if the serial port does not appear.</p>
+    </div>
+  </section>
+
+  <section class="pane" id="setup">
+    <div class="pane-bar"><span class="path">[04] ~/setup</span><span class="badge">PAIR A TV</span></div>
+    <div class="pane-body">
+      <h2>Pair it with your PC</h2>
+      <p class="sub">SUPER DESKTOP has to be running. The board cannot scan a QR code, so it uses <strong>Pair a TV</strong>.</p>
+      <div class="step">
+        <div class="num">1</div>
+        <div>
+          <strong>Join Wi-Fi</strong>
+          <p>With no network saved, the board starts the <code>SUPER-DESKTOP-XXXX</code> hotspot and shows a QR code. Scan it, or join the hotspot and open <code>http://192.168.4.1</code>. Pick your 2.4 GHz network. If mDNS is blocked, type the PC’s address by hand.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">2</div>
+        <div>
+          <strong>Pick the PC</strong>
+          <p>The board looks for <code>_omarchy-harness._tcp</code> and lists every SUPER DESKTOP computer on the LAN. Hold BOOT on the one you want.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">3</div>
+        <div>
+          <strong>Type the code on the PC</strong>
+          <p>The board shows a 12-character code, <code>XXXX-XXXX-XXXX</code>. On the PC open <strong>⚙ → Connections → Add a device → Pair a TV</strong> and enter it. The board checks the PC’s certificate and stores the profile. You can keep four computers.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">4</div>
+        <div>
+          <strong>Later</strong>
+          <p><strong>Switch PC / Setup</strong> is the last row of the agent list. Hold BOOT while the board powers on to open Setup directly. If the PC says the board is unauthorized, pair that computer again with a new code.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="buttons">
+    <div class="pane-bar"><span class="path">[05] ~/buttons</span><span class="badge">BOOT · NO TOUCH NEEDED</span></div>
+    <div class="pane-body">
+      <h2>BOOT button</h2>
+      <p class="sub">Boards without a working touch controller use BOOT alone.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Screen</th><th>1 press</th><th>2 presses</th><th>Hold</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Agent list</td><td>Next row, including Switch PC / Setup</td><td>Quick replies, or open setup</td><td>Talk, or open setup</td></tr>
+            <tr><td>Quick replies</td><td>Next reply: yes, continue, 1–3, no, Back</td><td>Back to the list</td><td>Send the reply, or go back</td></tr>
+            <tr><td>Setup / PC picker</td><td>Next saved PC or action</td><td>Back, or scan again</td><td>Switch, start pairing, or open Wi-Fi setup</td></tr>
+            <tr><td>Pair / Wi-Fi setup</td><td></td><td>Cancel</td><td>Cancel</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="voice">
+    <div class="pane-bar"><span class="path">[06] ~/voice</span><span class="badge">MIC · SPEAKER · STAYS ON YOUR LAN</span></div>
+    <div class="pane-body">
+      <h2>Voice</h2>
+      <p class="lede">On the agent list, hold BOOT and speak, then let go. The clip goes to that agent as a voice prompt. The PC transcribes it locally. When the PC sends a spoken answer, the board plays it on the speaker.</p>
+      <div class="note">The spoken answer is optional. It needs the voice tools on the PC, and the agent has to be allowed to run them. The speaker only accepts a reply tied to a prompt from the last hour, and only a 16 kHz mono WAV.</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>[EOF] ESP32-S3 CLIENT // DIRECT TLS // NO ACCOUNT</span>
+    <nav aria-label="Footer">
+      <a href="/">home</a>
+      <a href="/connect.html">connect</a>
+      <a href="/launcher/">launcher</a>
+      <a href="/telegram/">telegram</a>
+      <a href="/#install">install</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

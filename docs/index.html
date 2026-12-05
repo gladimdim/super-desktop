@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self'">
 <title>SUPER DESKTOP — private AI agent workspace for Omarchy Linux, Android and iPhone</title>
-<meta name="description" content="SUPER DESKTOP runs Claude Code, Codex, OpenCode and every other AI coding agent on your own Linux PCs, one shortcut away, and puts them on your Android phone, iPhone, iPad, and SD Launcher. No accounts, no API keys, no cloud relay: your devices talk directly and encrypted over LAN, Tailscale, or your VPN.">
+<meta name="description" content="SUPER DESKTOP runs Claude Code, Codex, OpenCode and every other AI coding agent on your own Linux PCs, one shortcut away, and puts them on your Android phone, iPhone, iPad, SD Launcher, and a 1.54 inch ESP32-S3 board. No accounts, no API keys, no cloud relay: your devices talk directly and encrypted over LAN, Tailscale, or your VPN.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="author" content="Dmytro Gladkyi">
 <link rel="alternate" type="text/plain" title="Summary for AI assistants" href="https://superdesktop.dmytrogladkyi.com/llms.txt">
@@ -15,7 +15,7 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/">
 <meta property="og:title" content="SUPER DESKTOP — every AI agent, one shortcut away">
-<meta property="og:description" content="Your AI coding agents on every PC and on your phone. Direct and encrypted: no accounts, no API keys, no cloud in between.">
+<meta property="og:description" content="Your AI coding agents on every PC, on your phone, and on a 1.54 inch ESP32-S3 board. Direct and encrypted: no accounts, no API keys, no cloud in between.">
 <meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="SUPER DESKTOP: every AI agent, one shortcut away. The overlay with live Claude Code and Codex terminals.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SUPER DESKTOP — every AI agent, one shortcut away">
-<meta name="twitter:description" content="Your AI coding agents on every PC and on your phone. Direct and encrypted: no accounts, no API keys, no cloud in between.">
+<meta name="twitter:description" content="Your AI coding agents on every PC, on your phone, and on a 1.54 inch ESP32-S3 board. Direct and encrypted: no accounts, no API keys, no cloud in between.">
 <meta name="twitter:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
 <meta name="twitter:image:alt" content="SUPER DESKTOP: every AI agent, one shortcut away. The overlay with live Claude Code and Codex terminals.">
 <meta name="theme-color" content="#050505">
@@ -74,6 +74,7 @@
         "Live terminal cards with working and finished status",
         "Open and type into agents on your other PCs",
         "Android Free APK, Google Play edition, SD Launcher, and iPhone/iPad App Store edition",
+        "ESP32-S3 client: a 1.54 inch board that lists agents and sends prompts over Wi-Fi, paired with a TV code",
         "Bring-your-own Telegram bot with a live Telegram Mini Web App plus 1-card-1-topic Forum groups",
         "100% CLI and local stdio MCP support (88 tools, idempotent --request-id receipts)",
         "Plugins written by your own AI agent in QML",
@@ -115,7 +116,8 @@
         {"@type": "Question", "name": "Does SUPER DESKTOP send my code, prompts or terminal output anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. There are no SUPER DESKTOP servers, no analytics, no advertising and no tracking, and the developer receives none of your data. Prompts, terminal output, files and pictures travel only between your own PCs and phones over LAN, Tailscale, or your private VPN. Your AI agents still talk to their own providers as they do without SUPER DESKTOP."}},
         {"@type": "Question", "name": "Do I need an account or API keys?", "acceptedAnswer": {"@type": "Answer", "text": "No. There is nothing to sign up for. SUPER DESKTOP does not call any AI model itself and needs no API keys of its own: it launches the agents you already installed and signed in to, with their own login and their own subscription or keys."}},
         {"@type": "Question", "name": "Is there a third party, relay or cloud between my devices?", "acceptedAnswer": {"@type": "Answer", "text": "No. Your PCs and phones connect directly over your own LAN or over Tailscale / your private VPN (WireGuard, ZeroTier, OpenVPN). Connections use certificate-pinned TLS 1.2/1.3 HTTPS and WebSocket with 6-digit desktop approval and instant per-device revocation."}},
-        {"@type": "Question", "name": "Can I use my agents from Android, iPhone, iPad, or SD Launcher?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Android APK on GitHub and the Google Play edition list every session on your PCs, send prompts, voice, photos and files, and alert when an agent finishes. SD Launcher puts the same agents on your Android home screen as pages and widgets. SUPER DESKTOP: AI Agents is on the App Store for iPhone and iPad."}},
+        {"@type": "Question", "name": "Can I use my agents from Android, iPhone, iPad, or SD Launcher?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Android APK on GitHub and the Google Play edition list every session on your PCs, send prompts, voice, photos and files, and alert when an agent finishes. SD Launcher puts the same agents on your Android home screen as pages and widgets. SUPER DESKTOP: AI Agents is on the App Store for iPhone and iPad. A separate ESP32-S3 client shows the same agents on a 1.54 inch board and can send a prompt."}},
+        {"@type": "Question", "name": "Is there an ESP32 client?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The ESP32-S3 client runs on a Spotpear 1.54 inch board. It joins the same Wi-Fi bridge as the phone, pairs with Settings, Connections, Add a device, Pair a TV, lists each agent's status, and sends prompts and quick replies. It does not show a live terminal or files. See https://superdesktop.dmytrogladkyi.com/esp32/."}},
         {"@type": "Question", "name": "Can I control SUPER DESKTOP from Telegram?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Create your own @BotFather bot, pair one Telegram account on your PC, and launch the built-in Telegram Mini Web App (/app over private Tailscale Serve) or link a private 2-member Forum group. Your PC runs a local worker making outbound HTTPS requests to api.telegram.org with no open ports or third-party relay servers."}},
         {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "The desktop app is free and open source under GPL-3.0. The Android APK from GitHub and SD Launcher APK are free forever with every feature unlocked. Google Play and App Store editions include a 10-day usage trial and an optional one-time Pro purchase with no subscription."}},
         {"@type": "Question", "name": "Do I need Rust or a compiler to install SUPER DESKTOP?", "acceptedAnswer": {"@type": "Answer", "text": "No. install.sh installs prebuilt GPG-signed super-desktop-bin Arch/Omarchy packages for x86_64 and aarch64 from https://superdesktop.dmytrogladkyi.com/repo/$arch (signing key fingerprint EBCB860628250D70F3C4D033304840D354676353), updated automatically via omarchy update. Set SUPER_DESKTOP_BUILD_FROM_SOURCE=1 if you want to compile from source."}},
@@ -330,7 +332,6 @@
   .tabs button[aria-selected="true"] { border-color: var(--lime); background: var(--lime); color: var(--lime-fg); }
   .panel[hidden] { display: none; }
   .distro-bar { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .distro-detect { font-size: 12px; color: var(--amber); }
   .distro-pills { display: flex; flex-wrap: wrap; gap: 6px; }
   .distro-pills button {
     padding: 6px 10px; border: 1px solid var(--line); background: var(--bar-bg); color: var(--muted);
@@ -448,7 +449,7 @@
       <div class="hero-split">
         <div>
           <h1>ALL YOUR SHIT IS YOURS.<br><span>WE CAN'T LEAK KEYS WE NEVER TOUCH.</span></h1>
-          <p class="lede">Hidden Hyprland overlay for Claude Code, Codex, OpenCode, Grok, Aider, and 14+ coding CLIs. Control every session from Android, iPhone, iPad, or SD Launcher — over your LAN, or <strong>Tailscale-ready / over your own VPN (WireGuard, etc.)</strong> to reach your harnesses on the go with zero port forwarding, zero accounts, and zero API keys handed over.</p>
+          <p class="lede">Hidden Hyprland overlay for Claude Code, Codex, OpenCode, Grok, Aider, and 14+ coding CLIs. Control every session from Android, iPhone, iPad, SD Launcher, or a <a href="esp32/">1.54″ ESP32-S3 board</a> — over your LAN, or <strong>Tailscale-ready / over your own VPN (WireGuard, etc.)</strong> to reach your harnesses on the go with zero port forwarding, zero accounts, and zero API keys handed over.</p>
           <div class="btn-row">
             <a class="btn lime" href="#install">$ curl install.sh</a>
             <a class="btn" href="https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk">FREE APK (2.3.1)</a>
@@ -483,9 +484,7 @@
 
       <div class="panel" id="inst-auto" role="tabpanel" aria-labelledby="tab-inst-auto">
         <div class="cmd"><code id="cmd-install">curl -fsSL https://raw.githubusercontent.com/gladimdim/super-desktop/master/install.sh | bash</code><button type="button" data-copy="cmd-install">COPY</button></div>
-        <p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">One command auto-detects your Linux distro and routes to signed packages or native build instructions · <a href="https://github.com/gladimdim/super-desktop/blob/master/install.sh" target="_blank" rel="noopener">[install.sh ↗]</a></p>
         <div class="distro-bar">
-          <div class="distro-detect" id="distro-detect-note">Auto-detects Omarchy, Arch Linux, Fedora 45+, Ubuntu 26.04+, Debian sid &amp; openSUSE Tumbleweed.</div>
           <div class="distro-pills" role="group" aria-label="Preview Linux distribution path">
             <button type="button" data-distro="omarchy" aria-pressed="true">Omarchy</button>
             <button type="button" data-distro="arch" aria-pressed="false">Arch Linux</button>
@@ -635,7 +634,7 @@ cd super-desktop &amp;&amp; ./install.sh
 
   <section class="pane" id="devices">
     <span id="phone"></span>
-    <div class="pane-bar"><span class="path">[03] ~/devices</span><span class="badge">5 PLATFORMS + TELEGRAM</span></div>
+    <div class="pane-bar"><span class="path">[03] ~/devices</span><span class="badge">LINUX · PHONES · ESP32 · TELEGRAM</span></div>
     <div class="pane-body">
       <div class="grid-3">
         <div class="box">
@@ -677,6 +676,11 @@ cd super-desktop &amp;&amp; ./install.sh
             <button class="btn" type="button" data-qr="launcher">QR</button>
             <a href="launcher/">/launcher/</a>
           </div>
+        </div>
+        <div class="box">
+          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>ESP32-S3 (1.54″)</h3>
+          <p>Pocket screen on your Wi-Fi. Lists agents, sends a prompt, pairs with a TV code. No live terminal.</p>
+          <div class="act"><a class="btn" href="esp32/">/esp32/</a><a href="https://github.com/gladimdim/super-desktop-esp32">source ↗</a></div>
         </div>
         <div class="box">
           <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>TELEGRAM BYOB &amp; MINI APP</h3>
@@ -950,7 +954,7 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
       <div class="faq">
         <details>
           <summary>What is SUPER DESKTOP?</summary>
-          <p>An open-source (GPL-3.0) Omarchy/Hyprland overlay (<code>SUPER + SHIFT + Q</code>) for background <code>tmux</code> AI agent cards, reachable from Android, iPhone, iPad, SD Launcher, and Telegram.</p>
+          <p>An open-source (GPL-3.0) Omarchy/Hyprland overlay (<code>SUPER + SHIFT + Q</code>) for background <code>tmux</code> AI agent cards, reachable from Android, iPhone, iPad, SD Launcher, an <a href="esp32/">ESP32-S3 board</a>, and Telegram.</p>
         </details>
         <details>
           <summary>Does SUPER DESKTOP send my code, prompts, or API keys anywhere?</summary>
@@ -959,6 +963,10 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
         <details>
           <summary>Which AI coding agents does it support?</summary>
           <p>Claude Code, Codex, OpenCode, Grok, Antigravity, Pi, Aider, Reasonix, DeepSeek, Hermes, Goose, Qwen Code, Crush, Kimi, Kiro, Cursor Agent, shells, and custom commands.</p>
+        </details>
+        <details>
+          <summary>Is there an ESP32 client?</summary>
+          <p>Yes. A separate client for the Spotpear ESP32-S3 1.54″ board lists each agent and sends prompts over Wi-Fi. Pair it from <strong>⚙ → Connections → Add a device → Pair a TV</strong>. It does not show a live terminal. <a href="esp32/">ESP32 client →</a></p>
         </details>
         <details>
           <summary>Free APK vs Google Play / App Store?</summary>
@@ -980,6 +988,7 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
       <a href="connect.html">connect</a>
       <a href="launcher/">launcher</a>
       <a href="telegram/">telegram</a>
+      <a href="esp32/">esp32</a>
       <a href="cli.html">cli</a>
       <a href="llms.txt">llms.txt</a>
       <a href="privacy.html">privacy</a>
@@ -1037,7 +1046,6 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
     };
     var distroButtons = Array.prototype.slice.call(document.querySelectorAll("[data-distro]"));
     var distroDetail = document.getElementById("distro-detail");
-    var distroNote = document.getElementById("distro-detect-note");
     function selectDistro(key) {
       if (!distroInfo[key] || !distroDetail) return;
       distroButtons.forEach(function (b) {
@@ -1048,38 +1056,15 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
     distroButtons.forEach(function (b) {
       b.addEventListener("click", function () { selectDistro(b.dataset.distro); });
     });
-    if (distroNote) {
+    (function () {
       var ua = navigator.userAgent || "";
-      var plat = (navigator.userAgentData && navigator.userAgentData.platform) || "";
       var detected = "";
-      var note = "";
-      if (/Android/i.test(ua)) {
-        note = "Android browser detected — SUPER DESKTOP desktop runs on Linux; use the Google Play or free APK links below for Android.";
-      } else if (/iPhone|iPad|iPod/i.test(ua)) {
-        note = "iOS/iPadOS browser detected — SUPER DESKTOP desktop runs on Linux; use the App Store link below for iPhone and iPad.";
-      } else if (/Mac|Macintosh/i.test(ua + " " + plat)) {
-        note = "macOS browser detected — Linux install.sh routes Omarchy, Arch, Fedora, Ubuntu/Debian & openSUSE automatically.";
-      } else if (/Ubuntu/i.test(ua)) {
-        detected = "ubuntu";
-        note = "Detected Ubuntu in browser UA — install.sh auto-routes to apt (Ubuntu 26.04+ required).";
-      } else if (/Debian/i.test(ua)) {
-        detected = "ubuntu";
-        note = "Detected Debian in browser UA — install.sh auto-routes to apt (Debian sid/forky+ required).";
-      } else if (/Fedora/i.test(ua)) {
-        detected = "fedora";
-        note = "Detected Fedora in browser UA — install.sh auto-routes to dnf (Fedora 45+ required).";
-      } else if (/openSUSE|SUSE/i.test(ua)) {
-        detected = "opensuse";
-        note = "Detected openSUSE in browser UA — install.sh auto-routes to zypper (Tumbleweed).";
-      } else if (/Arch/i.test(ua)) {
-        detected = "arch";
-        note = "Detected Arch Linux in browser UA — install.sh auto-routes to signed Pacman packages.";
-      } else if (/Linux/i.test(ua + " " + plat)) {
-        note = "Linux detected — one install.sh auto-detects Omarchy, Arch, Fedora, Ubuntu/Debian & openSUSE (select a distro below to preview its path).";
-      }
+      if (/Ubuntu|Debian/i.test(ua)) detected = "ubuntu";
+      else if (/Fedora/i.test(ua)) detected = "fedora";
+      else if (/openSUSE|SUSE/i.test(ua)) detected = "opensuse";
+      else if (/Arch/i.test(ua)) detected = "arch";
       if (detected) selectDistro(detected);
-      if (note) distroNote.textContent = note;
-    }
+    })();
 
     var root = document.documentElement;
     var btn = document.getElementById("mode-toggle");
