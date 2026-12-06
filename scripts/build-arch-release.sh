@@ -12,6 +12,7 @@ version, _ = p['release_metadata'](p['ROOT'])
 p['check_release'](p['ROOT'], os.environ['RELEASE_TAG'], version)
 PY
 python3 -m unittest discover -s tests -p 'test_arch_packaging.py'
+cargo build --locked --bins
 env -u SD_GTK_TESTS_ON_DESKTOP cargo test --locked
 sources="$(mktemp -d)"
 trap 'rm -rf "$sources"' EXIT
