@@ -391,7 +391,9 @@ fn grok_default_launch_uses_native_scrollback() {
 #[test]
 fn mobile_scrollback_defaults_preserve_explicit_modes_and_permissions() {
     for (agent, command, expected) in [
-        ("opencode", "/bin/opencode --auto", "/bin/opencode --auto --mini"),
+        ("opencode", "/bin/opencode", "/bin/opencode --auto"),
+        ("opencode", "/bin/opencode --auto", "/bin/opencode --auto"),
+        ("opencode", "/bin/opencode mini", "/bin/opencode mini"),
         ("codex", "/bin/codex --dangerously-bypass-approvals-and-sandbox", "/bin/codex --dangerously-bypass-approvals-and-sandbox --no-alt-screen"),
         ("pi", "/bin/pi", "/bin/pi --tui-mode regular"),
         ("pi", "/bin/pi --tui-mode fullscreen", "/bin/pi --tui-mode fullscreen"),
@@ -1695,6 +1697,13 @@ fn goose_exact_session_resume_and_aider_waiting_prompts() {
     assert!(!bad_oc.contains("--session"));
     assert_eq!(
         resolve_resume_command_with_session("opencode", Some("/usr/bin/opencode"), Some("ses_abc123")),
-        "/usr/bin/opencode --mini --auto --session ses_abc123"
+        "/usr/bin/opencode --auto --session ses_abc123"
+    );
+    // Word-boundary flag checks: `-coder` inside a model name must not look like `-c`.
+    let model_resume = resolve_resume_command("opencode", Some("/usr/bin/opencode -m strata/qwen-coder"));
+    assert!(model_resume.contains("--continue") && model_resume.contains("--fork"), "got: {model_resume}");
+    assert_eq!(
+        resolve_resume_command_with_session("opencode", Some("/usr/bin/opencode -s ses_abc123"), Some("ses_other")),
+        "/usr/bin/opencode -s ses_abc123 --auto"
     );
 }

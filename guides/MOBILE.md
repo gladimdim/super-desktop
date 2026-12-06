@@ -86,12 +86,7 @@ prompt, and a shell gets the quoted path after the command.
 
 ## Terminal history on mobile
 
-New default launches use native scrollback: OpenCode `--mini`, Codex
-`--no-alt-screen`, Pi `--tui-mode regular`, and Hermes `--cli`. Explicit custom
-mode flags are retained. Existing sessions are not restarted. Crush stays in
-its fullscreen UI; Android’s keyboard panel provides Tab to focus its history
-and Page Up/Page Down to navigate older output. These keys move the remote
-viewport rather than creating a local transcript.
+New default launches use native scrollback where the harness supports it alongside auto-approval: Codex `--no-alt-screen`, Pi `--tui-mode regular`, and Hermes `--cli`. OpenCode defaults to `--auto` in its fullscreen UI (`opencode mini` switches to native scrollback without `--auto`, and launches with `-m`/`--model` on OpenCode v2 automatically use `opencode mini`). Explicit custom mode flags are retained. Existing sessions are not restarted. Crush and default OpenCode stay in their fullscreen UI; Android’s keyboard panel provides Tab to focus its history and Page Up/Page Down to navigate older output. These keys move the remote viewport rather than creating a local transcript.
 
 ## Grok on mobile
 

@@ -57,6 +57,7 @@ pub fn prepare(session: &str, agent: &str, command: &str) -> Launch {
     let command = crate::antigravity::launch_command(agent, command);
     let command = crate::codex_launch::launch_command(agent, &command);
     let command = crate::grok_session::launch_command(agent, &command);
+    let command = crate::opencode_launch::launch_command(agent, &command);
     prepare_with_root(session, agent, &command, root())
 }
 

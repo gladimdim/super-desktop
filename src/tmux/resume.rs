@@ -89,6 +89,15 @@ pub(in crate::tmux) fn append_resume_flag(base: &str, flag: &str, markers: &[&st
     }
 }
 
+fn has_cli_flag(command: &str, flags: &[&str]) -> bool {
+    let words: Vec<String> = shlex::split(command)
+        .unwrap_or_else(|| command.split_whitespace().map(str::to_string).collect());
+    words.iter().skip(1).any(|word| {
+        let name = word.split('=').next().unwrap_or_default();
+        flags.contains(&name)
+    })
+}
+
 /// Resolve the command used to (re)create a tmux session when the previous
 /// one is gone, e.g. after a laptop reboot: the tmux server dies with it,
 /// but every supported agent persists its conversations to disk continuously
@@ -151,7 +160,7 @@ pub(in crate::tmux) fn resume_command_with(
             .map(str::trim)
             .filter(|s| opencode::is_valid_opencode_session_id(s))
         {
-            if base.contains("--session") {
+            if has_cli_flag(&base, &["--session", "-s"]) {
                 return base;
             }
             let qid = crate::launch_args::quote(id);
@@ -194,8 +203,11 @@ pub(in crate::tmux) fn resume_command_with(
         // `--continue` without `--fork` would attach every restored card to
         // the SAME live session: output/Ctrl+C mixing across cards.
         "opencode" => {
-            let with_continue =
-                append_resume_flag(&base, "--continue", &["--continue", "--session"]);
+            let with_continue = if has_cli_flag(&base, &["--continue", "-c", "--session", "-s"]) {
+                base
+            } else {
+                format!("{base} --continue")
+            };
             append_resume_flag(&with_continue, "--fork", &["--fork"])
         }
         // Codex resumes via subcommand: `codex resume --last`

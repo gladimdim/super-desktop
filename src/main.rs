@@ -63,6 +63,7 @@ mod antigravity_usage;
 mod codex_launch;
 mod grok_session;
 mod hermes;
+mod opencode_launch;
 mod arrange;
 mod card_status;
 mod crashlog;

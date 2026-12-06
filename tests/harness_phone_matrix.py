@@ -66,6 +66,7 @@ import os
 import pathlib
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -933,7 +934,8 @@ def attachment_probe(world, row, key, session, inputs, launch):
         failures.append("image path left as text")
     if not native and "probe.png" not in screen.replace("\n", "").replace(" ", ""):
         failures.append("image path not in the prompt")
-    mini = key == "opencode" and "--mini" in launch.split()
+    words = shlex.split(launch)
+    mini = key == "opencode" and ("--mini" in words[1:] or (len(words) > 1 and words[1] == "mini"))
     if (key in NATIVE_ATTACHMENTS and not mini) != native:
         failures.append(f"delivery {report.get('delivery')} for `{report.get('command')}`")
     row["attach"] = ("ok " if not failures else "FAIL ") + f"{report.get('delivery')} ({report.get('command')})"

@@ -310,11 +310,11 @@ pub enum Delivery {
 /// The delivery for the program running in the terminal right now: `command`
 /// is its foreground command, so a custom launcher that starts `claude` gets
 /// Claude's, and a harness that exited back to its shell gets the shell's.
-/// `launch` is the card's launch command: OpenCode's `--mini` interface (the
-/// launcher's default) does not turn a pasted path into an attachment.
+/// `launch` is the card's launch command: OpenCode's mini interface (`mini` /
+/// `--mini`) does not turn a pasted path into an attachment.
 pub fn delivery(agent_type: &str, command: &str, launch: &str) -> Delivery {
     match command {
-        "opencode" if launch.split_whitespace().any(|arg| arg == "--mini") => Delivery::Path,
+        "opencode" if crate::opencode_launch::is_mini_command(launch) => Delivery::Path,
         "codex" | "claude" | "opencode" | "grok" => Delivery::Native,
         "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh" | "nu" => Delivery::Shell,
         _ if agent_type == "shell" => Delivery::Shell,
@@ -977,8 +977,10 @@ mod tests {
         assert_eq!(delivery("claude", "claude", "claude --settings x"), Delivery::Native);
         assert_eq!(delivery("grok", "grok", "grok --minimal"), Delivery::Native);
         assert_eq!(delivery("opencode", "opencode", "opencode"), Delivery::Native);
-        // OpenCode's mini interface (the launcher's default) keeps a pasted path as text.
+        // OpenCode's mini interface keeps a pasted path as text; full TUI attaches natively.
         assert_eq!(delivery("opencode", "opencode", "/x/opencode --mini --auto"), Delivery::Path);
+        assert_eq!(delivery("opencode", "opencode", "/x/opencode mini"), Delivery::Path);
+        assert_eq!(delivery("opencode", "opencode", "/x/opencode --auto"), Delivery::Native);
         // A custom launcher running Claude, and a harness that exited to its shell.
         assert_eq!(delivery("my-claude", "claude", "my-claude"), Delivery::Native);
         assert_eq!(delivery("codex", "bash", "codex"), Delivery::Shell);

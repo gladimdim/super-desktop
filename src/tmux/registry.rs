@@ -71,7 +71,7 @@ pub fn get_agent_config(agent_type: &str) -> AgentConfig {
             "🔮",
             "Launch OpenCode (--auto)",
             &["opencode"],
-            &["--mini", "--auto"],
+            &["--auto"],
         ),
         // Native scrollback is required by the mobile snapshot viewer.
         // Fullscreen Grok keeps history inside its alternate-screen UI.
@@ -418,7 +418,12 @@ pub(in crate::tmux) fn with_missing_default_args(agent: &str, command: &str, def
         let flag = defaults[i].as_str();
         let value = defaults.get(i + 1).filter(|value| !value.starts_with('-'));
         let overridden = (agent == "grok" && flag == "--minimal" && has("--fullscreen"))
-            || (agent == "hermes" && flag == "--cli" && has("--tui"));
+            || (agent == "hermes" && flag == "--cli" && has("--tui"))
+            || (agent == "opencode"
+                && flag == "--auto"
+                && (crate::opencode_launch::has_mini_subcommand(&words)
+                    || has("--yolo")
+                    || has("--dangerously-skip-permissions")));
         if !has(flag) && !overridden {
             result.push(' ');
             result.push_str(&crate::launch_args::quote(flag));
