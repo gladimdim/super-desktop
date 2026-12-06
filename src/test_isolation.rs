@@ -327,6 +327,25 @@ pub fn tmux(args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// Directory holding compiled `super-desktop` and `super-desktop-client`
+/// binaries beside the running test executable, supporting both classic
+/// `target/<profile>/deps/` and Cargo `target/<profile>/build/.../out/` layouts.
+#[cfg(test)]
+pub fn target_bin_dir(current_exe: &Path) -> PathBuf {
+    current_exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("super-desktop").is_file() && dir.join("super-desktop-client").is_file())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| {
+            current_exe
+                .parent()
+                .and_then(Path::parent)
+                .expect("test executable parent directory")
+                .to_path_buf()
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +378,23 @@ mod tests {
         let _ = tmux(&["kill-session", "-t", &format!("={session}")]);
         let socket = String::from_utf8_lossy(&socket.stdout).trim().to_string();
         assert!(Path::new(&socket).starts_with(&root), "plain tmux reached {socket}");
+    }
+
+    #[test]
+    fn target_bin_dir_resolves_classic_and_cargo_build_dir_layouts() {
+        let root = owner_root().join(format!("target_bin_probe_{}", std::process::id()));
+        let bin_dir = root.join("target/debug");
+        let deps_exe = bin_dir.join("deps/super_desktop-abc");
+        let build_out_exe =
+            bin_dir.join("build/super-desktop/b4668c04335f7d12/out/super_desktop-b4668c04335f7d12");
+        std::fs::create_dir_all(deps_exe.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(build_out_exe.parent().unwrap()).unwrap();
+        std::fs::write(bin_dir.join("super-desktop"), b"").unwrap();
+        std::fs::write(bin_dir.join("super-desktop-client"), b"").unwrap();
+
+        assert_eq!(target_bin_dir(&deps_exe), bin_dir);
+        assert_eq!(target_bin_dir(&build_out_exe), bin_dir);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

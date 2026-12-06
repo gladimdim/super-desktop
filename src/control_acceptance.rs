@@ -111,7 +111,7 @@ fn actual_cli_workflow_uses_production_workers_without_a_desktop() {
         })
     });
     let current = std::env::current_exe().unwrap();
-    let binaries = current.parent().unwrap().parent().unwrap();
+    let binaries = crate::test_isolation::target_bin_dir(&current);
     for (index, bin) in ["super-desktop-client", "super-desktop"].iter().enumerate() {
         // The first binary completes the mutation workflow; both read its receipt.
         let call = |args: &[&str]| -> (i32, Value) {
@@ -396,7 +396,7 @@ fn configured_launch_from_both_binaries_delivers_one_prompt_to_an_isolated_stub(
         }
     });
     let current = std::env::current_exe().unwrap();
-    let binaries = current.parent().unwrap().parent().unwrap();
+    let binaries = crate::test_isolation::target_bin_dir(&current);
     for (index, binary) in ["super-desktop-client", "super-desktop"].iter().enumerate() {
         let request_id = format!("hello-{index}");
         let arguments = [

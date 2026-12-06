@@ -208,7 +208,7 @@ mod tests {
             return;
         }
         let current = std::env::current_exe().unwrap();
-        let target = current.parent().unwrap().parent().unwrap();
+        let target = crate::test_isolation::target_bin_dir(&current);
         let binary = target.join("super-desktop");
         let client = target.join("super-desktop-client");
         let root = Path::new("/tmp").join(format!("sd-pair-cli-{}", std::process::id()));
