@@ -130,8 +130,103 @@ pub(in crate::tmux) fn agent_screen_indicates_work(agent_type: &str, screen: &st
             let working = recent_status_lines(&plain, height).any(dsh_line_indicates_work);
             working
         }
+        "opencode" => {
+            let plain = strip_terminal_escapes(screen);
+            let working = recent_status_lines(&plain, height).any(opencode_line_indicates_work);
+            working
+        }
         _ => false,
     }
+}
+
+fn is_opencode_spinner_char(c: char) -> bool {
+    matches!(c, '⬝' | '▪' | '▫')
+        || ('\u{2580}'..='\u{259f}').contains(&c)
+        || ('\u{2800}'..='\u{28ff}').contains(&c)
+}
+
+fn opencode_counter_row(after: &str) -> bool {
+    let rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.len() == after.len() {
+        return false;
+    }
+    let tail = rest.trim_start();
+    ["tool", "thought"].iter().any(|noun| {
+        tail.strip_prefix(noun).is_some_and(|after_noun| {
+            let after_plural = after_noun.strip_prefix('s').unwrap_or(after_noun);
+            after_plural.is_empty()
+                || after_plural.starts_with(|c: char| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+pub(in crate::tmux) fn opencode_line_indicates_work(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(first) = trimmed.chars().next() else {
+        return false;
+    };
+    if !is_opencode_spinner_char(first) {
+        return false;
+    }
+    let after = trimmed
+        .trim_start_matches(|c: char| c.is_whitespace() || is_opencode_spinner_char(c))
+        .to_lowercase();
+    if after.starts_with("esc interrupt")
+        || after.starts_with("esc again to interrupt")
+        || after.starts_with("esc to interrupt")
+    {
+        return true;
+    }
+    if ('\u{2800}'..='\u{28ff}').contains(&first) && opencode_counter_row(&after) {
+        return true;
+    }
+    const MINI_STATUSES: &[&str] = &[
+        "sending prompt",
+        "waiting for assistant",
+        "assistant responding",
+        "compacting session",
+        "running shell",
+        "reconnecting",
+        "starting new session",
+    ];
+    if MINI_STATUSES.iter().any(|phrase| after.starts_with(phrase)) {
+        return true;
+    }
+    let seg = after.split('·').next().unwrap_or("").trim();
+    seg.strip_prefix("running ").is_some_and(|tool| {
+        let words: Vec<_> = tool.split_whitespace().collect();
+        !words.is_empty()
+            && words.len() <= 3
+            && !seg.ends_with('.')
+            && words[0]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
+    })
+}
+
+/// Detect OpenCode v2 permission prompts (`△ Permission required` modal).
+pub(in crate::tmux) fn opencode_screen_waiting(screen: &str, height: usize) -> bool {
+    let plain = strip_terminal_escapes(screen);
+    let lines: Vec<String> = plain
+        .lines()
+        .rev()
+        .take(height)
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.iter().any(|l| l.contains("△ permission required")) {
+        return true;
+    }
+    let has_header = lines.iter().any(|l| {
+        l == "permission required"
+            || l.starts_with("permission required:")
+            || l.starts_with("reject permission")
+    });
+    let has_hints = lines.iter().any(|l| {
+        l.contains("enter ")
+            && (l.contains("esc ") || l.contains("esc dismiss") || l.contains("ctrl+c"))
+    });
+    has_header && has_hints
 }
 
 /// Detect explicit confirmation prompts Aider shows when waiting for the user.
@@ -333,7 +428,13 @@ pub fn status_for_pane(
         }
     }
 
-    if crate::harness_metadata::has_native_metadata(agent_type) {
+    let effective_agent = if agent_type.starts_with("custom-") && cmd == "opencode" {
+        "opencode"
+    } else {
+        agent_type
+    };
+
+    if crate::harness_metadata::has_native_metadata(effective_agent) {
         // An adapter that never reported (an OpenClaw gateway without our
         // plugin, hooks that did not run) has no status to give: use the
         // screen like any other launcher rather than a permanent UNKNOWN.
@@ -360,11 +461,12 @@ pub fn status_for_pane(
     // Other agents use conservative visible status indicators. Child
     // process existence alone says nothing about a response in progress.
     let captured = screen();
-    if agent_type == "aider"
-        && captured
-            .as_deref()
-            .is_some_and(|text| aider_screen_waiting(text, row.height))
-    {
+    let waiting = captured.as_deref().is_some_and(|text| match effective_agent {
+        "aider" => aider_screen_waiting(text, row.height),
+        "opencode" => opencode_screen_waiting(text, row.height),
+        _ => false,
+    });
+    if waiting {
         return SessionStatus {
             status: "WAITING",
             label: "◌ WAITING",
@@ -375,7 +477,18 @@ pub fn status_for_pane(
     }
     let busy = captured
         .as_deref()
-        .is_some_and(|text| agent_screen_indicates_work(agent_type, text, row.height));
+        .is_some_and(|text| agent_screen_indicates_work(effective_agent, text, row.height));
+    if !busy && effective_agent == "opencode" {
+        if let Some((status, label)) = super::opencode::opencode_v2_status_for_pane(session_name) {
+            return SessionStatus {
+                status,
+                label,
+                pid: display_pid,
+                cmd: display_cmd,
+                cwd,
+            };
+        }
+    }
     working_or_idle(busy, display_pid, display_cmd, cwd)
 }
 

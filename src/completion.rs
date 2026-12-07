@@ -630,12 +630,26 @@ pub fn collect_watched(ids: &[String]) -> (Vec<Completion>, Watched) {
                     if !option.is_empty() {
                         watch.files.push(PathBuf::from(option));
                     }
-                    match crate::harness_metadata::inspect_option(&terminal.agent_type, option) {
-                        Some(metadata) if crate::harness_metadata::owns_pane(&metadata, pid) => {
-                            watch.processes.push(metadata.pid);
-                            native_completion(id, &metadata)
+                    let owned = crate::harness_metadata::inspect_option(&terminal.agent_type, option)
+                        .filter(|metadata| crate::harness_metadata::owns_pane(metadata, pid));
+                    if let Some(metadata) = owned.as_ref().filter(|m| {
+                        terminal.agent_type != "opencode" || m.adapter_reported()
+                    }) {
+                        watch.processes.push(metadata.pid);
+                        native_completion(id, metadata)
+                    } else if terminal.agent_type == "opencode" {
+                        if let Some(db) = crate::tmux::opencode_db_path() {
+                            if let Some(wal) = db.to_str().map(|p| PathBuf::from(format!("{p}-wal"))) {
+                                watch.files.push(wal);
+                            }
+                            watch.files.push(db);
                         }
-                        _ => unknown(id),
+                        api_state(crate::tmux::opencode_v2_completion(
+                            id,
+                            terminal.agent_session_id.as_deref(),
+                        ))
+                    } else {
+                        unknown(id)
                     }
                 }
             } else {

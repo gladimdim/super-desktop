@@ -195,6 +195,28 @@ fn harness_model_effort(agent: &str, screen: &str) -> (Option<String>, Option<St
                     }
                 }
             }
+            "opencode" if line.contains(" · ") => {
+                let trimmed = line.trim_start_matches(['┃', '│', ' ']);
+                let mut parts = trimmed.split(" · ").map(str::trim);
+                let Some(mode) = parts.next() else {
+                    continue;
+                };
+                if !matches!(mode, "Build" | "Plan")
+                    && !mode.starts_with("Build ")
+                    && !mode.starts_with("Plan ")
+                {
+                    continue;
+                }
+                let Some(model_seg) = parts.next() else {
+                    continue;
+                };
+                let model = model_seg.split(" (").next().unwrap_or(model_seg).trim();
+                if model.is_empty() {
+                    continue;
+                }
+                let effort = parts.find_map(find_effort_in);
+                return (Some(model.to_string()), effort);
+            }
             _ => {}
         }
     }
@@ -504,8 +526,14 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
             _ => capture_pane_text(&session),
         }
         .unwrap_or_default();
-        let (footer_model, effort) = harness_model_effort(&agent_type, &screen);
-        let (status, metadata, title, prompt) = match lookup {
+        let footer_agent = match &lookup {
+            Some(PaneLookup::Row(row)) if agent_type.starts_with("custom-") && row.cmd == "opencode" => {
+                "opencode"
+            }
+            _ => agent_type.as_str(),
+        };
+        let (footer_model, effort) = harness_model_effort(footer_agent, &screen);
+        let (status, metadata, title, prompt, oc_id) = match lookup {
             Some(PaneLookup::Row(row)) => {
                 let metadata = crate::harness_metadata::inspect_option(&agent_type, &row.metadata_option);
                 let status = crate::tmux::status_for_pane(
@@ -520,13 +548,16 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
                     .flatten();
                 let prompt = crate::card_status::card_prompt(&agent_type, Some(row), metadata.as_ref(), oc_id.as_deref());
                 let title = crate::card_status::card_title(&agent_type, metadata.as_ref(), oc_id.as_deref(), &status.pid);
-                (status, metadata, title, prompt)
+                (status, metadata, title, prompt, oc_id)
             }
             Some(PaneLookup::Missing) => {
                 let status = crate::tmux::exited_status(&agent_type);
                 let title = session_title(&session, &agent_type, &status.pid);
                 let prompt = last_user_text(&session, &agent_type, persisted_sid.as_deref());
-                (status, None, title, prompt)
+                let oc_id = (agent_type == "opencode")
+                    .then(|| persisted_sid.clone())
+                    .flatten();
+                (status, None, title, prompt, oc_id)
             }
             // tmux did not answer, or this row was ambiguous: per-session queries.
             Some(PaneLookup::Unknown) | None => {
@@ -534,7 +565,10 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
                 let status = inspect_status_with_screen(&session, &agent_type, &screen);
                 let title = session_title(&session, &agent_type, &status.pid);
                 let prompt = last_user_text(&session, &agent_type, persisted_sid.as_deref());
-                (status, metadata, title, prompt)
+                let oc_id = (agent_type == "opencode")
+                    .then(|| resolve_own_opencode_id(&session, persisted_sid.as_deref()))
+                    .flatten();
+                (status, metadata, title, prompt, oc_id)
             }
         };
         let (grok_model, grok_effort) = if agent_type == "grok" {
@@ -557,13 +591,23 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
         } else {
             None
         };
+        let (oc_model, oc_effort) = if agent_type == "opencode" {
+            oc_id
+                .as_deref()
+                .and_then(crate::tmux::get_opencode_model_effort_by_id)
+                .map(|(m, e)| (Some(m), e))
+                .unwrap_or((None, None))
+        } else {
+            (None, None)
+        };
         let model = metadata
             .map(|value| value.model)
             .filter(|model| !model.is_empty())
             .or(grok_model)
             .or(hermes_model)
+            .or(oc_model)
             .or(footer_model);
-        let effort = effort.or(grok_effort);
+        let effort = effort.or(grok_effort).or(oc_effort);
         let harness_home = resolve_workspace_dir(workspace_dir.as_deref());
         let (directory, directory_kind) = launcher_directory(&agent_type, &harness_home, &status.cwd);
         let directory_display = crate::state::display_dir(&directory);
@@ -786,5 +830,26 @@ mod tests {
         assert!(!state.wanted(now + LINGER));
         state.streams = 1;
         assert!(state.wanted(now + LINGER * 10));
+    }
+
+    #[test]
+    fn opencode_footer_parses_full_and_mini_models_and_effort() {
+        let full = "  ┃  Build · Qwen4-35B-A3B (Strata, local) Strata (local) · medium\n  ╹▀▀▀\n   ⬝⬝⬝⬝⬝⬝⬝⬝ esc interrupt  ~/Github/DroneStrike:main";
+        assert_eq!(
+            harness_model_effort("opencode", full),
+            (Some("Qwen4-35B-A3B".into()), Some("medium".into()))
+        );
+
+        let auto_mode = "  ┃  Build auto · Claude Sonnet 4.6 (Anthropic) · high\n";
+        assert_eq!(
+            harness_model_effort("opencode", auto_mode),
+            (Some("Claude Sonnet 4.6".into()), Some("high".into()))
+        );
+
+        let mini = "Build · Qwen4-35B-A3B (Strata, local) · Strata (local) · ctrl+p menu\n";
+        assert_eq!(
+            harness_model_effort("opencode", mini),
+            (Some("Qwen4-35B-A3B".into()), None)
+        );
     }
 }

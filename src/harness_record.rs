@@ -128,6 +128,9 @@ pub fn is_placeholder_title(agent: &str, title: &str) -> bool {
         return false;
     }
     let title = title.trim();
+    if title == "Untitled session" {
+        return true;
+    }
     let Some(stamp) = ["New session - ", "Child session - "]
         .iter()
         .find_map(|prefix| title.strip_prefix(prefix))

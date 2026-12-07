@@ -1707,3 +1707,114 @@ fn goose_exact_session_resume_and_aider_waiting_prompts() {
         "/usr/bin/opencode -s ses_abc123 --auto"
     );
 }
+
+#[test]
+fn opencode_v2_screen_work_and_waiting_indicators() {
+    // Full TUI active: knight-rider bar (`esc interrupt`, `esc again to interrupt`) and tool/thought spinners.
+    let full_working = "  ┃  Build · Qwen4-35B-A3B (Strata, local) Strata (local) · medium\n  ╹▀▀▀\n   ⬝⬝⬝⬝⬝⬝⬝⬝ esc interrupt    31.1K (24%)  ctrl+p commands\n";
+    assert!(agent_screen_indicates_work("opencode", full_working, 24));
+
+    let full_again = "  ⬝⬝▪▪⬝⬝ esc again to interrupt\n";
+    assert!(agent_screen_indicates_work("opencode", full_again, 24));
+
+    let tool_row = "     ⠧ 1 tool\n     ⠇ 2 tools\n";
+    assert!(agent_screen_indicates_work("opencode", tool_row, 24));
+    assert!(agent_screen_indicates_work("opencode", "     ⠋ 1 thought\n", 24));
+
+    // Mini mode active statuses with leading spinner glyph.
+    for mini_line in [
+        "▫ sending prompt\n",
+        "▪ waiting for assistant · ctrl+p menu\n",
+        "⠋ assistant responding\n",
+        "⠙ running bash · ctrl+p menu\n",
+    ] {
+        assert!(agent_screen_indicates_work("opencode", mini_line, 24), "{mini_line:?}");
+    }
+
+    // Idle screens and plain prose mentioning `esc interrupt` must not look busy.
+    let idle_full = "  ┃  Ask anything...\n  ┃  Build · Qwen4-35B-A3B · medium\n  ╹▀▀▀\n";
+    assert!(!agent_screen_indicates_work("opencode", idle_full, 24));
+    assert!(!agent_screen_indicates_work("opencode", "Note: press esc interrupt if stuck.\n", 24));
+
+    // Permission wait modal beats `WORKING` even while the footer bar is present.
+    let perm_row = PaneRow { pid: "0".into(), cmd: "opencode".into(), height: 24, ..Default::default() };
+    let perm_screen = "△ Permission required\nBash: rm -rf tmp\nenter allow   esc dismiss\n⬝⬝⬝⬝ esc interrupt\n";
+    let status = status_for_pane("oc_unit_perm", "opencode", &perm_row, &|| None, &mut || Some(perm_screen.into()));
+    assert_eq!(status.status, "WAITING");
+
+    // Custom launcher running `opencode` reuses OpenCode screen detection.
+    let custom_row = PaneRow { pid: "0".into(), cmd: "opencode".into(), height: 24, ..Default::default() };
+    let custom_status = status_for_pane("oc_unit_custom", "custom-myoc", &custom_row, &|| None, &mut || Some(full_working.into()));
+    assert_eq!(custom_status.status, "WORKING");
+
+    // Composer draft strips `Plan · ...` selector header too.
+    let plan_composer = "  ┃  draft text here\n  ┃  Plan · claude-sonnet-4-6 · high\n  ╹▀▀▀\n";
+    assert_eq!(extract_composer_draft(plan_composer).as_deref(), Some("draft text here"));
+}
+
+#[test]
+fn card_title_opencode_v2_skips_synthetic_and_injected_turns() {
+    let dir = std::env::temp_dir().join(format!("sd-opencode-v2-{}", unique_session_name()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("opencode.db");
+    let schema = "\
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_created INTEGER);\
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);\
+        CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, data TEXT);\
+        CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, model TEXT, time_created INTEGER, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);\
+        CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);\
+        INSERT INTO session_v2 VALUES ('ses_main', NULL, '/proj', 'Untitled session', '{\"id\":\"qwen4-35b-a3b\",\"providerID\":\"strata\",\"variant\":\"medium\"}', 1000000, 1005000, NULL, NULL);\
+        INSERT INTO session_v2 VALUES ('ses_child', 'ses_main', '/proj', 'Subagent', NULL, 1002000, 1003000, 1004000, 'succeeded');\
+        INSERT INTO session_message VALUES ('m1', 'ses_main', 'user', 1, 1000100, '{\"text\":\"create tutorial for level 1\"}');\
+        INSERT INTO session_message VALUES ('m2', 'ses_main', 'synthetic', 2, 1000200, '{\"text\":\"compaction summary\"}');\
+        INSERT INTO session_message VALUES ('m3', 'ses_main', 'system', 3, 1000300, '{\"text\":\"system note\"}');\
+        INSERT INTO session_message VALUES ('m4', 'ses_main', 'user', 4, 1000400, '{\"text\":\"<task-notification>done</task-notification>\"}');\
+        INSERT INTO session_message VALUES ('m5', 'ses_main', 'user', 5, 1000500, '{\"synthetic\":true,\"text\":\"injected\"}');\
+    ";
+    let status = std::process::Command::new("sqlite3")
+        .arg(&db)
+        .arg(schema)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // Parentless session discovery excludes `ses_child` and uses v2 table.
+    let found = opencode_sessions_since_in(&db, "/proj", 999).unwrap();
+    assert_eq!(found, vec![("ses_main".into(), 1000)]);
+    assert_eq!(opencode_session_birth_in(&db, "ses_main"), Some(1000));
+
+    // Placeholder title `Untitled session` yields None so prompt title wins.
+    assert_eq!(opencode_title_in(&db, "ses_main"), None);
+    assert_eq!(opencode_title_in(&db, "ses_child").as_deref(), Some("Subagent"));
+    assert_eq!(
+        opencode_last_prompt_in(&db, "ses_main").as_deref(),
+        Some("create tutorial for level 1")
+    );
+
+    // Model + effort extraction from `session_v2.model`.
+    assert_eq!(
+        parse_opencode_v2_model("{\"id\":\"qwen4-35b-a3b\",\"providerID\":\"strata\",\"variant\":\"medium\"}"),
+        Some(("qwen4-35b-a3b".into(), Some("medium".into())))
+    );
+
+    // Busy vs completed vs pre-pane stale vs failed state transitions.
+    let busy = opencode_v2_state_in(&db, "ses_main", Some(900_000)).unwrap();
+    assert_eq!(busy.state, "working");
+    assert_eq!(opencode_v2_completion_from_state("c", Some(&busy)).state, "working");
+
+    let stale = classify_opencode_v2_state("s".into(), Some(100), Some(200), Some("succeeded".into()), Some(500));
+    assert_eq!(stale.state, "idle");
+
+    let done = classify_opencode_v2_state("s".into(), Some(100), Some(600), Some("succeeded".into()), Some(500));
+    assert_eq!(done.state, "completed");
+    let done_evt = opencode_v2_completion_from_state("c", Some(&done));
+    assert_eq!(done_evt.state, "completed");
+    assert!(done_evt.completion_id.is_some());
+
+    let err = classify_opencode_v2_state("s".into(), Some(100), Some(600), Some("failed".into()), Some(500));
+    assert_eq!(err.state, "error");
+    let err_evt = opencode_v2_completion_from_state("c", Some(&err));
+    assert_eq!(err_evt.attention.as_deref(), Some("error"));
+    assert!(err_evt.attention_id.is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -4,7 +4,7 @@ pub(crate) fn sql_escape(s: &str) -> String {
     s.replace('\'', "''")
 }
 
-pub(in crate::tmux) fn opencode_db_path() -> Option<std::path::PathBuf> {
+pub(crate) fn opencode_db_path() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -54,7 +54,7 @@ pub(crate) fn sqlite_query_as(db: &std::path::Path, sql: &str, mode: &'static st
     let Some(before) = db_stamp(db) else {
         return sqlite_query_uncached(db, sql, mode);
     };
-    if let Some((stamp, value)) = cache.lock().unwrap().get(&key) {
+    if let Some((stamp, value)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         if *stamp == before {
             return value.clone();
         }
@@ -62,7 +62,7 @@ pub(crate) fn sqlite_query_as(db: &std::path::Path, sql: &str, mode: &'static st
     let value = sqlite_query_uncached(db, sql, mode);
     // Only remember an answer that describes one unchanged database state.
     if db_stamp(db) == Some(before) {
-        let mut cache = cache.lock().unwrap();
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
         if cache.len() >= 256 {
             cache.clear();
         }
@@ -225,14 +225,15 @@ pub(in crate::tmux) fn opencode_panes_live() -> Option<Vec<(String, i64)>> {
 
 /// All same-directory opencode sessions born at/after `not_before` (seconds),
 /// oldest first.
-pub(in crate::tmux) fn opencode_sessions_since(cwd: &str, not_before: i64) -> Option<Vec<(String, i64)>> {
-    let db = opencode_db_path()?;
-    let sql = format!(
-        "SELECT id, time_created FROM session WHERE directory = '{}' AND time_created/1000 >= {} ORDER BY time_created;",
-        sql_escape(cwd),
-        not_before
-    );
-    let rows = sqlite_query(&db, &sql)?;
+pub(in crate::tmux) fn opencode_has_v2_tables(db: &std::path::Path) -> bool {
+    sqlite_query(
+        db,
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2' LIMIT 1;",
+    )
+    .is_some_and(|s| s == "1")
+}
+
+fn parse_session_birth_rows(rows: &str) -> Vec<(String, i64)> {
     let mut sessions: Vec<(String, i64)> = rows
         .lines()
         .filter_map(|l| {
@@ -243,7 +244,41 @@ pub(in crate::tmux) fn opencode_sessions_since(cwd: &str, not_before: i64) -> Op
         })
         .collect();
     sessions.sort_by_key(|(_, t)| *t);
-    Some(sessions)
+    sessions
+}
+
+/// Top-level OpenCode sessions in `cwd` created at or after `not_before`
+/// (Unix seconds). Prefers v2 `session_v2` (ignoring subagent children with
+/// `parent_id`), falling back to v1 `session`.
+pub(in crate::tmux) fn opencode_sessions_since_in(
+    db: &std::path::Path,
+    cwd: &str,
+    not_before: i64,
+) -> Option<Vec<(String, i64)>> {
+    let esc_cwd = sql_escape(cwd);
+    if opencode_has_v2_tables(db) {
+        let v2_sql = format!(
+            "SELECT id, time_created FROM session_v2 WHERE directory = '{}' AND coalesce(parent_id, '') = '' AND time_created/1000 >= {} ORDER BY time_created;",
+            esc_cwd, not_before
+        );
+        if let Some(rows) = sqlite_query(db, &v2_sql) {
+            let sessions = parse_session_birth_rows(&rows);
+            if !sessions.is_empty() {
+                return Some(sessions);
+            }
+        }
+    }
+    let sql = format!(
+        "SELECT id, time_created FROM session WHERE directory = '{}' AND time_created/1000 >= {} ORDER BY time_created;",
+        esc_cwd, not_before
+    );
+    let rows = sqlite_query(db, &sql)?;
+    Some(parse_session_birth_rows(&rows))
+}
+
+pub(in crate::tmux) fn opencode_sessions_since(cwd: &str, not_before: i64) -> Option<Vec<(String, i64)>> {
+    let db = opencode_db_path()?;
+    opencode_sessions_since_in(&db, cwd, not_before)
 }
 
 /// `session_name -> pane_pid` for every live pane, in a single `tmux` call.
@@ -367,15 +402,23 @@ pub(in crate::tmux) fn heuristic_opencode_match(
 
 /// Birth (seconds) of one opencode session id, or `None` when it is not in
 /// the local store (pre-reboot ground truth pruned from the query window, or
-/// garbage that can safely never match).
-pub(in crate::tmux) fn opencode_session_birth(session_id: &str) -> Option<i64> {
-    let db = opencode_db_path()?;
-    let sql = format!(
-        "SELECT time_created FROM session WHERE id = '{}' LIMIT 1;",
-        sql_escape(session_id)
-    );
-    let row = sqlite_query(&db, &sql)?;
+/// garbage that can safely never match). Checks v2 `session_v2` first, then
+/// v1 `session`.
+pub(in crate::tmux) fn opencode_session_birth_in(db: &std::path::Path, session_id: &str) -> Option<i64> {
+    let esc = sql_escape(session_id);
+    if opencode_has_v2_tables(db) {
+        let v2_sql = format!("SELECT time_created FROM session_v2 WHERE id = '{}' LIMIT 1;", esc);
+        if let Some(t) = sqlite_query(db, &v2_sql).and_then(|r| r.parse::<i64>().ok()) {
+            return Some(t / 1000);
+        }
+    }
+    let sql = format!("SELECT time_created FROM session WHERE id = '{}' LIMIT 1;", esc);
+    let row = sqlite_query(db, &sql)?;
     row.parse::<i64>().ok().map(|ms| ms / 1000)
+}
+
+pub(in crate::tmux) fn opencode_session_birth(session_id: &str) -> Option<i64> {
+    opencode_session_birth_in(&opencode_db_path()?, session_id)
 }
 
 /// Resolve the opencode session id OWNED by this tmux pane — i.e. the session
@@ -468,8 +511,18 @@ pub fn get_opencode_user_text_by_id(opencode_session_id: &str) -> Option<String>
 
 pub(in crate::tmux) fn opencode_last_prompt_in(db: &std::path::Path, opencode_session_id: &str) -> Option<String> {
     // A few messages back, so a run of injected turns still finds the prompt.
-    let json = sqlite_query_as(db, &opencode_prompts_sql(opencode_session_id, 8), "-json")?;
-    let (text, _) = opencode_prompt_rows(&json).into_iter().next()?;
+    let rows = if opencode_has_v2_tables(db) {
+        sqlite_query_as(db, &opencode_v2_prompts_sql(opencode_session_id, 8), "-json")
+            .map(|j| opencode_v2_prompt_rows(&j))
+            .filter(|r| !r.is_empty())
+    } else {
+        None
+    }
+    .or_else(|| {
+        sqlite_query_as(db, &opencode_prompts_sql(opencode_session_id, 8), "-json")
+            .map(|j| opencode_prompt_rows(&j))
+    })?;
+    let (text, _) = rows.into_iter().next()?;
     let cleaned: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (cleaned.chars().count() >= 2).then(|| truncate_prompt_title(&cleaned))
 }
@@ -482,6 +535,14 @@ pub(in crate::tmux) fn opencode_prompts_sql(opencode_session_id: &str, limit: us
     )
 }
 
+pub(in crate::tmux) fn opencode_v2_prompts_sql(opencode_session_id: &str, limit: usize) -> String {
+    format!(
+        "SELECT id, time_created AS t, data AS d FROM session_message WHERE session_id = '{}' AND type = 'user' ORDER BY time_created DESC, seq DESC, id DESC LIMIT {};",
+        sql_escape(opencode_session_id),
+        limit
+    )
+}
+
 /// Every prompt submitted to an opencode session, newest first (at most
 /// `limit` messages), with the message time in Unix milliseconds. Synthetic
 /// and ignored parts (attached file contents, injected reminders) are skipped;
@@ -489,9 +550,36 @@ pub(in crate::tmux) fn opencode_prompts_sql(opencode_session_id: &str, limit: us
 /// asks rarely and the multi-row answer is not worth caching.
 pub fn get_opencode_user_prompts_by_id(opencode_session_id: &str, limit: usize) -> Option<Vec<(String, i64)>> {
     let db = opencode_db_path()?;
+    if opencode_has_v2_tables(&db) {
+        let sql = opencode_v2_prompts_sql(opencode_session_id, limit);
+        if let Some(json) = command_stdout(Command::new("sqlite3").args(["-readonly", "-json", db.to_str()?, &sql])) {
+            let rows = opencode_v2_prompt_rows(&json);
+            if !rows.is_empty() {
+                return Some(rows);
+            }
+        }
+    }
     let sql = opencode_prompts_sql(opencode_session_id, limit);
     let json = command_stdout(Command::new("sqlite3").args(["-readonly", "-json", db.to_str()?, &sql]))?;
     Some(opencode_prompt_rows(&json))
+}
+
+/// Pure helper: parse `sqlite3 -json` rows (`t`, `d`) from OpenCode v2
+/// `session_message` (where `type = 'user'`) into prompts.
+pub fn opencode_v2_prompt_rows(json: &str) -> Vec<(String, i64)> {
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json.trim()).unwrap_or_default();
+    rows.into_iter()
+        .filter_map(|row| {
+            let t = row["t"].as_i64()?;
+            let data = row["d"].as_str()?;
+            let msg = serde_json::from_str::<serde_json::Value>(data).ok()?;
+            if msg["synthetic"] == true || msg["ignored"] == true {
+                return None;
+            }
+            let text = msg["text"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+            crate::harness_record::is_user_prompt(text).then(|| (text.to_owned(), t))
+        })
+        .collect()
 }
 
 /// Pure helper: group `sqlite3 -json` rows (`id`, `t`, `d`) into prompts.
@@ -526,19 +614,262 @@ pub fn opencode_prompt_rows(json: &str) -> Vec<(String, i64)> {
         .collect()
 }
 
-pub fn get_opencode_title_by_id(session_id: &str) -> Option<String> {
-    let title = sqlite_query(&opencode_db_path()?, &format!(
-        "SELECT title FROM session WHERE id = '{}' LIMIT 1;", sql_escape(session_id)))?;
+pub(in crate::tmux) fn opencode_title_in(db: &std::path::Path, session_id: &str) -> Option<String> {
+    let esc = sql_escape(session_id);
+    if opencode_has_v2_tables(db) {
+        if let Some(title) = sqlite_query(
+            db,
+            &format!("SELECT coalesce(title, '') FROM session_v2 WHERE id = '{}' LIMIT 1;", esc),
+        )
+        .and_then(|raw| opencode_db_title(&raw))
+        {
+            return Some(title);
+        }
+    }
+    let title = sqlite_query(
+        db,
+        &format!("SELECT title FROM session WHERE id = '{}' LIMIT 1;", esc),
+    )?;
     opencode_db_title(&title)
 }
 
-/// A title read from OpenCode's database; its "New session - <timestamp>"
-/// placeholder is no title, so the card shows the submitted prompt instead.
+pub fn get_opencode_title_by_id(session_id: &str) -> Option<String> {
+    opencode_title_in(&opencode_db_path()?, session_id)
+}
+
+/// A title read from OpenCode's database; its "New session - <timestamp>" and
+/// v2 "Untitled session" placeholders are no title, so the card shows the
+/// submitted prompt instead.
 pub(crate) fn opencode_db_title(raw: &str) -> Option<String> {
     let title = strip_terminal_escapes(raw).split_whitespace().collect::<Vec<_>>().join(" ");
     if crate::harness_record::is_placeholder_title("opencode", &title) {
         return None;
     }
     (!title.is_empty()).then(|| title.chars().take(240).collect())
+}
+
+/// Parse OpenCode v2 `session_v2.model` JSON (`{"id": "...", "variant": "..."}`).
+pub fn parse_opencode_v2_model(raw: &str) -> Option<(String, Option<String>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let model = val["id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    let effort = val["variant"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Some((model, effort))
+}
+
+pub(in crate::tmux) fn opencode_model_effort_in(
+    db: &std::path::Path,
+    session_id: &str,
+) -> Option<(String, Option<String>)> {
+    if !opencode_has_v2_tables(db) {
+        return None;
+    }
+    let raw = sqlite_query(
+        db,
+        &format!(
+            "SELECT coalesce(model, '') FROM session_v2 WHERE id = '{}' LIMIT 1;",
+            sql_escape(session_id)
+        ),
+    )?;
+    parse_opencode_v2_model(&raw)
+}
+
+pub fn get_opencode_model_effort_by_id(session_id: &str) -> Option<(String, Option<String>)> {
+    opencode_model_effort_in(&opencode_db_path()?, session_id)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpenCodeDbState {
+    pub session_id: String,
+    pub state: &'static str,
+    pub time_busy: Option<i64>,
+    pub time_idle: Option<i64>,
+    pub idle_outcome: Option<String>,
+}
+
+pub(in crate::tmux) fn classify_opencode_v2_state(
+    session_id: String,
+    time_busy: Option<i64>,
+    time_idle: Option<i64>,
+    idle_outcome: Option<String>,
+    min_idle_ms: Option<i64>,
+) -> OpenCodeDbState {
+    let state = if time_busy.is_some_and(|busy| busy > time_idle.unwrap_or(-1)) {
+        "working"
+    } else if let Some(idle_ms) = time_idle {
+        if min_idle_ms.is_some_and(|min| idle_ms < min) {
+            "idle"
+        } else {
+            match idle_outcome.as_deref() {
+                Some("failed") => "error",
+                Some("succeeded") => "completed",
+                _ => "idle",
+            }
+        }
+    } else {
+        "idle"
+    };
+    OpenCodeDbState {
+        session_id,
+        state,
+        time_busy,
+        time_idle,
+        idle_outcome,
+    }
+}
+
+pub(in crate::tmux) fn parse_opencode_v2_state(
+    json: &str,
+    min_idle_ms: Option<i64>,
+) -> Option<OpenCodeDbState> {
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json.trim()).ok()?;
+    let row = rows.into_iter().next()?;
+    let session_id = row["id"].as_str()?.trim().to_string();
+    if session_id.is_empty() {
+        return None;
+    }
+    let time_busy = row["time_busy"].as_i64();
+    let time_idle = row["time_idle"].as_i64();
+    let idle_outcome = row["idle_outcome"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Some(classify_opencode_v2_state(
+        session_id,
+        time_busy,
+        time_idle,
+        idle_outcome,
+        min_idle_ms,
+    ))
+}
+
+pub(in crate::tmux) fn opencode_v2_state_in(
+    db: &std::path::Path,
+    session_id: &str,
+    min_idle_ms: Option<i64>,
+) -> Option<OpenCodeDbState> {
+    if !opencode_has_v2_tables(db) {
+        return None;
+    }
+    let sql = format!(
+        "SELECT id, time_busy, time_idle, coalesce(idle_outcome, '') AS idle_outcome FROM session_v2 WHERE id = '{}' LIMIT 1;",
+        sql_escape(session_id)
+    );
+    let json = sqlite_query_as(db, &sql, "-json")?;
+    parse_opencode_v2_state(&json, min_idle_ms)
+}
+
+pub(in crate::tmux) fn opencode_v2_status_for_pane(
+    session_name: &str,
+) -> Option<(&'static str, &'static str)> {
+    let created_s: i64 = tmux_display(session_name, "#{session_created}")?.parse().ok()?;
+    let db = opencode_db_path()?;
+    if !opencode_has_v2_tables(&db) {
+        return None;
+    }
+    let persisted = state_terminal_info()
+        .get(session_name)
+        .and_then(|(_, sid)| sid.clone());
+    let oc_id = resolve_own_opencode_id(session_name, persisted.as_deref())?;
+    let state = opencode_v2_state_in(&db, &oc_id, Some(created_s * 1000))?;
+    match state.state {
+        "working" | "completed" | "error" => crate::harness_record::status(state.state),
+        _ => None,
+    }
+}
+
+fn opencode_event_digest(session_id: &str, kind: &str, stamp: i64) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "{:x}",
+        Sha256::digest(format!("opencode-v2\0{session_id}\0{kind}\0{stamp}"))
+    )
+}
+
+pub(crate) fn opencode_v2_completion_from_state(
+    id: &str,
+    state: Option<&OpenCodeDbState>,
+) -> crate::completion::Completion {
+    let Some(s) = state else {
+        return crate::completion::Completion {
+            id: id.into(),
+            state: "unknown".into(),
+            ..Default::default()
+        };
+    };
+    match s.state {
+        "working" => crate::completion::Completion {
+            id: id.into(),
+            supported: true,
+            state: "working".into(),
+            ..Default::default()
+        },
+        "completed" => {
+            let stamp = s.time_idle.or(s.time_busy).unwrap_or_default();
+            crate::completion::Completion {
+                id: id.into(),
+                supported: true,
+                state: "completed".into(),
+                completion_id: Some(opencode_event_digest(&s.session_id, "completed", stamp)),
+                ..Default::default()
+            }
+        }
+        "error" => {
+            let stamp = s.time_idle.or(s.time_busy).unwrap_or_default();
+            crate::completion::Completion {
+                id: id.into(),
+                supported: true,
+                state: "error".into(),
+                attention: Some("error".into()),
+                attention_id: Some(opencode_event_digest(&s.session_id, "error", stamp)),
+                ..Default::default()
+            }
+        }
+        _ => crate::completion::Completion {
+            id: id.into(),
+            supported: true,
+            state: "unknown".into(),
+            ..Default::default()
+        },
+    }
+}
+
+pub fn opencode_v2_completion(
+    session_name: &str,
+    persisted: Option<&str>,
+) -> crate::completion::Completion {
+    let unknown = || crate::completion::Completion {
+        id: session_name.into(),
+        state: "unknown".into(),
+        ..Default::default()
+    };
+    let Some(created_s) = tmux_display(session_name, "#{session_created}")
+        .and_then(|s| s.parse::<i64>().ok())
+    else {
+        return unknown();
+    };
+    let Some(db) = opencode_db_path() else {
+        return unknown();
+    };
+    if !opencode_has_v2_tables(&db) {
+        return unknown();
+    }
+    let Some(oc_id) = resolve_own_opencode_id(session_name, persisted) else {
+        return unknown();
+    };
+    let state = opencode_v2_state_in(&db, &oc_id, Some(created_s * 1000));
+    opencode_v2_completion_from_state(session_name, state.as_ref())
 }
 

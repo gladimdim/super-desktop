@@ -77,11 +77,18 @@ pub(crate) use capture::tmux_stdout;
 #[allow(unused_imports)]
 pub use opencode::{
     assign_opencode_sessions, drop_determined_panes, extract_session_flag,
-    get_opencode_title_by_id, get_opencode_user_prompts_by_id, get_opencode_user_text_by_id,
-    keep_opencode_panes, opencode_prompt_rows, pane_opencode_session_flag,
-    resolve_own_opencode_id, should_adopt_heuristic_match,
+    get_opencode_model_effort_by_id, get_opencode_title_by_id, get_opencode_user_prompts_by_id,
+    get_opencode_user_text_by_id, keep_opencode_panes, opencode_prompt_rows,
+    opencode_v2_completion, opencode_v2_prompt_rows, pane_opencode_session_flag,
+    parse_opencode_v2_model, resolve_own_opencode_id, should_adopt_heuristic_match,
 };
 #[allow(unused_imports)]
-pub(crate) use opencode::{opencode_db_title, sql_escape, sqlite_query, sqlite_query_as};
+pub(crate) use opencode::{
+    opencode_db_path, opencode_db_title, sql_escape, sqlite_query, sqlite_query_as,
+};
 #[cfg(test)]
-pub(in crate::tmux) use opencode::{opencode_last_prompt_in, read_cmdline, SQLITE_RUNS};
+pub(in crate::tmux) use opencode::{
+    classify_opencode_v2_state, opencode_last_prompt_in, opencode_session_birth_in,
+    opencode_sessions_since_in, opencode_title_in, opencode_v2_completion_from_state,
+    opencode_v2_state_in, read_cmdline, SQLITE_RUNS,
+};

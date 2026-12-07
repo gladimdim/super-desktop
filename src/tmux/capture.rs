@@ -432,9 +432,9 @@ pub fn extract_composer_draft(captured: &str) -> Option<String> {
         if t.starts_with("Ask anything") {
             continue;
         }
-        // Model selector line inside the composer box ("Build · …", "Build auto · …").
-        // Requires the `·` so a real draft starting with "Build …" still matches.
-        if t.starts_with("Build") && t.contains('·') {
+        // Model selector line inside the composer box ("Build · …", "Build auto · …", "Plan · …").
+        // Requires the `·` so a real draft starting with "Build …" or "Plan …" still matches.
+        if (t.starts_with("Build") || t.starts_with("Plan")) && t.contains('·') {
             continue;
         }
         // Tool-call markers should never appear in the composer, but guard anyway.

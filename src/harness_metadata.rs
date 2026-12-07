@@ -917,6 +917,7 @@ mod tests {
         use crate::harness_record::is_placeholder_title;
         assert!(is_placeholder_title("opencode", OPENCODE_PLACEHOLDER));
         assert!(is_placeholder_title("opencode", "Child session - 2026-09-24T17:17:47.798Z"));
+        assert!(is_placeholder_title("opencode", "Untitled session"));
         // Real or user-chosen titles, and other agents' titles, are kept.
         for kept in ["New session - fix the login bug", "New session - 2026-09-24", "Fix login", ""] {
             assert!(!is_placeholder_title("opencode", kept), "{kept:?}");
