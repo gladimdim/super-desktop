@@ -51,6 +51,19 @@ impl ServerKind {
         }
     }
 
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Strata => "strata",
+            Self::LlamaCpp => "llama_cpp",
+            Self::Ollama => "ollama",
+            Self::Vllm => "vllm",
+            Self::Sglang => "sglang",
+            Self::LmStudio => "lm_studio",
+            Self::LocalAi => "local_ai",
+            Self::OpenAiCompat => "openai_compat",
+        }
+    }
+
     pub fn icon(self) -> &'static str {
         match self {
             Self::Strata => "◈",
@@ -99,6 +112,17 @@ impl ActivityState {
             Self::Unloaded => "Unloaded",
             Self::AuthRequired => "Auth required",
             Self::Offline => "Offline",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Generating => "generating",
+            Self::ReadingPrompt => "reading_prompt",
+            Self::Idle => "idle",
+            Self::Unloaded => "unloaded",
+            Self::AuthRequired => "auth_required",
+            Self::Offline => "offline",
         }
     }
 
@@ -561,6 +585,148 @@ pub fn vram_level_class(pct: f64) -> &'static str {
     }
 }
 
+fn round1(v: f64) -> Option<f64> {
+    v.is_finite().then(|| (v * 10.0).round() / 10.0)
+}
+
+fn round0(v: f64) -> Option<f64> {
+    v.is_finite().then(|| v.round())
+}
+
+fn bridge_server_id(srv: &LocalAiServer) -> String {
+    let without_scheme = srv
+        .base_url
+        .split_once("://")
+        .map(|(_, r)| r)
+        .unwrap_or(&srv.base_url);
+    let authority = without_scheme.split('/').next().unwrap_or("");
+    let host = if let Some(after) = authority.strip_prefix('[') {
+        after.split(']').next().unwrap_or("")
+    } else {
+        authority
+            .rsplit_once(':')
+            .map(|(h, _)| h)
+            .unwrap_or(authority)
+    };
+    let lower = host.to_ascii_lowercase();
+    if matches!(lower.as_str(), "" | "127.0.0.1" | "localhost" | "::1") {
+        format!("{}-{}", srv.kind.slug(), srv.port)
+    } else {
+        let sanitized: String = lower
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let trimmed = sanitized.trim_matches('_');
+        let clean = if trimmed.is_empty() { "remote" } else { trimmed };
+        format!("{}-{clean}-{}", srv.kind.slug(), srv.port)
+    }
+}
+
+fn gpu_to_bridge_json(g: &GpuStats) -> serde_json::Value {
+    serde_json::json!({
+        "name": g.name,
+        "vramUsedBytes": g.vram_used_bytes,
+        "vramTotalBytes": g.vram_total_bytes,
+        "vramPct": g.vram_percent().and_then(round1),
+        "gpuUtilPct": g.gpu_util_pct.and_then(round0),
+        "tempC": g.temp_c.and_then(round0),
+        "powerW": g.power_w.and_then(round0),
+        "powerLimitW": g.power_limit_w.and_then(round0),
+        "ramUsedBytes": g.ram_used_bytes,
+        "ramTotalBytes": g.ram_total_bytes,
+        "cpuPct": g.cpu_pct.and_then(round1),
+    })
+}
+
+/// Public, allowlisted Local AI snapshot for the phone bridge. Credentials, API
+/// keys, endpoint URLs, and request histories are never serialized.
+pub fn snapshot_to_bridge_json(snap: &LocalAiSnapshot) -> Option<serde_json::Value> {
+    if snap.servers.is_empty() && snap.host_gpu.is_none() {
+        return None;
+    }
+    let updated_at = if snap.updated_at_epoch > 0 {
+        chrono::DateTime::from_timestamp(snap.updated_at_epoch, 0)
+            .unwrap_or_else(chrono::Utc::now)
+    } else {
+        chrono::Utc::now()
+    }
+    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+
+    let servers: Vec<serde_json::Value> = snap
+        .servers
+        .iter()
+        .map(|srv| {
+            let draft_accept_pct = if srv.drafts_offered > 0 {
+                round1((srv.drafts_accepted as f64 / srv.drafts_offered as f64 * 100.0).clamp(0.0, 100.0))
+            } else {
+                None
+            };
+            serde_json::json!({
+                "id": bridge_server_id(srv),
+                "kind": srv.kind.slug(),
+                "label": srv.kind.label(),
+                "port": srv.port,
+                "model": srv.model,
+                "state": srv.state.slug(),
+                "stateLabel": srv.state.label(),
+                "tokSpeedLive": srv.tok_s_live.and_then(round1),
+                "tokSpeedAvg": srv.avg_decode_tok_s().and_then(round1),
+                "prefillTokSpeed": srv.avg_prefill_tok_s().and_then(round1),
+                "totalTokens": srv.total_tokens(),
+                "promptTokens": srv.total_prompt_tokens,
+                "outputTokens": srv.total_output_tokens,
+                "totalRequests": srv.total_requests,
+                "activeRequests": srv.active_requests,
+                "queuedRequests": srv.queued_requests,
+                "cacheReusePct": srv.cache_reuse_pct().and_then(round1),
+                "kvCachePct": srv.kv_cache_pct.and_then(round1),
+                "kvHeldTokens": srv.kv_held_tokens,
+                "maxContext": srv.max_context,
+                "draftAcceptPct": draft_accept_pct,
+                "gpu": srv.gpu.as_ref().map(gpu_to_bridge_json),
+            })
+        })
+        .collect();
+
+    Some(serde_json::json!({
+        "updatedAt": updated_at,
+        "servers": servers,
+        "hostGpu": snap.host_gpu.as_ref().map(gpu_to_bridge_json),
+    }))
+}
+
+/// Bridge-side Local AI telemetry for `GET /api/v1/harnesses` and its stream.
+/// Triggers a background poll at most every 3 seconds while bridge consumers
+/// are active without blocking the 1-second harness collector loop.
+pub fn bridge_document() -> Option<serde_json::Value> {
+    if cfg!(test) {
+        return None;
+    }
+    let endpoints = crate::state::load_state().local_ai_endpoints;
+    let should_poll = {
+        let mut state = poller().lock().unwrap_or_else(|e| e.into_inner());
+        if state.custom_endpoints != endpoints {
+            state.custom_endpoints = endpoints;
+            state.last_full_discovery = None;
+        }
+        !state.in_flight && state.last_poll.is_none_or(|t| t.elapsed().as_secs() >= 3)
+    };
+    if should_poll {
+        let _ = std::thread::Builder::new()
+            .name("bridge-local-ai".into())
+            .spawn(|| {
+                let _ = poll_if_needed(false);
+            });
+    }
+    snapshot_to_bridge_json(&current_snapshot())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,5 +764,131 @@ mod tests {
         assert_eq!(vram_level_class(70.0), "ok");
         assert_eq!(vram_level_class(88.0), "warn");
         assert_eq!(vram_level_class(96.5), "crit");
+    }
+
+    fn sample_gpu() -> GpuStats {
+        GpuStats {
+            name: Some("RTX 4090".to_string()),
+            vram_used_bytes: 15_032_385_536,
+            vram_total_bytes: 17_179_869_184,
+            gpu_util_pct: Some(87.6),
+            temp_c: Some(68.4),
+            power_w: Some(244.7),
+            power_limit_w: Some(450.0),
+            ram_used_bytes: Some(32_212_254_720),
+            ram_total_bytes: Some(68_719_476_736),
+            cpu_pct: Some(14.36),
+        }
+    }
+
+    fn sample_server(kind: ServerKind, base_url: &str, port: u16) -> LocalAiServer {
+        LocalAiServer {
+            id: format!("{}@{base_url}", kind.slug()),
+            kind,
+            base_url: base_url.to_string(),
+            port,
+            model: Some("Qwen4-35B-A3B".to_string()),
+            backend: Some("CUDA".to_string()),
+            arch: None,
+            drafting: None,
+            max_context: Some(131_072),
+            vram_experts: None,
+            host_experts: None,
+            state: ActivityState::Generating,
+            phase: None,
+            auth_hint: Some("secret-hint".to_string()),
+            active_requests: 1,
+            queued_requests: 2,
+            slots_total: Some(4),
+            slots_active: 1,
+            kv_held_tokens: 16_384,
+            kv_cache_pct: Some(41.24),
+            live_prompt_read: None,
+            live_prompt_total: None,
+            live_generated: None,
+            tok_s_live: Some(76.84),
+            tok_s_mean: Some(72.16),
+            prefill_tok_s: Some(1_120.44),
+            total_requests: 42,
+            total_prompt_tokens: 120_000,
+            total_reused_tokens: 81_600,
+            total_output_tokens: 34_500,
+            total_prompt_ms: 0.0,
+            total_decode_ms: 0.0,
+            drafts_offered: 200,
+            drafts_accepted: 151,
+            gpu: Some(sample_gpu()),
+            history_tok_s: vec![],
+            history_vram_pct: vec![],
+            history_gpu_util: vec![],
+            recent_requests: vec![],
+            updated_at_epoch: 1_765_122_366,
+        }
+    }
+
+    #[test]
+    fn bridge_json_omits_empty_snapshot() {
+        assert!(snapshot_to_bridge_json(&LocalAiSnapshot::default()).is_none());
+    }
+
+    #[test]
+    fn bridge_json_serializes_servers_rounded_without_urls_or_secrets() {
+        let snap = LocalAiSnapshot {
+            servers: vec![
+                sample_server(ServerKind::Strata, "http://127.0.0.1:8080", 8080),
+                sample_server(ServerKind::Ollama, "http://gpu.box:11434", 11434),
+            ],
+            host_gpu: Some(sample_gpu()),
+            host_history_vram_pct: vec![],
+            host_history_gpu_util: vec![],
+            updated_at_epoch: 1_765_122_366,
+        };
+        let json = snapshot_to_bridge_json(&snap).expect("non-empty snapshot");
+        let text = json.to_string();
+        assert!(!text.contains("127.0.0.1"));
+        assert!(!text.contains("gpu.box"));
+        assert!(!text.contains("secret-hint"));
+        assert_eq!(json["updatedAt"], "2025-12-07T15:46:06Z");
+
+        let s0 = &json["servers"][0];
+        assert_eq!(s0["id"], "strata-8080");
+        assert!(!s0["id"].as_str().unwrap().contains('/'));
+        assert!(!s0["id"].as_str().unwrap().contains('|'));
+        assert_eq!(s0["kind"], "strata");
+        assert_eq!(s0["label"], "Strata");
+        assert_eq!(s0["state"], "generating");
+        assert_eq!(s0["stateLabel"], "Generating");
+        assert_eq!(s0["tokSpeedLive"], 76.8);
+        assert_eq!(s0["tokSpeedAvg"], 72.2);
+        assert_eq!(s0["prefillTokSpeed"], 1120.4);
+        assert_eq!(s0["totalTokens"], 154_500);
+        assert_eq!(s0["cacheReusePct"], 68.0);
+        assert_eq!(s0["kvCachePct"], 41.2);
+        assert_eq!(s0["draftAcceptPct"], 75.5);
+        assert_eq!(s0["gpu"]["vramPct"], 87.5);
+        assert_eq!(s0["gpu"]["gpuUtilPct"], 88.0);
+        assert_eq!(s0["gpu"]["tempC"], 68.0);
+        assert_eq!(s0["gpu"]["powerW"], 245.0);
+        assert_eq!(s0["gpu"]["cpuPct"], 14.4);
+
+        let s1 = &json["servers"][1];
+        assert_eq!(s1["id"], "ollama-gpu_box-11434");
+        assert!(!s1["id"].as_str().unwrap().contains('/'));
+        assert!(!s1["id"].as_str().unwrap().contains('|'));
+    }
+
+    #[test]
+    fn bridge_json_supports_host_gpu_only_snapshot() {
+        let snap = LocalAiSnapshot {
+            servers: vec![],
+            host_gpu: Some(sample_gpu()),
+            host_history_vram_pct: vec![],
+            host_history_gpu_util: vec![],
+            updated_at_epoch: 1_765_122_366,
+        };
+        let json = snapshot_to_bridge_json(&snap).expect("hostGpu snapshot");
+        assert_eq!(json["servers"].as_array().unwrap().len(), 0);
+        assert_eq!(json["hostGpu"]["name"], "RTX 4090");
+        assert_eq!(json["hostGpu"]["gpuUtilPct"], 88.0);
     }
 }

@@ -22,14 +22,18 @@ type LauncherSessionMeta = (String, String, Option<String>, u8, Option<String>);
 /// The Android snapshot and its live stream share one document contract.
 /// One `state.json` read and one tmux inventory per document.
 fn harness_document() -> serde_json::Value {
-    serde_json::json!({
+    let mut doc = serde_json::json!({
         "protocolVersion": PROTOCOL_VERSION,
         "timestamp": utc_now_iso(),
         "harnesses": collect_harnesses(),
         "usage": crate::usage::launcher_usage(),
         "theme": theme_document(),
         "wake": super::wake::wake_document(),
-    })
+    });
+    if let Some(local_ai) = crate::local_ai::bridge_document() {
+        doc["localAi"] = local_ai;
+    }
+    doc
 }
 
 /// Pick the directory the launcher should describe. Harness rows show the
@@ -290,6 +294,9 @@ pub(super) fn content_key(document: &serde_json::Value) -> String {
     let mut stable = document.clone();
     if let Some(object) = stable.as_object_mut() {
         object.remove("timestamp");
+    }
+    if let Some(local_ai) = stable.get_mut("localAi").and_then(|v| v.as_object_mut()) {
+        local_ai.remove("updatedAt");
     }
     if let Some(items) = stable.get_mut("harnesses").and_then(|v| v.as_array_mut()) {
         for item in items {
@@ -851,5 +858,21 @@ mod tests {
             harness_model_effort("opencode", mini),
             (Some("Qwen4-35B-A3B".into()), None)
         );
+    }
+
+    #[test]
+    fn content_changes_ignore_local_ai_timestamp_but_detect_metric_changes() {
+        let mut doc1 = document("2026-12-07T10:00:00Z", "IDLE");
+        doc1["localAi"] = serde_json::json!({
+            "updatedAt": "2026-12-07T10:00:00Z",
+            "servers": [{"id": "strata-8080", "tokSpeedLive": 76.8, "gpu": {"vramPct": 87.5}}],
+        });
+        let mut doc2 = doc1.clone();
+        doc2["localAi"]["updatedAt"] = serde_json::json!("2026-12-07T10:00:05Z");
+        assert_eq!(content_key(&doc1), content_key(&doc2));
+
+        let mut doc3 = doc2.clone();
+        doc3["localAi"]["servers"][0]["tokSpeedLive"] = serde_json::json!(81.2);
+        assert_ne!(content_key(&doc1), content_key(&doc3));
     }
 }
