@@ -287,6 +287,7 @@ impl SuperDesktopWindow {
         let theme = crate::styles::reload_styles();
         crate::plugin_ui::apply_theme(&theme);
         crate::editor::theme_changed();
+        crate::local_ai::widget::theme_changed();
         // Snapshot before restyling: `apply_theme` touches VTE/fonts, which
         // can emit signals back into our handlers.
         let cards: Vec<Rc<MiniTerminalCard>> = self.terminal_cards.borrow().clone();
@@ -356,6 +357,9 @@ impl SuperDesktopWindow {
         // Card statuses went stale while off screen (the periodic refresh is
         // paused then); this refreshes them on worker threads.
         self.periodic_refresh();
+        if cfg!(not(test)) && !self.state.borrow().local_ai_widget_hidden {
+            crate::local_ai::widget::request_poll(false);
+        }
         // A fresh install's first show introduces the app, once.
         let first_show = !self.state.borrow().welcome_tour_seen;
         if first_show {
@@ -428,6 +432,7 @@ impl SuperDesktopWindow {
         // …and neither may the workspace list, which is not part of the
         // overlay's widget tree (it is its own popup surface).
         self.ws_popover.popdown();
+        self.local_ai_widget.popdown();
         self.window.set_visible(false);
         // Remote consoles are only released once the overlay is gone: stopping
         // them earlier blanked the view before it could animate out. Their

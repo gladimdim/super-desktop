@@ -189,6 +189,18 @@ pub struct AppState {
     /// Editor). Shown by default.
     #[serde(default)]
     pub editor_button_hidden: bool,
+    /// The top bar's Local AI monitor widget is turned off (Settings → Local AI).
+    /// Shown by default when a local server is detected (or always when auto-hide is off).
+    #[serde(default)]
+    pub local_ai_widget_hidden: bool,
+    /// Automatically hide the Local AI toolbar widget when no local AI server
+    /// is running. Enabled by default.
+    #[serde(default = "default_true")]
+    pub local_ai_auto_hide: bool,
+    /// Optional extra `http(s)://host:port` endpoints to probe for local AI
+    /// servers in addition to auto-discovery.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_ai_endpoints: Vec<String>,
     /// Retired harness keys already swapped for their successor in
     /// `visible_harnesses` (see `retire_harnesses`), so a user who turns the
     /// retired one back on keeps it.
@@ -236,6 +248,10 @@ fn tour_already_seen() -> bool {
     true
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for AppState {
     fn default() -> Self {
         Self {
@@ -264,6 +280,9 @@ impl Default for AppState {
             sleep_lock_on_ac: false,
             boot_autostart: false,
             editor_button_hidden: false,
+            local_ai_widget_hidden: false,
+            local_ai_auto_hide: true,
+            local_ai_endpoints: Vec::new(),
             retired_harness_swaps: Vec::new(),
             folder_tags: std::collections::BTreeMap::new(),
             settings_panel_pos: None,
@@ -883,6 +902,9 @@ mod tests {
         let state: AppState = serde_json::from_str(legacy).expect("legacy state must load");
         assert_eq!(state.top_bar_size, TopBarSize::Large);
         assert_eq!(state.toolbar_edge, ToolbarEdge::Top);
+        assert!(!state.local_ai_widget_hidden);
+        assert!(state.local_ai_auto_hide);
+        assert!(state.local_ai_endpoints.is_empty());
         assert_eq!(state.workspace_dir, None);
         assert!(state.recent_dirs.is_empty());
         assert!(state.used_dirs.is_empty());

@@ -117,6 +117,7 @@ mod tmux_control;
 mod phone_viewport;
 mod terminal_transport;
 mod usage;
+mod local_ai;
 mod welcome_tour;
 mod window;
 mod plugin_ui;

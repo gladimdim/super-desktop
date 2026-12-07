@@ -71,6 +71,7 @@ impl SuperDesktopWindow {
             (state.toolbar_edge, state.top_bar_size)
         };
         self.toolbar_fit.get().expect("toolbar fit is installed").set_edge(edge);
+        self.local_ai_widget.set_edge(edge);
         self.machine_view.place_toolbar(edge, size);
         crate::plugin_ui::slots::place_toolbar(edge, top_bar_height(size));
         self.hud.queue_allocate();

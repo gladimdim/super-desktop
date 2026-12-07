@@ -152,6 +152,8 @@ pub struct Slots {
     /// user dragged them to, and who saves a new one.
     toolbar_order: RefCell<Vec<String>>,
     on_toolbar_reordered: RefCell<Option<Rc<dyn Fn(Vec<String>)>>>,
+    toolbar_extras: RefCell<Vec<(String, gtk4::Widget)>>,
+    toolbar_reorder: RefCell<Option<crate::toolbar_reorder::ReorderRow>>,
 }
 
 thread_local! {
@@ -277,9 +279,11 @@ impl Slots {
             debounce: RefCell::new(None),
             toolbar_order: RefCell::new(Vec::new()),
             on_toolbar_reordered: RefCell::new(None),
+            toolbar_extras: RefCell::new(Vec::new()),
+            toolbar_reorder: RefCell::new(None),
         });
         // The user drags toolbar items into another order, like the launchers.
-        crate::toolbar_reorder::attach(&slots.toolbar_items, Rc::new({
+        let reorder = crate::toolbar_reorder::attach(&slots.toolbar_items, Rc::new({
             let weak = Rc::downgrade(&slots);
             move || {
                 if let Some(slots) = weak.upgrade() {
@@ -287,6 +291,7 @@ impl Slots {
                 }
             }
         }));
+        *slots.toolbar_reorder.borrow_mut() = Some(reorder);
         for edge in [&slots.left, &slots.right] {
             overlay.add_overlay(edge);
             overlay.set_measure_overlay(edge, false);
@@ -353,11 +358,53 @@ impl Slots {
     }
 
     fn toolbar_key(&self, item: &gtk4::Widget) -> Option<String> {
+        if let Some((key, _)) = self.toolbar_extras.borrow().iter().find(|(_, w)| w == item) {
+            return Some(key.clone());
+        }
         self.plugins.borrow().iter().find_map(|(id, loaded)| {
             loaded.surfaces.iter()
                 .find(|(surface, widget)| surface.slot == Slot::ToolbarItem && widget.widget().upcast_ref::<gtk4::Widget>() == item)
                 .map(|(surface, _)| panel_key(id, &surface.id))
         })
+    }
+
+    pub fn toolbar_reorder(&self) -> Option<crate::toolbar_reorder::ReorderRow> {
+        self.toolbar_reorder.borrow().clone()
+    }
+
+    #[cfg(test)]
+    pub fn toolbar_items_box(&self) -> &gtk4::Box {
+        &self.toolbar_items
+    }
+
+    pub fn add_toolbar_extra(&self, key: &str, widget: &impl IsA<gtk4::Widget>) {
+        let widget = widget.as_ref().clone();
+        self.toolbar_items.append(&widget);
+        self.toolbar_extras.borrow_mut().push((key.to_string(), widget));
+        self.toolbar_items.set_visible(self.toolbar_items.first_child().is_some());
+        self.sort_toolbar_items();
+    }
+
+    pub fn adopt_toolbar_extra(&self, key: &str, widget: &gtk4::Widget) -> Vec<String> {
+        {
+            let mut extras = self.toolbar_extras.borrow_mut();
+            if !extras.iter().any(|(k, _)| k == key) {
+                extras.push((key.to_string(), widget.clone()));
+            }
+        }
+        self.toolbar_items.set_visible(self.toolbar_items.first_child().is_some());
+        let order = crate::toolbar_reorder::merged(self.toolbar_item_keys(), &self.toolbar_order.borrow());
+        *self.toolbar_order.borrow_mut() = order.clone();
+        order
+    }
+
+    pub fn detach_toolbar_extra(&self, key: &str) -> Vec<String> {
+        self.toolbar_extras.borrow_mut().retain(|(k, _)| k != key);
+        let mut order = self.toolbar_order.borrow().clone();
+        order.retain(|k| k != key);
+        *self.toolbar_order.borrow_mut() = order.clone();
+        self.toolbar_items.set_visible(self.toolbar_items.first_child().is_some());
+        order
     }
 
     fn sort_toolbar_items(&self) {
@@ -1341,6 +1388,9 @@ impl Slots {
                 };
                 target.append(widget.widget());
             }
+        }
+        for (_, widget) in self.toolbar_extras.borrow().iter() {
+            self.toolbar_items.append(widget);
         }
         self.left.set_visible(self.left.first_child().is_some());
         self.right.set_visible(self.right.first_child().is_some());

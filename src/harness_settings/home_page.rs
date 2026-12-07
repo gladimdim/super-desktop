@@ -75,6 +75,7 @@ pub(in crate::harness_settings) struct HomePage {
     pub(in crate::harness_settings) btn_harnesses: Button,
     pub(in crate::harness_settings) btn_top_bar: Button,
     pub(in crate::harness_settings) btn_editor: Button,
+    pub(in crate::harness_settings) btn_local_ai: Button,
     pub(in crate::harness_settings) btn_mcp: Button,
     pub(in crate::harness_settings) btn_telegram: Button,
     pub(in crate::harness_settings) btn_plugins: Button,
@@ -156,6 +157,34 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
         "settings-editor-entry",
     );
     root.append(&btn_editor);
+
+    let (btn_local_ai, local_ai_trailing) = settings_entry(
+        "◈",
+        "Local AI",
+        "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio in the top bar.",
+        "settings-local-ai-entry",
+    );
+    let local_ai_chip = chip(&crate::harness_settings::local_ai_page::home_status_summary());
+    local_ai_chip.add_css_class("local-ai-settings-chip");
+    local_ai_trailing.prepend(&local_ai_chip);
+    root.append(&btn_local_ai);
+    let local_ai_refresh = crate::launcher_settings::background_refresh(
+        crate::harness_settings::local_ai_page::home_status_summary,
+        move |label| {
+            if local_ai_chip.text().as_str() != label {
+                local_ai_chip.set_text(&label);
+            }
+        },
+    );
+    btn_local_ai.connect_map({
+        let refresh = Rc::clone(&local_ai_refresh);
+        move |_| refresh()
+    });
+    crate::launcher_settings::tick_while_mapped(
+        &[btn_local_ai.clone().upcast()],
+        Duration::from_secs(2),
+        move || local_ai_refresh(),
+    );
 
     let (btn_mcp, _) = settings_entry("⚙", "MCP", "Control local agent access and copy connection instructions.", "settings-mcp-entry");
     root.append(&btn_mcp);
@@ -272,6 +301,7 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
         btn_harnesses,
         btn_top_bar,
         btn_editor,
+        btn_local_ai,
         btn_mcp,
         btn_telegram,
         btn_plugins,

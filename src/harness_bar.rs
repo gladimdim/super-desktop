@@ -113,6 +113,11 @@ pub struct HarnessBar {
     /// into yet.
     pub note: gtk4::Label,
     buttons: RefCell<Vec<(String, gtk4::Button)>>,
+    /// Non-launcher widgets (such as the Local AI monitor pill) appended to
+    /// `group` so they can be dragged and reordered alongside the launchers
+    /// without being managed by `apply` / `paint_sensitivity`.
+    extras: RefCell<Vec<(String, gtk4::Widget)>>,
+    reorder_row: RefCell<Option<crate::toolbar_reorder::ReorderRow>>,
     /// Each launcher's text, keyed like `buttons`, so a bar that does not fit
     /// its display can show icons alone and bring the names back later.
     captions: RefCell<Vec<(String, Caption)>>,
@@ -189,6 +194,8 @@ impl HarnessBar {
             group,
             note,
             buttons: RefCell::new(buttons),
+            extras: RefCell::new(Vec::new()),
+            reorder_row: RefCell::new(None),
             captions: RefCell::new(captions),
             compact: Cell::new(false),
             images,
@@ -273,7 +280,7 @@ impl HarnessBar {
     pub fn enable_reorder(self: &Rc<Self>, on_reordered: ReorderAction) {
         *self.on_reordered.borrow_mut() = Some(on_reordered);
         let weak = Rc::downgrade(self);
-        crate::toolbar_reorder::attach(&self.group, Rc::new(move || {
+        let row = crate::toolbar_reorder::attach(&self.group, Rc::new(move || {
             let Some(bar) = weak.upgrade() else { return };
             let shown = crate::toolbar_reorder::children(&bar.group);
             bar.buttons.borrow_mut().sort_by_key(|(_, button)| shown.iter().position(|w| w == button));
@@ -282,24 +289,71 @@ impl HarnessBar {
                 on_reordered(bar.order());
             }
         }));
+        *self.reorder_row.borrow_mut() = Some(row);
+    }
+
+    pub fn reorder_row(&self) -> Option<crate::toolbar_reorder::ReorderRow> {
+        self.reorder_row.borrow().clone()
+    }
+
+    /// Append a non-launcher widget to the reorderable row so it can be
+    /// dragged and persisted alongside the harness launchers under `key`.
+    pub fn add_extra_item(&self, key: &str, widget: &impl IsA<gtk4::Widget>) {
+        let widget = widget.as_ref().clone();
+        self.group.append(&widget);
+        self.extras.borrow_mut().push((key.to_string(), widget));
+    }
+
+    /// Register an extra widget already moved into `self.group` by `toolbar_reorder`.
+    pub fn adopt_extra_item(&self, key: &str, widget: &gtk4::Widget) {
+        let mut extras = self.extras.borrow_mut();
+        if !extras.iter().any(|(k, _)| k == key) {
+            extras.push((key.to_string(), widget.clone()));
+        }
+        drop(extras);
+        let children = crate::toolbar_reorder::children(&self.group);
+        self.buttons.borrow_mut().sort_by_key(|(_, button)| {
+            children.iter().position(|w| w == button).unwrap_or(usize::MAX)
+        });
+    }
+
+    /// Remove an extra widget registration after `toolbar_reorder` moved it out.
+    pub fn detach_extra_item(&self, key: &str) {
+        self.extras.borrow_mut().retain(|(k, _)| k != key);
+    }
+
+    fn key_of(&self, widget: &gtk4::Widget) -> Option<String> {
+        if let Some((key, _)) = self
+            .buttons
+            .borrow()
+            .iter()
+            .find(|(_, b)| b.upcast_ref::<gtk4::Widget>() == widget)
+        {
+            return Some(key.clone());
+        }
+        self.extras
+            .borrow()
+            .iter()
+            .find(|(_, w)| w == widget)
+            .map(|(key, _)| key.clone())
     }
 
     /// Put the launchers in `order`. Keys it does not name (a launcher added
     /// since) follow, in the order they had.
     pub fn set_order(&self, order: &[String]) {
-        let mut buttons = self.buttons.borrow().clone();
-        buttons.sort_by_key(|(key, _)| order.iter().position(|named| named == key).unwrap_or(usize::MAX));
-        let mut previous: Option<gtk4::Button> = None;
-        for (_, button) in &buttons {
-            self.group.reorder_child_after(button, previous.as_ref());
-            previous = Some(button.clone());
-        }
-        *self.buttons.borrow_mut() = buttons;
+        crate::toolbar_reorder::sort(&self.group, order, |w| self.key_of(w));
+        let children = crate::toolbar_reorder::children(&self.group);
+        self.buttons.borrow_mut().sort_by_key(|(_, button)| {
+            children.iter().position(|w| w == button).unwrap_or(usize::MAX)
+        });
     }
 
-    /// Every launcher's key, offered or not, in the order shown.
+    /// Every launcher's key (and any extra item's key), offered or not, in the order shown.
     pub fn order(&self) -> Vec<String> {
-        self.buttons.borrow().iter().map(|(key, _)| key.clone()).collect()
+        crate::toolbar_reorder::children(&self.group)
+            .iter()
+            .filter_map(|w| self.key_of(w))
+            .collect()
     }
 
     /// Say something under the bar, or clear it with an empty string. A launch
@@ -765,6 +819,39 @@ mod tests {
         }
         let buttons: Vec<gtk4::Widget> = again.buttons().into_iter().map(|(_, b)| b.upcast()).collect();
         assert_eq!(children, buttons, "the bar shows the launchers in that order");
+
+        // Extra items added via `add_extra_item` participate in drag/drop and `set_order`
+        // without being hidden or removed by `apply`.
+        let extra = gtk4::Button::with_label("Local AI");
+        extra.set_visible(true);
+        again.add_extra_item("local-ai", &extra);
+        again.enable_reorder(Rc::new({
+            let saved = Rc::clone(&saved);
+            move |order| *saved.borrow_mut() = Some(order)
+        }));
+        let win2 = gtk4::Window::new();
+        win2.set_child(Some(&again.group));
+        win2.present();
+        wait_for_layout(&again.group);
+        *saved.borrow_mut() = None;
+        assert!(drag_to(&again.group, &extra, -40.0).marked);
+        let shown_with_extra = || -> Vec<String> {
+            again
+                .order()
+                .into_iter()
+                .filter(|k| again.offered(k) || k == "local-ai")
+                .collect()
+        };
+        assert_eq!(shown_with_extra().first().map(String::as_str), Some("local-ai"));
+        assert_eq!(saved.borrow().as_ref(), Some(&again.order()));
+        again.apply(&HarnessState {
+            keys: vec!["claude".into(), "codex".into()],
+            custom: Vec::new(),
+            ready: true,
+        });
+        assert!(extra.get_visible(), "apply must not hide extra items");
+        assert_eq!(shown_with_extra(), ["local-ai", "claude", "codex"]);
+        win2.close();
         window.close();
     }
 

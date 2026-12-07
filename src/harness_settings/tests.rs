@@ -900,19 +900,19 @@ fn panel_gtk_structure_child() {
     let pages = find_all::<gtk4::Widget>(&panel.widget, "harness-page");
     assert_eq!(
         pages.len(),
-        21,
-        "hub + five destinations + SD Editor + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram"
+        22,
+        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram"
     );
     let sections: Vec<usize> = pages
         .iter()
         .map(|p| count_class(p, "launcher-section"))
         .collect();
-    // hub, shortcut, harnesses, custom, top bar, SD Editor, MCP, plugins,
+    // hub, shortcut, harnesses, custom, top bar, SD Editor, Local AI, MCP, plugins,
     // overview, add, invitation, PCs, phones, rejected, network, sleep,
     // system launch, updates, Telegram, harness parameters, a plugin's page
-    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 1, 0]);
+    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 1, 0]);
     assert_eq!(count_class(&panel.widget, "launcher-section-num"), 0);
-    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 27);
+    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 30);
     assert_eq!(count_class(&panel.widget, "settings-firewall-warning"), 1);
 
     // The card opens on the hub, and ← appears on every destination page.
@@ -930,13 +930,14 @@ fn panel_gtk_structure_child() {
         ("settings-harnesses-entry", 2, "Harness launchers"),
         ("settings-top-bar-entry", 4, "Toolbar"),
         ("settings-editor-entry", 5, "SD Editor"),
-        ("settings-mcp-entry", 6, "MCP"),
-        ("settings-plugins-entry", 7, "Plugins"),
-        ("android-settings-entry", 8, "Connections"),
-        ("settings-sleep-lock-entry", 15, "Sleep lock"),
-        ("settings-system-launch-entry", 16, "System launch"),
-        ("settings-updates-entry", 17, "Updates"),
-        ("settings-telegram-entry", 18, "Telegram"),
+        ("settings-local-ai-entry", 6, "Local AI"),
+        ("settings-mcp-entry", 7, "MCP"),
+        ("settings-plugins-entry", 8, "Plugins"),
+        ("android-settings-entry", 9, "Connections"),
+        ("settings-sleep-lock-entry", 16, "Sleep lock"),
+        ("settings-system-launch-entry", 17, "System launch"),
+        ("settings-updates-entry", 18, "Updates"),
+        ("settings-telegram-entry", 19, "Telegram"),
     ] {
         let button = find_all::<Button>(&panel.widget, class)
             .into_iter()
@@ -993,18 +994,18 @@ fn panel_gtk_structure_child() {
     // overview, then to the hub.
     find_all::<Button>(&panel.widget, "android-settings-entry")[0].emit_clicked();
     for (class, page_index, page_title) in [
-        ("connections-add-entry", 9, "Add a device"),
-        ("connections-pcs-entry", 11, "PCs"),
-        ("connections-phones-entry", 12, "Phones & other devices"),
-        ("connections-rejected-entry", 13, "Rejected devices"),
-        ("connections-network-entry", 14, "Network & firewall"),
+        ("connections-add-entry", 10, "Add a device"),
+        ("connections-pcs-entry", 12, "PCs"),
+        ("connections-phones-entry", 13, "Phones & other devices"),
+        ("connections-rejected-entry", 14, "Rejected devices"),
+        ("connections-network-entry", 15, "Network & firewall"),
     ] {
         find_all::<Button>(&panel.widget, class)[0].emit_clicked();
         assert!(shown(&pages[page_index]), "{class}");
         assert_eq!(pages.iter().filter(|page| shown(*page)).count(), 1);
         assert_eq!(title_text(&panel.widget), page_title);
         btn_back.emit_clicked();
-        assert!(shown(&pages[8]), "back from {page_title} returns to Connections");
+        assert!(shown(&pages[9]), "back from {page_title} returns to Connections");
         assert_eq!(title_text(&panel.widget), "Connections");
     }
     btn_back.emit_clicked();
@@ -1016,7 +1017,7 @@ fn panel_gtk_structure_child() {
         .find(|b| b.label().as_deref() == Some("Review") && b.ancestor(gtk4::Box::static_type()).is_some_and(|a| a.has_css_class("settings-firewall-warning")))
         .expect("the hub's firewall warning offers Review")
         .emit_clicked();
-    assert!(shown(&pages[14]));
+    assert!(shown(&pages[15]));
     btn_back.emit_clicked();
     btn_back.emit_clicked();
     assert!(shown(&pages[0]));
@@ -1028,7 +1029,7 @@ fn panel_gtk_structure_child() {
         .expect("the Android destination must offer a navigation button");
     panel.widget.set_visible(false);
     btn_launcher.emit_clicked();
-    assert!(shown(&pages[8]));
+    assert!(shown(&pages[9]));
     panel.widget.set_visible(true);
     assert!(shown(&pages[0]), "reopening resets to the settings hub");
     assert!(pages[1..].iter().all(|page| !shown(page)));
@@ -1158,4 +1159,90 @@ fn settings_opens_the_getting_started_guide() {
     assert_eq!(titles, ["Getting started guide"]);
     guide[0].emit_clicked();
     assert_eq!(opened.get(), 1, "the entry opens the guide");
+}
+
+#[test]
+fn settings_local_ai_switches_and_endpoints_persist() {
+    crate::gtk_test::run_in_child_process("harness_settings::tests::settings_local_ai_inner");
+}
+
+#[test]
+fn settings_local_ai_inner() {
+    if !crate::gtk_test::is_child() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("sd-settings-local-ai-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::env::set_var("HOME", &root);
+    let _ = gtk4::init();
+
+    let app_state = Rc::new(RefCell::new(AppState::default()));
+    let widget = crate::local_ai::widget::build_toolbar_widget(
+        !app_state.borrow().local_ai_widget_hidden,
+        app_state.borrow().local_ai_auto_hide,
+        app_state.borrow().local_ai_endpoints.clone(),
+        Rc::new(|| {}),
+    );
+
+    let panel = build_harness_settings_panel(
+        Rc::clone(&app_state),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        ConnectionHooks::inert(),
+    );
+    (panel.refresh)();
+    find_all::<Button>(&panel.widget, "settings-local-ai-entry")
+        .pop()
+        .expect("Local AI entry")
+        .emit_clicked();
+    assert_eq!(title_text(&panel.widget), "Local AI");
+
+    let sw_vis = find_all::<gtk4::Switch>(&panel.widget, "local-ai-widget-toggle")
+        .pop()
+        .expect("widget switch");
+    let sw_auto = find_all::<gtk4::Switch>(&panel.widget, "local-ai-auto-hide-toggle")
+        .pop()
+        .expect("auto-hide switch");
+    assert!(sw_vis.is_active());
+    assert!(sw_auto.is_active());
+
+    sw_auto.set_active(false);
+    assert!(!app_state.borrow().local_ai_auto_hide);
+    assert!(widget.button.get_visible(), "turning auto-hide off reveals the toolbar pill");
+
+    sw_vis.set_active(false);
+    assert!(app_state.borrow().local_ai_widget_hidden);
+    assert!(!widget.button.get_visible(), "turning widget off hides the toolbar pill");
+
+    sw_vis.set_active(true);
+    assert!(!app_state.borrow().local_ai_widget_hidden);
+    assert!(widget.button.get_visible());
+
+    let entry = find_all::<gtk4::Entry>(&panel.widget, "local-ai-endpoint-entry")
+        .pop()
+        .expect("endpoint entry");
+    entry.set_text("http://127.0.0.1:9000/");
+    entry.emit_activate();
+    assert_eq!(
+        app_state.borrow().local_ai_endpoints,
+        vec!["http://127.0.0.1:9000".to_string()]
+    );
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let text = std::fs::read_to_string(crate::state::get_state_path()).unwrap_or_default();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+            if value["local_ai_endpoints"].as_array().is_some_and(|a| a.len() == 1) {
+                break;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "state.json was not written");
+        crate::gtk_test::pump(20);
+    }
+
+    let _ = std::fs::remove_dir_all(root);
 }

@@ -8,6 +8,7 @@
 //! One gesture on the row, in the capture phase, so it works the same for a
 //! launch button and for a plugin's toolbar item: it sees the press before the
 //! item does, and claims the pointer only once the press has moved.
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,6 +24,21 @@ pub const ROW_CLASS: &str = "toolbar-rearranging";
 /// The drop line's width.
 const LINE_WIDTH: f64 = 2.0;
 
+#[derive(Clone)]
+pub struct ReorderRow {
+    row: glib::WeakRef<gtk4::Box>,
+    name: String,
+    line: gtk4::CssProvider,
+    peer: Rc<RefCell<Option<PeerLink>>>,
+}
+
+#[derive(Clone)]
+struct PeerLink {
+    other: ReorderRow,
+    can_transfer: Rc<dyn Fn(&gtk4::Widget) -> bool>,
+    on_transfer: Rc<dyn Fn(&gtk4::Widget)>,
+}
+
 /// One drag on a row: the pressed item, where the press started (row
 /// coordinates), and once it moves, the gap it would be dropped in.
 struct Drag {
@@ -30,14 +46,40 @@ struct Drag {
     start: f64,
     moving: bool,
     gap: Option<usize>,
+    target_peer: bool,
+    peer_was_hidden: bool,
     /// Where the line is drawn; it follows the row's layout, which changes
     /// once the drag starts (the row makes room for a line at its ends).
     line_position: Option<f64>,
 }
 
+/// Link two reorderable toolbar rows so eligible items (for which `can_transfer`
+/// returns true) can be dragged between them. `on_transfer(widget, to_b)` runs
+/// after the widget is moved to the other row.
+pub fn link(
+    a: &ReorderRow,
+    b: &ReorderRow,
+    can_transfer: Rc<dyn Fn(&gtk4::Widget) -> bool>,
+    on_transfer: Rc<dyn Fn(&gtk4::Widget, bool)>,
+) {
+    *a.peer.borrow_mut() = Some(PeerLink {
+        other: b.clone(),
+        can_transfer: Rc::clone(&can_transfer),
+        on_transfer: Rc::new({
+            let on_transfer = Rc::clone(&on_transfer);
+            move |w| on_transfer(w, true)
+        }),
+    });
+    *b.peer.borrow_mut() = Some(PeerLink {
+        other: a.clone(),
+        can_transfer,
+        on_transfer: Rc::new(move |w| on_transfer(w, false)),
+    });
+}
+
 /// Let the user drag `row`'s shown children into another order. `on_moved`
 /// runs when a drag ends that put an item somewhere else.
-pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
+pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) -> ReorderRow {
     static ROWS: AtomicU32 = AtomicU32::new(0);
     // The drop line is the row's own background, so it takes no room and
     // nothing moves under the pointer; the row's name keeps it to this row.
@@ -49,6 +91,13 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
         &line,
         gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
     );
+    let peer: Rc<RefCell<Option<PeerLink>>> = Rc::new(RefCell::new(None));
+    let handle = ReorderRow {
+        row: row.downgrade(),
+        name: name.clone(),
+        line: line.clone(),
+        peer: Rc::clone(&peer),
+    };
 
     let drag_gesture = gtk4::GestureDrag::new();
     drag_gesture.set_button(gtk4::gdk::BUTTON_PRIMARY);
@@ -61,13 +110,22 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
             *drag.borrow_mut() = row.upgrade().and_then(|row| {
                 let item = child_at(&row, x, y)?;
                 let start = if row.orientation() == gtk4::Orientation::Vertical { y } else { x };
-                Some(Drag { item, start, moving: false, gap: None, line_position: None })
+                Some(Drag {
+                    item,
+                    start,
+                    moving: false,
+                    gap: None,
+                    target_peer: false,
+                    peer_was_hidden: false,
+                    line_position: None,
+                })
             });
         });
     }
     {
         let drag = Rc::clone(&drag);
         let row = row.downgrade();
+        let peer = Rc::clone(&peer);
         let (line, name) = (line.clone(), name.clone());
         drag_gesture.connect_drag_update(move |gesture, offset_x, offset_y| {
             let Some(row) = row.upgrade() else { return };
@@ -84,18 +142,96 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
             };
             if let Some(item) = starting {
                 begin(&row, &item);
+                let peer_link = peer.borrow().clone();
+                if let Some(link) = peer_link {
+                    if (link.can_transfer)(&item) {
+                        if let Some(other) = link.other.row.upgrade() {
+                            let was_hidden = !other.is_visible();
+                            if was_hidden {
+                                let vertical = row.orientation() == gtk4::Orientation::Vertical;
+                                other.set_size_request(
+                                    if vertical { -1 } else { 14 },
+                                    if vertical { 14 } else { -1 },
+                                );
+                                other.set_visible(true);
+                            }
+                            other.add_css_class(ROW_CLASS);
+                            if let Some(current) = drag.borrow_mut().as_mut() {
+                                current.peer_was_hidden = was_hidden;
+                            }
+                        }
+                    }
+                }
                 // Claiming cancels the item's own click (no borrow held: the
                 // item's cancel handlers run inside this call).
                 gesture.set_state(gtk4::EventSequenceState::Claimed);
             }
+            let peer_link = peer.borrow().clone();
             let mut state = drag.borrow_mut();
             let Some(current) = state.as_mut() else { return };
             // The row stays put during the drag: offsets in its coordinates
             // are the pointer's.
             let vertical = row.orientation() == gtk4::Orientation::Vertical;
             let (offset, extent) = if vertical { (offset_y, row.height()) } else { (offset_x, row.width()) };
+            let pointer = current.start + offset;
+
+            let mut use_peer = false;
+            let mut peer_pos = 0.0;
+            if let Some(ref link) = peer_link {
+                if (link.can_transfer)(&current.item) {
+                    if let Some(other) = link.other.row.upgrade() {
+                        if let Some((other_start, other_end)) = peer_span_in_row(&row, &other, vertical) {
+                            let row_end = f64::from(extent);
+                            let hits_peer = if other_start >= row_end - 1.0 || other_end > row_end {
+                                let threshold = (row_end + other_start.max(row_end)) / 2.0;
+                                pointer >= threshold
+                            } else if other_end <= 1.0 || other_start < 0.0 {
+                                let threshold = other_end.min(0.0) / 2.0;
+                                pointer <= threshold
+                            } else {
+                                false
+                            };
+                            if hits_peer {
+                                use_peer = true;
+                                peer_pos = pointer - other_start;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if use_peer {
+                if let Some(ref link) = peer_link {
+                    if let Some(other) = link.other.row.upgrade() {
+                        line.load_from_string("");
+                        let other_extent = if vertical { other.height() } else { other.width() };
+                        let edges = shown_edges(&other, vertical);
+                        let (gap, position) = if edges.is_empty() {
+                            (0, 0.0)
+                        } else {
+                            nearest_gap(&edges, row_spacing(&other), peer_pos)
+                        };
+                        let position = position.clamp(0.0, (f64::from(other_extent) - LINE_WIDTH).max(0.0));
+                        current.gap = Some(gap);
+                        if !current.target_peer || current.line_position != Some(position) {
+                            current.target_peer = true;
+                            current.line_position = Some(position);
+                            show_line(&link.other.line, &link.other.name, position, vertical);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            if current.target_peer {
+                if let Some(ref link) = peer_link {
+                    link.other.line.load_from_string("");
+                }
+                current.target_peer = false;
+                current.line_position = None;
+            }
             let edges = shown_edges(&row, vertical);
-            let (gap, position) = nearest_gap(&edges, row_spacing(&row), current.start + offset);
+            let (gap, position) = nearest_gap(&edges, row_spacing(&row), pointer);
             let position = position.clamp(0.0, (f64::from(extent) - LINE_WIDTH).max(0.0));
             current.gap = Some(gap);
             if current.line_position != Some(position) {
@@ -106,9 +242,14 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
     }
     {
         let row = row.downgrade();
+        let peer = Rc::clone(&peer);
         // Also emitted when the drag is cancelled.
         drag_gesture.connect_drag_end(move |_, _, _| {
-            let Some(Drag { item, moving, gap, .. }) = drag.borrow_mut().take() else { return };
+            let Some(Drag { item, moving, gap, target_peer, peer_was_hidden, .. }) =
+                drag.borrow_mut().take()
+            else {
+                return;
+            };
             let Some(row) = row.upgrade() else { return };
             if !moving {
                 return;
@@ -117,12 +258,60 @@ pub fn attach(row: &gtk4::Box, on_moved: Rc<dyn Fn()>) {
             row.set_cursor(None);
             item.remove_css_class(CLASS);
             line.load_from_string("");
+            let peer_link = peer.borrow().clone();
+            if let Some(ref link) = peer_link {
+                link.other.line.load_from_string("");
+                if let Some(other) = link.other.row.upgrade() {
+                    other.remove_css_class(ROW_CLASS);
+                    if peer_was_hidden {
+                        other.set_size_request(-1, -1);
+                    }
+                }
+            }
+            if target_peer {
+                if let (Some(gap), Some(link)) = (gap, &peer_link) {
+                    if let Some(other) = link.other.row.upgrade() {
+                        let other_shown = shown(&other);
+                        row.remove(&item);
+                        other.append(&item);
+                        match gap.checked_sub(1).and_then(|before| other_shown.get(before)) {
+                            Some(before) => other.reorder_child_after(&item, Some(before)),
+                            None => {
+                                let prev = other_shown.first().and_then(|first| first.prev_sibling());
+                                other.reorder_child_after(&item, prev.as_ref());
+                            }
+                        }
+                        other.set_visible(true);
+                        (link.on_transfer)(&item);
+                        return;
+                    }
+                }
+            }
+            if peer_was_hidden {
+                if let Some(other) = peer_link.as_ref().and_then(|l| l.other.row.upgrade()) {
+                    other.set_visible(false);
+                }
+            }
             if gap.is_some_and(|gap| drop_at(&row, &item, gap)) {
                 on_moved();
             }
         });
     }
     row.add_controller(drag_gesture);
+    handle
+}
+
+fn peer_span_in_row(row: &gtk4::Box, other: &gtk4::Box, vertical: bool) -> Option<(f64, f64)> {
+    let bounds = other
+        .compute_bounds(row)
+        .filter(|b| if vertical { b.height() > 0.0 } else { b.width() > 0.0 })
+        .or_else(|| other.parent().and_then(|p| p.compute_bounds(row)))?;
+    let (start, extent) = if vertical {
+        (bounds.y(), bounds.height())
+    } else {
+        (bounds.x(), bounds.width())
+    };
+    Some((f64::from(start), f64::from(start + extent)))
 }
 
 /// The children of `row`, in order.

@@ -1113,6 +1113,7 @@ fn toolbar_launcher_order_inner() {
     app.register(None::<&gtk4::gio::Cancellable>).unwrap();
     let mut state = AppState::default();
     state.launcher_order = vec!["shell".into(), "codex".into(), "claude".into()];
+    state.local_ai_auto_hide = false;
     // Shown on any machine, like the shell.
     state.custom_harnesses = vec![crate::custom_harness::CustomHarness {
         id: "custom-test".into(), name: "Test".into(), icon: "💻".into(),
@@ -1123,8 +1124,9 @@ fn toolbar_launcher_order_inner() {
     let bar = window.cli_harness_bar.borrow().clone().expect("the local launchers");
     let order = bar.order();
     assert_eq!(&order[..3], ["shell", "codex", "claude"], "the saved order comes back");
-    assert_eq!(order.len(), crate::tmux::HARNESS_KEYS.len() + 1, "every launcher keeps a place");
-    assert_eq!(order.last().map(String::as_str), Some("custom-test"), "one added since comes last");
+    assert_eq!(order.len(), crate::tmux::HARNESS_KEYS.len() + 2, "every launcher and local-ai keeps a place");
+    assert_eq!(order[order.len() - 2].as_str(), "custom-test", "custom launcher keeps its place");
+    assert_eq!(order.last().map(String::as_str), Some("local-ai"), "local-ai keeps its place");
 
     // A drag on a launcher of the local bar saves the order it leaves.
     window.window.set_default_size(1000, 700);
@@ -1135,7 +1137,53 @@ fn toolbar_launcher_order_inner() {
     assert!(crate::toolbar_reorder::drag_to(&bar.group, &custom, -40.0).marked);
     assert_eq!(bar.order().first().map(String::as_str), Some("custom-test"));
     assert_eq!(window.state.borrow().launcher_order, bar.order());
+
+    // The Local AI widget drags and saves its order in the same row too.
+    crate::toolbar_reorder::wait_for_layout(&bar.group);
+    assert!(window.local_ai_widget.button.is_visible());
+    assert!(crate::toolbar_reorder::drag_to(&bar.group, &window.local_ai_widget.button, -40.0).marked);
+    assert_eq!(bar.order().first().map(String::as_str), Some("local-ai"));
+    assert_eq!(window.state.borrow().launcher_order, bar.order());
+
+    // Dragging Local AI rightwards moves it into the plugins toolbar section (even with 0 plugins).
+    crate::toolbar_reorder::wait_for_layout(&bar.group);
+    let slots = crate::plugin_ui::slots::get().expect("plugin slots installed");
+    let plugin_row = slots.toolbar_items_box().clone();
+    let to_plugins_x = f64::from(bar.group.width()) + 30.0;
+    assert!(crate::toolbar_reorder::drag_to(&bar.group, &window.local_ai_widget.button, to_plugins_x).marked);
+    assert_eq!(
+        window.local_ai_widget.button.parent().as_ref(),
+        Some(plugin_row.upcast_ref()),
+        "local-ai moved into the plugins toolbar row"
+    );
+    assert!(!window.state.borrow().launcher_order.contains(&"local-ai".to_string()));
+    assert!(window.state.borrow().toolbar_item_order.contains(&"local-ai".to_string()));
+
+    // Dragging Local AI leftwards moves it back into the harness launchers section.
+    crate::toolbar_reorder::wait_for_layout(&plugin_row);
+    assert!(crate::toolbar_reorder::drag_to(&plugin_row, &window.local_ai_widget.button, -60.0).marked);
+    assert_eq!(
+        window.local_ai_widget.button.parent().as_ref(),
+        Some(bar.group.upcast_ref()),
+        "local-ai moved back into the harness launchers row"
+    );
+    assert!(window.state.borrow().launcher_order.contains(&"local-ai".to_string()));
+    assert!(!window.state.borrow().toolbar_item_order.contains(&"local-ai".to_string()));
     window.window.close();
+
+    // Restoring with `"local-ai"` in `toolbar_item_order` places it in the plugins section on boot.
+    let mut state2 = AppState::default();
+    state2.local_ai_auto_hide = false;
+    state2.toolbar_item_order = vec!["local-ai".into()];
+    let model2 = crate::workspace_model::LocalWorkspace::new(state2);
+    let window2 = SuperDesktopWindow::new(&app, || {}, Rc::new(crate::hotcorner::Zone::default()), model2.state());
+    let slots2 = crate::plugin_ui::slots::get().expect("plugin slots installed");
+    assert_eq!(
+        window2.local_ai_widget.button.parent().as_ref(),
+        Some(slots2.toolbar_items_box().upcast_ref()),
+        "local-ai restores into plugins toolbar row"
+    );
+    window2.window.close();
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1880,4 +1928,126 @@ fn toolbar_edges_mapped_inner() {
         }
     }
     window.close();
+}
+
+#[test]
+fn toolbar_local_ai_widget_fits_and_toggles() {
+    crate::gtk_test::run_in_child_process("window::tests::toolbar_local_ai_inner");
+}
+
+#[test]
+fn toolbar_local_ai_inner() {
+    if !crate::gtk_test::is_child() {
+        return;
+    }
+    gtk4::init().unwrap();
+    crate::styles::apply_styles();
+
+    let left = gtk4::Box::new(Orientation::Horizontal, 10);
+    let brand = Label::new(Some(BRAND));
+    brand.add_css_class("hud-title");
+    left.append(&brand);
+
+    let launchers = crate::harness_bar::HarnessBar::new(Rc::new(|_| {}), Rc::new(|_, _| false));
+    let keys: Vec<String> = crate::tmux::HARNESS_KEYS.iter().take(3).map(|k| (*k).into()).collect();
+    launchers.apply(&crate::harness_bar::HarnessState { keys, custom: Vec::new(), ready: true });
+
+    let local_ai = crate::local_ai::widget::build_toolbar_widget(
+        true,
+        true,
+        Vec::new(),
+        Rc::new(|| {}),
+    );
+    assert!(!local_ai.button.get_visible(), "auto-hidden when no server is running");
+
+    launchers.add_extra_item("local-ai", &local_ai.button);
+    let launcher_row = gtk4::Box::new(Orientation::Horizontal, 10);
+    launcher_row.add_css_class("toolbar-launcher-row");
+    launcher_row.append(&launchers.group);
+
+    let right = gtk4::Box::new(Orientation::Horizontal, 10);
+    let btn = Button::from_icon_name("sd-gears-symbolic");
+    btn.add_css_class("hud-button");
+    btn.add_css_class("hud-icon-btn");
+    right.append(&btn);
+    let hint = Label::new(Some("[SUPER + SHIFT + Q]"));
+    hint.add_css_class("hud-shortcut");
+    right.append(&hint);
+
+    let hud = gtk4::Box::new(Orientation::Horizontal, 0);
+    hud.add_css_class("hud-bar");
+    let content = top_bar_content(&left, &launcher_row, &right);
+    hud.append(&content.widget);
+    let win = gtk4::Window::new();
+    win.set_default_size(1024, 600);
+    win.set_child(Some(&hud));
+    win.present();
+    let fit = TopBarFit::new(&hud, content, vec![
+        Trim::Hint(hint.clone()),
+        Trim::Icons {
+            brand: brand.clone(),
+            launchers: Rc::new({
+                let bar = Rc::clone(&launchers);
+                let lai = local_ai.clone();
+                move |compact| {
+                    bar.set_compact(compact);
+                    lai.set_compact(compact);
+                }
+            }),
+        },
+    ]);
+
+    local_ai.set_config_for_test(true, false);
+    assert!(local_ai.button.get_visible(), "visible when auto-hide is OFF");
+
+    let snap = crate::local_ai::LocalAiSnapshot {
+        servers: vec![crate::local_ai::detect::parse_strata_metrics(
+            "http://127.0.0.1:8080",
+            8080,
+            &serde_json::json!({
+                "engine": {"model": "Qwen4-35B-A3B-Compact.strata", "max_context": 131072, "backend": "cuda"},
+                "live": {"state": "generating", "tok_s": 88.4, "parallel": 3, "slots": []},
+                "totals": {"requests": 12, "prompt_tokens": 1_500_000, "reused": 1_200_000, "output_tokens": 500_000},
+                "hardware": {"gpu_util": 95, "gpu_mem_used": 16_212_885_504u64, "gpu_mem_total": 17_171_480_576u64},
+                "hardware_static": {"gpu_name": "NVIDIA GeForce RTX 4080"},
+                "history": {"tok_s": [60.0, 88.4], "gpu_mem_used": [16_000_000_000u64, 16_212_885_504u64], "gpu_util": [90, 95]},
+                "requests": []
+            }),
+        )],
+        host_gpu: None,
+        host_history_vram_pct: Vec::new(),
+        host_history_gpu_util: Vec::new(),
+        updated_at_epoch: 100,
+    };
+    local_ai.apply_snapshot(snap);
+    assert!(local_ai.button.get_visible());
+    assert!(local_ai.summary_text().contains("Strata"));
+    assert!(local_ai.summary_text().contains("88.4 t/s"));
+    assert!(local_ai.summary_text().contains("2.0M"));
+    local_ai.button.emit_clicked();
+    assert_eq!(local_ai.popover_model_text(), "Qwen4-35B-A3B-Compact");
+    local_ai.button.emit_clicked();
+
+    for size in [TopBarSize::Small, TopBarSize::Medium, TopBarSize::Large] {
+        paint_top_bar_size(&hud, size);
+        for width in [1280, 640, 480, 320, 2560] {
+            for _ in 0..4 {
+                fit_top_bar(&hud, width, &fit);
+                let (_, height, _, _) = hud.measure(Orientation::Vertical, width);
+                hud.allocate(width, height, -1, None);
+            }
+            let bounds = right.compute_bounds(&hud).unwrap();
+            assert!(
+                bounds.x() >= 0.0 && bounds.x() + bounds.width() <= hud.width() as f32 + 1.0,
+                "right actions must remain on screen at {width}: {bounds:?}"
+            );
+        }
+    }
+
+    local_ai.set_edge(ToolbarEdge::Left);
+    assert_eq!(local_ai.summary_text(), "94%");
+
+    local_ai.set_config_for_test(false, false);
+    assert!(!local_ai.button.get_visible(), "hidden when turned OFF");
+    win.close();
 }

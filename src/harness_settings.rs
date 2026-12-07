@@ -41,6 +41,7 @@ pub(in crate::harness_settings) use crate::tmux::{detect_harnesses, HarnessInfo}
 mod custom_args;
 mod harnesses_page;
 mod home_page;
+mod local_ai_page;
 mod openclaw;
 mod shortcut_page;
 mod system_pages;
@@ -75,6 +76,7 @@ pub(in crate::harness_settings) enum SettingsPage {
     HarnessArgs,
     TopBar,
     Editor,
+    LocalAi,
     Mcp,
     Telegram,
     Plugins,
@@ -100,6 +102,7 @@ impl SettingsPage {
             Self::HarnessArgs => ("⌘", "Harness parameters", "What new cards start with"),
             Self::TopBar => ("▤", "Toolbar", "Choose the toolbar size and position"),
             Self::Editor => ("✎", "SD Editor", "The built-in text editor"),
+            Self::LocalAi => ("◈", "Local AI", "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio"),
             Self::Mcp => ("⚙", "MCP", "Local agent access and connection setup"),
             Self::Telegram => ("✈", "Telegram", "Your private Telegram bot and Forum Topics"),
             Self::SleepLock => ("☀", "Sleep lock", "Keep harnesses available on charger power"),
@@ -129,6 +132,7 @@ pub const SETTINGS_PANEL_SMALL_SCREEN_SHARE: f64 = 0.8;
 pub struct HarnessSettingsPanel {
     pub widget: gtk4::Widget,
     pub refresh: Rc<dyn Fn()>,
+    pub open_local_ai: Rc<dyn Fn()>,
 }
 
 
@@ -154,7 +158,10 @@ pub fn build_lazy_harness_settings_panel(
     host.set_visible(false);
     let panel: Rc<RefCell<Option<HarnessSettingsPanel>>> = Rc::new(RefCell::new(None));
     let weak_host = host.downgrade();
-    let refresh = Rc::new(move || {
+    let refresh = Rc::new({
+        let panel = Rc::clone(&panel);
+        let weak_host = weak_host.clone();
+        move || {
         let Some(host) = weak_host.upgrade() else { return };
         if let Some(panel) = panel.borrow().as_ref() {
             panel.widget.set_visible(host.is_visible());
@@ -182,8 +189,22 @@ pub fn build_lazy_harness_settings_panel(
         });
         host.append(&built.widget);
         *panel.borrow_mut() = Some(built);
+    }});
+    let open_local_ai = Rc::new({
+        let panel = Rc::clone(&panel);
+        let refresh = Rc::clone(&refresh);
+        let weak_host = host.downgrade();
+        move || {
+            let Some(host) = weak_host.upgrade() else { return };
+            host.set_visible(true);
+            refresh();
+            let cb = panel.borrow().as_ref().map(|p| Rc::clone(&p.open_local_ai));
+            if let Some(cb) = cb {
+                cb();
+            }
+        }
     });
-    HarnessSettingsPanel { widget: host.upcast(), refresh }
+    HarnessSettingsPanel { widget: host.upcast(), refresh, open_local_ai }
 }
 
 
@@ -242,6 +263,7 @@ pub fn build_harness_settings_panel(
     let args = args_page(&subtitle);
     let (top_bar_root, paint_size) = top_bar_page(&state, &on_top_bar_size_change, &on_toolbar_edge_change);
     let editor_root = editor_page(&state);
+    let (local_ai_root, refresh_local_ai) = local_ai_page::build(&state);
     let sleep_root = sleep_lock_page(&state);
     let system_launch_root = system_launch_page(&state);
 
@@ -304,6 +326,7 @@ pub fn build_harness_settings_panel(
         (SettingsPage::CustomHarness, page_scroll(&custom.root).upcast()),
         (SettingsPage::TopBar, page_scroll(&top_bar_root).upcast()),
         (SettingsPage::Editor, page_scroll(&editor_root).upcast()),
+        (SettingsPage::LocalAi, page_scroll(&local_ai_root).upcast()),
         (SettingsPage::Mcp, page_scroll(&mcp_root).upcast()),
         (SettingsPage::Plugins, page_scroll(&plugins_root).upcast()),
     ];
@@ -327,6 +350,7 @@ pub fn build_harness_settings_panel(
 
     let current_page = Rc::new(Cell::new(SettingsPage::Home));
     let nav: Rc<dyn Fn(SettingsPage)> = {
+        let refresh_local_ai = refresh_local_ai.clone();
         let refresh_mcp = refresh_mcp.clone();
         let refresh_telegram = refresh_telegram.clone();
         let connection_pages = Rc::clone(&connection_pages);
@@ -372,6 +396,7 @@ pub fn build_harness_settings_panel(
             }
             subtitle.set_label(summary);
             match page {
+                SettingsPage::LocalAi => refresh_local_ai(),
                 SettingsPage::Mcp => refresh_mcp(),
                 SettingsPage::Telegram => refresh_telegram(),
                 SettingsPage::Updates => check_updates(true),
@@ -386,6 +411,7 @@ pub fn build_harness_settings_panel(
         (&home.btn_harnesses, SettingsPage::Harnesses),
         (&home.btn_top_bar, SettingsPage::TopBar),
         (&home.btn_editor, SettingsPage::Editor),
+        (&home.btn_local_ai, SettingsPage::LocalAi),
         (&home.btn_mcp, SettingsPage::Mcp),
         (&home.btn_telegram, SettingsPage::Telegram),
         (&home.btn_plugins, SettingsPage::Plugins),
@@ -451,11 +477,15 @@ pub fn build_harness_settings_panel(
         refresh: Rc::downgrade(&refresh_slot),
         // Reopening (or restyling on a theme switch) must never leave a
         // recording armed with the keyboard held.
-        reset: Rc::new(move || {
-            stop_recording(None);
-            paint_recorder();
-            paint_size();
-            firewall_notice_refresh();
+        reset: Rc::new({
+            let refresh_local_ai = Rc::clone(&refresh_local_ai);
+            move || {
+                stop_recording(None);
+                paint_recorder();
+                paint_size();
+                firewall_notice_refresh();
+                refresh_local_ai();
+            }
         }),
     });
     *refresh_slot.borrow_mut() = Some(Rc::clone(&refresh));
@@ -466,9 +496,14 @@ pub fn build_harness_settings_panel(
         let run = Rc::clone(&refresh);
         move || { let _keep_alive = &slot; run(); }
     });
+    let open_local_ai: Rc<dyn Fn()> = Rc::new({
+        let nav = Rc::clone(&nav);
+        move || nav(SettingsPage::LocalAi)
+    });
     HarnessSettingsPanel {
         widget: outer.upcast(),
         refresh: Rc::clone(&refresh),
+        open_local_ai,
     }
 }
 

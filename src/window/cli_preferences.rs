@@ -8,6 +8,9 @@ fn settings(state: &AppState, launchers: Option<Vec<String>>, toolbar: Option<Ve
         {"key":"launcherOrder","value":state.launcher_order,"effective":launchers,"default":[],"type":"id-list","writable":true,"restartRequired":false},
         {"key":"toolbarItemOrder","value":state.toolbar_item_order,"effective":toolbar,"default":[],"type":"id-list","writable":true,"restartRequired":false},
         {"key":"editorButtonVisible","value":!state.editor_button_hidden,"default":true,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"localAiWidgetVisible","value":!state.local_ai_widget_hidden,"default":true,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"localAiAutoHide","value":state.local_ai_auto_hide,"default":true,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"localAiEndpoints","value":state.local_ai_endpoints,"default":[],"type":"string-list","writable":true,"restartRequired":false},
         {"key":"toolbarSize","value":state.top_bar_size,"default":"large","type":"enum","choices":["small","medium","large"],"writable":true,"restartRequired":false},
         {"key":"toolbarPosition","value":state.toolbar_edge,"default":ToolbarEdge::default(),"type":"enum","choices":ToolbarEdge::ALL,"writable":true,"restartRequired":false},
         {"key":"sleepLockOnAc","value":state.sleep_lock_on_ac,"default":false,"type":"boolean","writable":cfg!(target_os="linux"),"restartRequired":false},
@@ -150,6 +153,44 @@ impl SuperDesktopWindow {
                             Value::Bool(shown) => !shown,
                             _ => return fail("invalid_arguments","editorButtonVisible requires a boolean."),
                         };
+                    }
+                    "localAiWidgetVisible" => {
+                        next.local_ai_widget_hidden = match v {
+                            Value::Null => false,
+                            Value::Bool(shown) => !shown,
+                            _ => return fail("invalid_arguments","localAiWidgetVisible requires a boolean."),
+                        };
+                    }
+                    "localAiAutoHide" => {
+                        next.local_ai_auto_hide = match v {
+                            Value::Null => true,
+                            Value::Bool(auto_hide) => *auto_hide,
+                            _ => return fail("invalid_arguments","localAiAutoHide requires a boolean."),
+                        };
+                    }
+                    "localAiEndpoints" => {
+                        let raw: Vec<String> = if v.is_null() {
+                            Vec::new()
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(list) => list,
+                                Err(_) => return fail("invalid_arguments", "localAiEndpoints requires an array of http(s) URLs."),
+                            }
+                        };
+                        let mut cleaned = Vec::new();
+                        let mut seen = std::collections::BTreeSet::new();
+                        for item in raw {
+                            let Some(url) = crate::local_ai::normalize_endpoint_url(&item) else {
+                                return fail("invalid_arguments", "Each endpoint must be a valid http:// or https:// URL without control characters (max 256 bytes).");
+                            };
+                            if seen.insert(url.clone()) {
+                                cleaned.push(url);
+                            }
+                        }
+                        if cleaned.len() > 16 {
+                            return fail("invalid_arguments", "At most 16 custom local AI endpoints can be configured.");
+                        }
+                        next.local_ai_endpoints = cleaned;
                     }
                     "toolbarSize" => {
                         next.top_bar_size = if v.is_null() {
@@ -379,6 +420,13 @@ impl SuperDesktopWindow {
                     if let Some(slots) = crate::plugin_ui::slots::get() { slots.apply_toolbar_order(next.toolbar_item_order.clone()); }
                 }
                 "editorButtonVisible" => crate::editor::set_button_shown(!next.editor_button_hidden),
+                "localAiWidgetVisible" | "localAiAutoHide" | "localAiEndpoints" => {
+                    crate::local_ai::apply_config(
+                        !next.local_ai_widget_hidden,
+                        next.local_ai_auto_hide,
+                        next.local_ai_endpoints.clone(),
+                    );
+                }
                 "sleepLockOnAc" => crate::sleep_lock::set_enabled(next.sleep_lock_on_ac),
                 "bootAutostart" => crate::boot_autostart::apply(next.boot_autostart),
                 "workspaceDefault" => {

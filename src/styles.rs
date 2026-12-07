@@ -703,6 +703,205 @@ progressbar.usage-bar.crit > trough > progress {{ background-color: {usage_crit}
     font-size: 10px;
 }}
 
+/* ================= Local AI Monitor (Toolbar Pill + Popover) ================= */
+.local-ai-pill {{
+    padding: 3px 9px;
+    min-height: 26px;
+}}
+
+.hud-size-small .local-ai-pill {{
+    padding: 2px 7px;
+    min-height: 22px;
+}}
+
+.hud-side .local-ai-pill {{
+    padding: 4px 0;
+    min-width: 0;
+}}
+
+.local-ai-dot {{
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 9999px;
+    background-color: {dark_foreground};
+}}
+
+.local-ai-dot.busy {{
+    background-color: {preview_text};
+}}
+
+.local-ai-dot.reading {{
+    background-color: {usage_warn};
+}}
+
+.local-ai-dot.ready {{
+    background-color: {usage_ok};
+}}
+
+.local-ai-dot.auth {{
+    background-color: {usage_crit};
+}}
+
+.local-ai-dot.idle {{
+    background-color: {dark_foreground};
+}}
+
+.local-ai-summary {{
+    color: {foreground};
+    font-family: '{font_family}', monospace;
+    font-size: 11px;
+    font-weight: 600;
+}}
+
+.hud-size-small .local-ai-summary {{
+    font-size: 10px;
+}}
+
+.hud-side .local-ai-summary {{
+    font-size: 10px;
+}}
+
+popover.local-ai-pop {{
+    background-color: {hud_bg};
+    border: 1px solid {hud_border};
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 1px {hud_glow};
+    padding: 0;
+}}
+
+popover.local-ai-pop > contents {{
+    background-color: transparent;
+    border-radius: 14px;
+    padding: 0;
+}}
+
+.local-ai-pop-box {{
+    padding: 12px 14px;
+}}
+
+.local-ai-head-icon {{
+    color: {accent};
+    font-size: 14px;
+    font-weight: 700;
+}}
+
+.local-ai-status-chip {{
+    border-radius: 9999px;
+    padding: 2px 9px;
+    font-size: 10px;
+    font-weight: 700;
+    background-color: {status_exited_bg};
+    color: {light_foreground};
+}}
+
+.local-ai-status-chip.busy {{
+    background-color: {badge_bg};
+    color: {preview_text};
+}}
+
+.local-ai-status-chip.reading {{
+    background-color: {status_busy_bg};
+    color: {usage_warn};
+}}
+
+.local-ai-status-chip.ready {{
+    background-color: {status_active_bg};
+    color: {usage_ok};
+}}
+
+.local-ai-status-chip.auth {{
+    background-color: {danger_bg};
+    color: {red_text};
+}}
+
+.local-ai-model {{
+    color: {bright_foreground};
+    font-size: 13px;
+    font-weight: 700;
+}}
+
+.local-ai-section-title {{
+    color: {light_foreground};
+    font-size: 11px;
+    font-weight: 700;
+}}
+
+.local-ai-chart-frame {{
+    background-color: {launcher_section_bg};
+    border: 1px solid {launcher_section_border};
+    border-radius: 10px;
+    padding: 6px 8px;
+}}
+
+.local-ai-chart-header {{
+    color: {light_foreground};
+    font-size: 10px;
+    font-weight: 600;
+}}
+
+.local-ai-stat-card {{
+    background-color: {launcher_section_bg};
+    border: 1px solid {launcher_section_border};
+    border-radius: 10px;
+    padding: 6px 9px;
+}}
+
+.local-ai-stat-label {{
+    color: {dark_foreground};
+    font-size: 10px;
+    font-weight: 600;
+}}
+
+.local-ai-stat-value {{
+    color: {bright_foreground};
+    font-size: 13px;
+    font-weight: 700;
+}}
+
+.local-ai-stat-sub {{
+    color: {light_foreground};
+    font-size: 10px;
+}}
+
+.local-ai-req-row {{
+    color: {light_foreground};
+    font-family: '{font_family}', monospace;
+    font-size: 10px;
+}}
+
+button.local-ai-server-tab {{
+    background-color: {btn_bg};
+    border: 1px solid {btn_border};
+    border-radius: 9999px;
+    padding: 2px 9px;
+    min-height: 22px;
+    font-size: 11px;
+    font-weight: 600;
+    color: {foreground};
+}}
+
+button.local-ai-server-tab.active {{
+    background-color: {badge_bg};
+    border-color: {accent};
+    color: {accent};
+}}
+
+button.local-ai-footer-btn {{
+    background-color: {btn_bg};
+    border: 1px solid {btn_border};
+    border-radius: 6px;
+    padding: 2px 7px;
+    min-height: 22px;
+    min-width: 22px;
+    font-size: 10px;
+    font-weight: 600;
+    color: {foreground};
+}}
+
+button.local-ai-footer-btn:hover {{
+    background-color: {btn_hover_bg};
+}}
+
 .note-content-area {{
     background-color: {note_content_bg};
     /* At least the 14px resize corners (card_resize::place_zone): a selection
@@ -2005,6 +2204,26 @@ mod tests {
         let css = generate_css(&current_theme());
         for rule in [".update-changes {", ".term-status-badge.update-available {"] {
             assert!(css.contains(rule), "missing CSS rule {rule}");
+        }
+    }
+
+    #[test]
+    fn test_local_ai_styles_exist() {
+        let css = generate_css(&current_theme());
+        for class in [
+            "local-ai-pill",
+            "local-ai-dot",
+            "local-ai-summary",
+            "local-ai-pop",
+            "local-ai-pop-box",
+            "local-ai-status-chip",
+            "local-ai-chart-frame",
+            "local-ai-stat-card",
+            "local-ai-req-row",
+            "local-ai-server-tab",
+            "local-ai-footer-btn",
+        ] {
+            assert!(css.contains(&format!(".{class}")), "missing CSS rule for .{class}");
         }
     }
 

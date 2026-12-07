@@ -116,6 +116,7 @@ pub struct SuperDesktopWindow {
     /// the cards' callbacks, which have no `Rc<Self>` to reach the window.
     pub(in crate::window) ghosts: Rc<GhostLayer>,
     pub(in crate::window) hud: gtk4::Box,
+    pub(in crate::window) local_ai_widget: crate::local_ai::widget::LocalAiToolbarWidget,
     toolbar_fit: std::cell::OnceCell<Rc<TopBarFit>>,
     pub(in crate::window) screen_width: i32,
     pub(in crate::window) screen_height: i32,
@@ -512,6 +513,23 @@ impl SuperDesktopWindow {
 
         let command_palette = crate::command_palette::CommandPalette::new();
 
+        let local_ai_widget = {
+            let st = state.borrow();
+            let open_local_ai = Rc::clone(&settings_panel.open_local_ai);
+            let wizard = Rc::clone(&pairing_wizard);
+            let tour = Rc::clone(&welcome_tour);
+            crate::local_ai::widget::build_toolbar_widget(
+                !st.local_ai_widget_hidden,
+                st.local_ai_auto_hide,
+                st.local_ai_endpoints.clone(),
+                Rc::new(move || {
+                    wizard.close();
+                    tour.close();
+                    open_local_ai();
+                }),
+            )
+        };
+
         let win_rc = Rc::new(Self {
             window,
             canvas,
@@ -525,6 +543,7 @@ impl SuperDesktopWindow {
             terminal_cards,
             ghosts,
             hud: hud.clone(),
+            local_ai_widget: local_ai_widget.clone(),
             toolbar_fit: std::cell::OnceCell::new(),
             screen_width,
             screen_height,
@@ -755,6 +774,17 @@ impl SuperDesktopWindow {
             custom: win_rc.state.borrow().custom_harnesses.iter().map(Into::into).collect(),
             ready: true,
         });
+        let local_ai_in_plugins = win_rc
+            .state
+            .borrow()
+            .toolbar_item_order
+            .iter()
+            .any(|k| k == "local-ai");
+        if local_ai_in_plugins {
+            plugin_slots.add_toolbar_extra("local-ai", &local_ai_widget.button);
+        } else {
+            harness_bar.add_extra_item("local-ai", &local_ai_widget.button);
+        }
         // The launchers stay in the order the user dragged them to.
         harness_bar.set_order(&win_rc.state.borrow().launcher_order);
         harness_bar.enable_reorder(Rc::new({
@@ -790,6 +820,39 @@ impl SuperDesktopWindow {
                 });
             }
         }));
+        if let (Some(harness_row), Some(plugin_row)) =
+            (harness_bar.reorder_row(), plugin_slots.toolbar_reorder())
+        {
+            let local_ai_btn: gtk4::Widget = local_ai_widget.button.clone().upcast();
+            let bar_ref = Rc::clone(&harness_bar);
+            let slots_ref = Rc::clone(&plugin_slots);
+            let state = Rc::clone(&win_rc.state);
+            crate::toolbar_reorder::link(
+                &harness_row,
+                &plugin_row,
+                Rc::new(move |w| w == &local_ai_btn),
+                Rc::new(move |widget, to_plugins| {
+                    let (launcher_order, toolbar_order) = if to_plugins {
+                        bar_ref.detach_extra_item("local-ai");
+                        let t_ord = slots_ref.adopt_toolbar_extra("local-ai", widget);
+                        let l_ord = bar_ref.order();
+                        (l_ord, t_ord)
+                    } else {
+                        let t_ord = slots_ref.detach_toolbar_extra("local-ai");
+                        bar_ref.adopt_extra_item("local-ai", widget);
+                        let l_ord = bar_ref.order();
+                        (l_ord, t_ord)
+                    };
+                    persist_if(&state, |s| {
+                        let changed = s.launcher_order != launcher_order
+                            || s.toolbar_item_order != toolbar_order;
+                        s.launcher_order = launcher_order;
+                        s.toolbar_item_order = toolbar_order;
+                        changed
+                    });
+                }),
+            );
+        }
         // A plugin that launches the agents itself ("replacesLaunchers") hides
         // these buttons while it runs; they come back when it is turned off,
         // removed or fails.
@@ -896,10 +959,12 @@ impl SuperDesktopWindow {
                 brand: brand.clone(),
                 launchers: Rc::new({
                     let bar = Rc::downgrade(&harness_bar);
+                    let local_ai = local_ai_widget.clone();
                     move |compact| {
                         if let Some(bar) = bar.upgrade() {
                             bar.set_compact(compact);
                         }
+                        local_ai.set_compact(compact);
                     }
                 }),
             },
@@ -1300,6 +1365,28 @@ impl SuperDesktopWindow {
                 }
             },
         );
+        if cfg!(not(test)) {
+            let win_w = Rc::downgrade(&win_rc);
+            win_rc.window.connect_map(move |_| {
+                if let Some(w) = win_w.upgrade() {
+                    if !w.state.borrow().local_ai_widget_hidden {
+                        crate::local_ai::widget::request_poll(false);
+                    }
+                }
+            });
+            let win_w = Rc::downgrade(&win_rc);
+            crate::launcher_settings::tick_while_mapped(
+                &[win_rc.window.clone().upcast()],
+                std::time::Duration::from_secs(2),
+                move || {
+                    if let Some(w) = win_w.upgrade() {
+                        if !w.state.borrow().local_ai_widget_hidden {
+                            crate::local_ai::widget::request_poll(false);
+                        }
+                    }
+                },
+            );
+        }
 
         crate::startup::mark("overlay constructed (terminal preparation queued)");
         win_rc.window.add_tick_callback(|_, _| {
