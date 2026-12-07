@@ -8,7 +8,7 @@
 [![Debian Sid](https://img.shields.io/badge/Debian%20Sid-source%20build-A81D33?style=flat-square&labelColor=111111&logo=debian&logoColor=A81D33)](#quick-install)
 [![openSUSE Tumbleweed](https://img.shields.io/badge/openSUSE%20Tumbleweed-source%20build-73BA25?style=flat-square&labelColor=111111&logo=opensuse&logoColor=73BA25)](#quick-install)
 
-> 🌐 **Website: [superdesktop.dmytrogladkyi.com](https://superdesktop.dmytrogladkyi.com/)** · 📱 **[Free Android APK](https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk)** · **Android app: [SUPER DESKTOP on Google Play](https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop)** · **iPhone and iPad: [App Store](https://apps.apple.com/app/super-desktop-ai-agents/id6818722591)**
+> 🌐 **Website: [superdesktop.dmytrogladkyi.com](https://superdesktop.dmytrogladkyi.com/)** · 📱 **[Free Android APK](https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk)** · **Android app: [SUPER DESKTOP on Google Play](https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop)** · **iPhone and iPad: [App Store](https://apps.apple.com/app/super-desktop-ai-agents/id6818722591)**
 >
 > **A hidden overlay workspace for Hyprland / Omarchy with sticky notes and mini AI-terminal windows.**
 > Press `SUPER + SHIFT + Q` — notes and AI terminals slide in from the screen edges. Press it again — everything disappears and your normal desktop is completely clean. All sessions keep running in background tmux.

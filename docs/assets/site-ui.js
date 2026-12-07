@@ -5,10 +5,10 @@
   const QR_MAP = {
     apk: {
       img: "assets/qr-apk.svg",
-      title: "Free Android APK (2.3.1)",
+      title: "Free Android APK (2.4.0)",
       sub: "Every feature free forever. No trial, no Google Play Billing, SHA-256 verified.",
-      url: "https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk",
-      sha: "https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk.sha256",
+      url: "https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk",
+      sha: "https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk.sha256",
     },
     play: {
       img: "assets/qr-play.svg",

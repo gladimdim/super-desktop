@@ -4,11 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.3.0
+Current desktop release: 2.4.0
+
+SUPER DESKTOP 2.4.0 exposes live Local AI Monitor telemetry (Strata, llama.cpp, Ollama, vLLM, SGLang, LM Studio, LocalAI, and host GPU fallback) over bridge protocol 3, and Android GitHub APK 2.4.0 (23) adds selectable Local AI stats (`Status`, `Token speed`, `VRAM`, `GPU util`, `Total tokens`, `Prefix cache`, `KV cache`, `Requests`) to the top status grid alongside AI lab limits and token counts. Older PCs (`v2.3.0` and earlier) omit Local AI rows cleanly.
 
 SUPER DESKTOP 2.1.0 ships the Telegram Mini Web App over Tailscale with live Omarchy theme syncing, spam-free Forum Topics with instant Done output reports, terminal relaunch, and speech transcription endpoints. Android 2.3.0 (21) and SD Launcher 1.15.0 (121) add approval quick keys, harness-aware composer shortcuts, error-state cues, and terminal Relaunch (fresh or resume) for PC 2.1.0+.
 
