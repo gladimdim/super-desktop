@@ -1,4 +1,4 @@
-/* Syncs dark/light terminal mode (data-mode + sd-site-mode) across all pages. */
+/* Syncs dark/light theme (data-mode + sd-site-mode) across all subpages. */
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -12,15 +12,18 @@
     root.dataset.mode = "dark";
   }
 
+  var sunSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
+  var moonSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
   document.addEventListener("DOMContentLoaded", function () {
     var btn = document.getElementById("mode-toggle");
     if (!btn) return;
     function sync(mode) {
       root.dataset.mode = mode;
       var isLight = mode === "light";
-      btn.textContent = isLight ? "🌙" : "☀️";
+      btn.innerHTML = isLight ? moonSvg : sunSvg;
       btn.setAttribute("aria-pressed", String(isLight));
-      btn.title = isLight ? "Switch to dark terminal theme" : "Switch to white terminal theme";
+      btn.title = isLight ? "Switch to dark theme" : "Switch to light theme";
     }
     sync(root.dataset.mode === "light" ? "light" : "dark");
     btn.addEventListener("click", function () {

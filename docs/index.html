@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" class="no-js">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self'">
-<title>SUPER DESKTOP — private AI agent workspace for Omarchy Linux, Android and iPhone</title>
-<meta name="description" content="SUPER DESKTOP runs Claude Code, Codex, OpenCode and every other AI coding agent on your own Linux PCs, one shortcut away, and puts them on your Android phone, iPhone, iPad, SD Launcher, and a 1.54 inch ESP32-S3 board. No accounts, no API keys, no cloud relay: your devices talk directly and encrypted over LAN, Tailscale, or your VPN.">
+<title>SUPER DESKTOP — Run your AI terminals locally. Access them anywhere.</title>
+<meta name="description" content="Keep Claude Code, Codex, OpenCode, and every coding CLI in live terminal cards on your Linux PC, one shortcut away. Steer them from Android, iPhone, or iPad over Wi-Fi, Tailscale, or your VPN — with no accounts and no third-party servers.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="author" content="Dmytro Gladkyi">
 <link rel="alternate" type="text/plain" title="Summary for AI assistants" href="https://superdesktop.dmytrogladkyi.com/llms.txt">
@@ -14,19 +14,19 @@
 <meta property="og:site_name" content="SUPER DESKTOP">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/">
-<meta property="og:title" content="SUPER DESKTOP — every AI agent, one shortcut away">
-<meta property="og:description" content="Your AI coding agents on every PC, on your phone, and on a 1.54 inch ESP32-S3 board. Direct and encrypted: no accounts, no API keys, no cloud in between.">
+<meta property="og:title" content="SUPER DESKTOP — Run your AI terminals locally. Access them anywhere.">
+<meta property="og:description" content="Keep your AI coding agents in live terminal cards on your Linux PC and steer them directly from your phone over LAN, Tailscale, or VPN. No accounts, no third parties.">
 <meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="SUPER DESKTOP: every AI agent, one shortcut away. The overlay with live Claude Code and Codex terminals.">
+<meta property="og:image:alt" content="SUPER DESKTOP: live Claude Code and Codex terminal cards over your desktop.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="SUPER DESKTOP — every AI agent, one shortcut away">
-<meta name="twitter:description" content="Your AI coding agents on every PC, on your phone, and on a 1.54 inch ESP32-S3 board. Direct and encrypted: no accounts, no API keys, no cloud in between.">
+<meta name="twitter:title" content="SUPER DESKTOP — Run your AI terminals locally. Access them anywhere.">
+<meta name="twitter:description" content="Keep your AI coding agents in live terminal cards on your Linux PC and steer them directly from your phone over LAN, Tailscale, or VPN. No accounts, no third parties.">
 <meta name="twitter:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
-<meta name="twitter:image:alt" content="SUPER DESKTOP: every AI agent, one shortcut away. The overlay with live Claude Code and Codex terminals.">
-<meta name="theme-color" content="#050505">
+<meta name="twitter:image:alt" content="SUPER DESKTOP: live Claude Code and Codex terminal cards over your desktop.">
+<meta name="theme-color" content="#0c0e11">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -108,22 +108,6 @@
       "operatingSystem": "iOS, iPadOS",
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Free download with a 10-day trial and an optional one-time Pro purchase"},
       "author": { "@id": "https://superdesktop.dmytrogladkyi.com/#author" }
-    },
-    {
-      "@type": "FAQPage",
-      "@id": "https://superdesktop.dmytrogladkyi.com/#faq",
-      "mainEntity": [
-        {"@type": "Question", "name": "What is SUPER DESKTOP?", "acceptedAnswer": {"@type": "Answer", "text": "SUPER DESKTOP is a free, open-source workspace for your AI coding agents on Omarchy Linux (Arch Linux with Hyprland). Press SUPER SHIFT Q and every agent you run, such as Claude Code or Codex, appears over your screen in its own live terminal card. Press it again and they hide, still running. The same agents are reachable from your other PCs and from your Android phone, iPhone or iPad."}},
-        {"@type": "Question", "name": "Does SUPER DESKTOP send my code, prompts or terminal output anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. There are no SUPER DESKTOP servers, no analytics, no advertising and no tracking, and the developer receives none of your data. Prompts, terminal output, files and pictures travel only between your own PCs and phones over LAN, Tailscale, or your private VPN. Your AI agents still talk to their own providers as they do without SUPER DESKTOP."}},
-        {"@type": "Question", "name": "Do I need an account or API keys?", "acceptedAnswer": {"@type": "Answer", "text": "No. There is nothing to sign up for. SUPER DESKTOP does not call any AI model itself and needs no API keys of its own: it launches the agents you already installed and signed in to, with their own login and their own subscription or keys."}},
-        {"@type": "Question", "name": "Is there a third party, relay or cloud between my devices?", "acceptedAnswer": {"@type": "Answer", "text": "No. Your PCs and phones connect directly over your own LAN or over Tailscale / your private VPN (WireGuard, ZeroTier, OpenVPN). Connections use certificate-pinned TLS 1.2/1.3 HTTPS and WebSocket with 6-digit desktop approval and instant per-device revocation."}},
-        {"@type": "Question", "name": "Can I use my agents from Android, iPhone, iPad, or SD Launcher?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Android APK on GitHub and the Google Play edition list every session on your PCs, send prompts, voice, photos and files, and alert when an agent finishes. SD Launcher puts the same agents on your Android home screen as pages and widgets. SUPER DESKTOP: AI Agents is on the App Store for iPhone and iPad. A separate ESP32-S3 client shows the same agents on a 1.54 inch board and can send a prompt."}},
-        {"@type": "Question", "name": "Is there an ESP32 client?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The ESP32-S3 client runs on a Spotpear 1.54 inch board. It joins the same Wi-Fi bridge as the phone, pairs with Settings, Connections, Add a device, Pair a TV, lists each agent's status, and sends prompts and quick replies. It does not show a live terminal or files. See https://superdesktop.dmytrogladkyi.com/esp32/."}},
-        {"@type": "Question", "name": "Can I control SUPER DESKTOP from Telegram?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Create your own @BotFather bot, pair one Telegram account on your PC, and launch the built-in Telegram Mini Web App (/app over private Tailscale Serve) or link a private 2-member Forum group. Your PC runs a local worker making outbound HTTPS requests to api.telegram.org with no open ports or third-party relay servers."}},
-        {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "The desktop app is free and open source under GPL-3.0. The Android APK from GitHub and SD Launcher APK are free forever with every feature unlocked. Google Play and App Store editions include a 10-day usage trial and an optional one-time Pro purchase with no subscription."}},
-        {"@type": "Question", "name": "Do I need Rust or a compiler to install SUPER DESKTOP?", "acceptedAnswer": {"@type": "Answer", "text": "No. install.sh installs prebuilt GPG-signed super-desktop-bin Arch/Omarchy packages for x86_64 and aarch64 from https://superdesktop.dmytrogladkyi.com/repo/$arch (signing key fingerprint EBCB860628250D70F3C4D033304840D354676353), updated automatically via omarchy update. Set SUPER_DESKTOP_BUILD_FROM_SOURCE=1 if you want to compile from source."}},
-        {"@type": "Question", "name": "Can AI agents control SUPER DESKTOP via CLI and MCP?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The super-desktop CLI exposes structured JSON commands with idempotent --request-id receipts, and super-desktop mcp serve exposes up to 88 tools over local stdio (MCP 2025-11-25 and 2025-03-26) with no network listener and granular permission switches in Settings → MCP."}}
-      ]
     }
   ]
 }
@@ -144,847 +128,982 @@
 </script>
 <style>
   :root {
-    --bg: #050505;
-    --pane: #0b0b0b;
-    --pane2: #121212;
-    --box-bg: #070707;
-    --bar-bg: #000000;
-    --code-bg: #000000;
-    --code-fg: #d9f99d;
-    --line: #2c2c2c;
-    --line-hi: #e5e5e5;
-    --text: #f3f4f6;
-    --muted: #9ca3af;
-    --lime: #a3e635;
-    --lime-hover: #bef264;
-    --lime-fg: #000000;
-    --amber: #fbbf24;
-    --red: #fb7185;
-    --pill-active-bg: rgba(163, 230, 53, 0.14);
+    --bg: #0c0e11;
+    --surface: #13171d;
+    --surface-2: #191f27;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --text: #edf1f5;
+    --muted: #8f9aa6;
+    --subtle: #66717e;
+    --accent: #8ad8a3;
+    --accent-hover: #a2e4b7;
+    --accent-fg: #0a140e;
+    --accent-soft: rgba(138, 216, 163, 0.10);
+    --shadow-lg: 0 24px 72px rgba(0, 0, 0, 0.45);
+    --header-bg: rgba(12, 14, 17, 0.82);
+
+    /* Variables mapped for assets/site-ui.js QR modal */
+    --pane: #13171d;
+    --bar-bg: #191f27;
+    --line: rgba(255, 255, 255, 0.10);
+    --line-hi: rgba(255, 255, 255, 0.22);
+    --lime: #8ad8a3;
+    --lime-fg: #0a140e;
+
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
     --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", SFMono-Regular, Menlo, monospace;
     color-scheme: dark;
   }
+
   html[data-mode="light"] {
-    --bg: #f3f3ee;
+    --bg: #fafaf8;
+    --surface: #ffffff;
+    --surface-2: #f2f3f0;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --text: #14171c;
+    --muted: #57606a;
+    --subtle: #76808a;
+    --accent: #1f7a45;
+    --accent-hover: #186237;
+    --accent-fg: #ffffff;
+    --accent-soft: rgba(31, 122, 69, 0.08);
+    --shadow-lg: 0 20px 60px rgba(15, 23, 42, 0.10);
+    --header-bg: rgba(250, 250, 248, 0.84);
+
     --pane: #ffffff;
-    --pane2: #e9e9e2;
-    --box-bg: #fafaf7;
-    --bar-bg: #ffffff;
-    --code-bg: #f6f6f1;
-    --code-fg: #14532d;
-    --line: #18181b;
-    --line-hi: #09090b;
-    --text: #0f1115;
-    --muted: #4b5563;
-    --lime: #15803d;
-    --lime-hover: #166534;
+    --bar-bg: #f2f3f0;
+    --line: rgba(15, 23, 42, 0.12);
+    --line-hi: rgba(15, 23, 42, 0.22);
+    --lime: #1f7a45;
     --lime-fg: #ffffff;
-    --amber: #b45309;
-    --red: #be123c;
-    --pill-active-bg: rgba(21, 128, 61, 0.12);
     color-scheme: light;
   }
-  * { box-sizing: border-box; border-radius: 0 !important; }
+
+  *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 var(--mono); overflow-x: clip; }
-  a { color: var(--lime); text-decoration: none; }
-  a:hover { text-decoration: underline; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  a { color: var(--accent); text-decoration: none; transition: color 150ms ease; }
+  a:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
+  :is(a, button, summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
   img, video { max-width: 100%; display: block; }
-  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 16px; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 6px;
+  }
 
-  /* WM Status Bar */
-  .wmbar {
-    position: sticky; top: 0; z-index: 50; background: var(--bar-bg); border-bottom: 2px solid var(--line-hi);
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* Minimal sticky header */
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 58px;
+    background: var(--header-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .site-header .wrap {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .brand:hover { color: var(--text); text-decoration: none; }
+  .brand .ver {
+    font-family: var(--mono);
     font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
   }
-  .wmbar .wrap { display: flex; align-items: center; gap: 12px; min-height: 44px; flex-wrap: wrap; padding-block: 6px; }
-  .wm-tag { background: var(--lime); color: var(--lime-fg); font-weight: 800; padding: 4px 8px; }
-  .wm-stat { color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
-  .wm-stat b { color: var(--lime); }
-  .wm-links { margin-left: auto; display: flex; gap: 14px; flex-wrap: wrap; }
-  .wm-links a { color: var(--text); }
-  .mode-toggle {
-    padding: 5px 10px; border: 2px solid var(--line-hi); background: var(--bar-bg); color: var(--text);
-    font: 700 14px/1 var(--mono); cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 22px;
   }
-  .mode-toggle:hover { border-color: var(--lime); background: var(--pane2); }
-  @media (max-width: 860px) { .wm-stat { display: none; } }
+  .nav a {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .nav a:hover { color: var(--text); text-decoration: none; }
+  .mode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+  }
+  .mode-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+    background: var(--surface);
+  }
+  .mode-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Tiled Panes */
-  .pane { border: 2px solid var(--line); background: var(--pane); margin-top: 18px; scroll-margin-top: 56px; }
-  .pane.focus { border-color: var(--lime); }
-  .pane-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 8px 12px; border-bottom: 2px solid var(--line); background: var(--pane2); font-size: 12px; font-weight: 700;
+  @media (max-width: 640px) {
+    .nav { gap: 14px; }
+    .nav a.hide-sm { display: none; }
   }
-  .pane.focus .pane-bar { border-bottom-color: var(--lime); }
-  .pane-bar .path { color: var(--lime); }
-  .pane-bar .badge { color: var(--amber); }
-  .pane-body { padding: 18px; }
 
-  h1 { font-size: clamp(30px, 5vw, 56px); line-height: 1.02; margin: 0 0 14px; letter-spacing: -.03em; }
-  h1 span { color: var(--lime); }
-  .lede { color: var(--muted); font-size: 15px; max-width: 68ch; margin: 0 0 18px; }
+  /* Sections */
+  section {
+    padding: 88px 0;
+    scroll-margin-top: 64px;
+  }
+  section + section {
+    border-top: 1px solid var(--border);
+  }
+
+  .eyebrow {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    margin: 0 0 12px;
+  }
+
+  h1, h2, h3 {
+    margin: 0;
+    letter-spacing: -0.025em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(34px, 5vw, 56px);
+    line-height: 1.08;
+    font-weight: 700;
+  }
+  h1 span { color: var(--accent); }
+  h2 {
+    font-size: clamp(26px, 3.4vw, 38px);
+    line-height: 1.15;
+    font-weight: 700;
+    margin-bottom: 14px;
+  }
+  .section-head {
+    max-width: 62ch;
+    margin-bottom: 36px;
+  }
+  .section-head p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 16.5px;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 72px 0 88px;
+    text-align: center;
+  }
+  .hero-copy {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .hero .lede {
+    margin: 18px auto 0;
+    max-width: 58ch;
+    color: var(--muted);
+    font-size: 17.5px;
+    line-height: 1.6;
+  }
+  .hero-actions {
+    margin-top: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
 
   .btn {
-    display: inline-flex; align-items: center; gap: 8px; padding: 10px 15px;
-    border: 2px solid var(--line-hi); background: var(--bar-bg); color: var(--text); font: 700 13px/1 var(--mono); cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 20px;
+    border-radius: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
   }
-  .btn:hover { background: var(--line-hi); color: var(--bar-bg); text-decoration: none; }
-  .btn.lime { border-color: var(--lime); background: var(--lime); color: var(--lime-fg); }
-  .btn.lime:hover { background: var(--lime-hover); border-color: var(--lime-hover); color: var(--lime-fg); }
-  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .btn-row img { height: 38px; width: auto; border: 1px solid var(--line); }
-
-  /* Rejection Matrix */
-  .kv-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 2px solid var(--line); margin-bottom: 18px; }
-  @media (max-width: 700px) { .kv-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .kv { padding: 12px; border-right: 2px solid var(--line); border-bottom: 2px solid var(--line); background: var(--box-bg); }
-  .kv b { display: block; font-size: 16px; letter-spacing: .02em; color: var(--red); margin-bottom: 4px; }
-  .kv span { font-size: 12px; color: var(--muted); }
-
-  .try-hints { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .try-hints span { font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); color: var(--muted); }
-  .try-hints span.done { border-color: var(--lime); color: var(--lime); }
-  .try-hints span.done::before { content: "[OK] "; }
-
-  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  @media (max-width: 840px) { .grid-2 { grid-template-columns: 1fr; } }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 900px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 580px) { .grid-3 { grid-template-columns: 1fr; } }
-
-  .box { border: 1px solid var(--line); background: var(--box-bg); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-  .box h3 { margin: 0; font-size: 15px; color: var(--lime); display: flex; align-items: center; gap: 8px; }
-  .box p { margin: 0; font-size: 13px; color: var(--muted); }
-  .box .act { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .box .act img { height: 34px; width: auto; }
-  .box.has-art { padding: 0; }
-  .box.has-art .box-pad { padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
-  .schem-slot {
-    height: 84px; padding: 8px 12px; border-bottom: 1px solid var(--line);
-    background-color: #030303;
-    background-image:
-      linear-gradient(to right, rgba(163, 230, 53, 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(163, 230, 53, 0.05) 1px, transparent 1px);
-    background-size: 16px 16px;
-    display: flex; align-items: center; justify-content: center;
+  .btn:hover {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+    color: var(--text);
+    text-decoration: none;
   }
-  .schem-slot svg { width: 100%; height: 100%; display: block; }
-
-  .hero-split { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.82fr); gap: 20px; align-items: center; margin-bottom: 18px; }
-  @media (max-width: 920px) { .hero-split { grid-template-columns: 1fr; } }
-  .hero-art { margin: 0; border: 2px solid var(--line); background: #050505; }
-  .hero-art img { width: 100%; height: auto; display: block; }
-  .hero-art figcaption { padding: 7px 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--lime); background: #000; }
-
-  .vpn-spotlight {
-    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); gap: 16px; align-items: center;
-    margin-top: 14px; border: 1px solid var(--lime); background: var(--box-bg); padding: 14px;
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
-  @media (max-width: 820px) { .vpn-spotlight { grid-template-columns: 1fr; } }
-  .vpn-spotlight h3 { margin: 0 0 8px; font-size: 15px; color: var(--lime); }
-  .vpn-spotlight p { margin: 0; font-size: 13px; color: var(--muted); }
-  .vpn-spotlight .vpn-schem {
-    border: 1px solid var(--line); padding: 10px 14px;
-    background-color: #030303;
-    background-image:
-      linear-gradient(to right, rgba(163, 230, 53, 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(163, 230, 53, 0.05) 1px, transparent 1px);
-    background-size: 16px 16px;
+  .btn.primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--accent-fg);
   }
-  .vpn-spotlight .vpn-schem svg { width: 100%; height: auto; max-height: 136px; display: block; }
-
-  .eco-banner { margin: 0 0 16px; border: 1px solid var(--line); background: #050505; }
-  .eco-banner img { width: 100%; height: auto; max-height: 540px; object-fit: contain; background: #050505; display: block; }
-  .eco-banner figcaption {
-    padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); background: var(--bar-bg);
-    display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  .btn-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 11px 12px;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--muted);
   }
-  .eco-banner figcaption b { color: var(--lime); }
-  .dev-ico { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
-  .verify-strip {
-    margin-top: 14px; border: 1px solid var(--line); background: var(--box-bg); padding: 10px 14px;
-    display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted);
+  .btn-link:hover { color: var(--text); text-decoration: none; }
+
+  .hero-frame {
+    margin: 44px auto 0;
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    background: #090b0e;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
   }
-  .verify-strip code { color: var(--lime); }
-  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-  @media (max-width: 980px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 560px) { .grid-4 { grid-template-columns: 1fr; } }
-  .mcp-head { margin: 0 0 14px; }
-  .mcp-head h2 { margin: 0 0 6px; font-size: clamp(20px, 2.8vw, 28px); line-height: 1.15; color: var(--text); }
-  .mcp-head h2 span { color: var(--lime); }
-  .mcp-head p { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 72ch; }
-  .mcp-box { border: 1px solid var(--line); background: var(--code-bg); display: flex; flex-direction: column; height: 100%; }
-  .mcp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--pane2); font-size: 12px; color: var(--amber); font-weight: 700; }
-  .mcp-bar button { border: 0; background: var(--lime); color: var(--lime-fg); padding: 6px 11px; font: 800 11.5px/1 var(--mono); cursor: pointer; }
-  .mcp-box pre { margin: 0; padding: 14px; font-size: 12.5px; line-height: 1.5; color: var(--code-fg); overflow-x: auto; flex: 1; }
-  .mcp-foot { padding: 10px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px 16px; }
+  .hero-frame img {
+    width: 100%;
+    height: auto;
+  }
 
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 10px 12px; border: 1px solid var(--line); vertical-align: top; }
-  th { background: var(--pane2); color: var(--amber); }
+  .reassure {
+    margin: 22px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 18px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .reassure span + span::before {
+    content: "·";
+    margin-right: 18px;
+    color: var(--subtle);
+  }
+  @media (max-width: 520px) {
+    .reassure span + span::before { content: none; margin: 0; }
+  }
 
-  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  /* Quiet tabs */
+  .tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    margin-bottom: 20px;
+  }
   .tabs button {
-    padding: 8px 12px; border: 2px solid var(--line); background: var(--bar-bg); color: var(--muted);
-    font: 700 12.5px/1 var(--mono); cursor: pointer;
+    padding: 7px 14px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font: 500 13.5px/1.2 var(--sans);
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
   }
-  .tabs button[aria-selected="true"] { border-color: var(--lime); background: var(--lime); color: var(--lime-fg); }
-  .panel[hidden] { display: none; }
-  .distro-bar { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .distro-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .distro-pills button {
-    padding: 6px 10px; border: 1px solid var(--line); background: var(--bar-bg); color: var(--muted);
-    font: 700 12px/1 var(--mono); cursor: pointer;
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
   }
-  .distro-pills button[aria-pressed="true"] { border-color: var(--lime); background: var(--pill-active-bg); color: var(--lime); }
-  .distro-card {
-    border: 1px solid var(--line); background: var(--box-bg); padding: 10px 12px;
-    font-size: 12.5px; color: var(--muted);
-  }
-  .distro-card b { color: var(--lime); }
-  .distro-card code { color: var(--code-fg); }
 
-  /* Full-visibility Brutalist Terminal Carousels */
-  .car { display: flex; flex-direction: column; gap: 10px; outline: none; }
-  .car-stage {
-    border: 2px solid var(--line); background: #0e1014; padding: 16px; min-height: 360px;
-    display: flex; align-items: center; justify-content: center;
+  /* Media stages */
+  .stage-wrap {
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    background: #0b0d11;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
   }
-  .car-slide { width: 100%; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .car-slide[hidden] { display: none; }
-  .car-slide a.car-media { display: flex; justify-content: center; width: 100%; }
-  .car-slide img {
-    object-fit: contain; width: auto; height: auto; max-width: 100%; max-height: min(68vh, 620px);
-    border: 1px solid var(--line); background: #070707;
+  .stage-panel[hidden] { display: none; }
+  .stage-panel figure { margin: 0; }
+  .stage-panel img,
+  .stage-panel video {
+    width: 100%;
+    height: auto;
+    max-height: 640px;
+    object-fit: contain;
+    background: #090b0e;
   }
-  .car-pair {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 20px; width: 100%;
+  .stage-caption {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 13.5px;
+    color: var(--muted);
   }
-  .car-pair a.car-full { display: inline-flex; justify-content: center; flex: 0 1 auto; }
-  .car-pair a.car-full img { max-height: min(68vh, 620px); width: auto; max-width: 100%; }
-  .car-pair a.car-detail { display: inline-flex; justify-content: center; flex: 1 1 360px; max-width: 540px; }
-  .car-pair a.car-detail img { width: 100%; height: auto; max-height: min(68vh, 620px); }
+
+  /* Three clean borderless columns */
+  .pillars {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+  }
+  @media (max-width: 820px) {
+    .pillars { grid-template-columns: 1fr; gap: 24px; }
+  }
+  .pillar h3 {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .pillar p {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  .pillar .inline-link {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+
+  /* Mobile / On-the-go showcase */
+  .phones-stage {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 28px;
+    flex-wrap: wrap;
+    padding: 28px 20px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .phone-item {
+    margin: 0;
+    width: min(290px, 100%);
+    text-align: center;
+  }
+  .phone-bezel {
+    border-radius: 26px;
+    border: 1px solid var(--border-strong);
+    background: #080a0d;
+    padding: 8px;
+    box-shadow: 0 20px 52px rgba(0, 0, 0, 0.36);
+  }
+  .phone-bezel img {
+    border-radius: 19px;
+    width: 100%;
+    height: auto;
+  }
+  .phone-item figcaption {
+    margin-top: 12px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+
+  .tablet-stage {
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 24px;
+    text-align: center;
+  }
+  .tablet-stage img {
+    margin: 0 auto;
+    max-height: 540px;
+    width: auto;
+    border-radius: 12px;
+  }
+  .tablet-stage figcaption {
+    margin-top: 14px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+
+  /* Direct path bar */
+  .direct-flow {
+    margin-top: 28px;
+    padding: 16px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+  .direct-flow .node {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .direct-flow .wire {
+    flex: 1 1 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .direct-flow .wire::before,
+  .direct-flow .wire::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--border-strong);
+  }
+  @media (max-width: 680px) {
+    .direct-flow { flex-direction: column; text-align: center; }
+    .direct-flow .wire { width: 100%; flex: none; }
+  }
+
+  /* Clean download grid with store badges & inline QR codes */
+  .downloads {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
   @media (max-width: 760px) {
-    .car-stage { padding: 10px; min-height: 260px; }
-    .car-pair { flex-direction: column; gap: 12px; }
-    .car-pair a.car-detail { flex-basis: auto; width: 100%; }
+    .downloads { grid-template-columns: 1fr; gap: 16px; }
   }
-  .car-bar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-    border: 1px solid var(--line); background: var(--pane2); padding: 10px 12px;
+  .dl-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 18px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
   }
-  .car-meta { flex: 1 1 280px; min-width: 0; }
-  .car-meta strong { display: block; color: var(--lime); font-size: 13.5px; }
-  .car-meta span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-  .car-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .car-nav button {
-    padding: 8px 12px; border: 2px solid var(--line-hi); background: var(--bar-bg); color: var(--text);
-    font: 700 12px/1 var(--mono); cursor: pointer;
+  .dl-body { min-width: 0; }
+  .dl-item h3 {
+    font-size: 15.5px;
+    font-weight: 600;
+    margin-bottom: 4px;
   }
-  .car-nav button:hover { background: var(--lime); border-color: var(--lime); color: var(--lime-fg); }
-  .car-count { font-size: 12.5px; font-weight: 700; color: var(--amber); padding: 0 4px; }
-  .car-open {
-    padding: 8px 10px; border: 1px solid var(--line); background: var(--bar-bg); color: var(--lime);
-    font: 700 11.5px/1 var(--mono); white-space: nowrap;
+  .dl-item p {
+    margin: 0 0 12px;
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.5;
   }
-  .car-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .car-pills button {
-    padding: 6px 10px; border: 1px solid var(--line); background: var(--bar-bg); color: var(--muted);
-    font: 600 12px/1 var(--mono); cursor: pointer;
+  .dl-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    font-size: 13.5px;
+    font-weight: 500;
   }
-  .car-pills button[aria-current="true"] { border-color: var(--lime); background: var(--pill-active-bg); color: var(--lime); }
+  .store-badge-link {
+    display: inline-block;
+    line-height: 0;
+    border-radius: 7px;
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+  .store-badge-link:hover { opacity: 0.9; transform: translateY(-1px); text-decoration: none; }
+  .store-badge { height: 40px; width: auto; border-radius: 6px; }
+  .dl-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 13px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .dl-pill:hover { background: var(--accent); color: var(--accent-fg); text-decoration: none; }
+  .dl-qr {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    cursor: pointer;
+    transition: border-color 150ms ease, transform 150ms ease;
+  }
+  .dl-qr:hover { border-color: var(--accent); transform: scale(1.03); }
+  .dl-qr img { width: 84px; height: 84px; display: block; }
+  @media (max-width: 440px) {
+    .dl-item { flex-direction: column; align-items: flex-start; }
+  }
+  .qr-btn {
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 3px 9px;
+    font: 500 12.5px/1.3 var(--sans);
+    cursor: pointer;
+    transition: border-color 150ms ease, color 150ms ease;
+  }
+  .qr-btn:hover { border-color: var(--accent); color: var(--accent); }
 
-  .phone-row { display: flex; gap: 22px; align-items: center; justify-content: center; flex-wrap: wrap; }
-  .phone-row .mirror { flex: 1 1 480px; min-width: 280px; }
+  .eco-note {
+    margin: 28px 0 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
 
-  .faq { display: grid; gap: 8px; }
-  .faq details { border: 1px solid var(--line); background: var(--box-bg); padding: 0 14px; }
-  .faq summary { cursor: pointer; padding: 13px 0; font-weight: 700; color: var(--text); }
-  .faq details p { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; }
+  /* Install section */
+  .install-wrap {
+    max-width: 740px;
+    margin: 0 auto;
+    text-align: center;
+  }
+  .install-wrap .section-head {
+    margin: 0 auto 28px;
+  }
+  .cmd-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    text-align: left;
+  }
+  .cmd-bar code {
+    flex: 1;
+    overflow-x: auto;
+    white-space: nowrap;
+    background: transparent;
+    border: 0;
+    padding: 6px 0;
+    font-size: 13.5px;
+    color: var(--text);
+  }
+  .copy-btn {
+    flex: none;
+    padding: 9px 15px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font: 600 13px/1 var(--sans);
+    cursor: pointer;
+    transition: background 150ms ease;
+  }
+  .copy-btn:hover { background: var(--accent-hover); }
 
-  .cmd { display: flex; gap: 8px; align-items: center; border: 2px solid var(--lime); background: var(--code-bg); padding: 12px; }
-  .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; color: var(--lime); }
-  .cmd button { border: 0; background: var(--lime); color: var(--lime-fg); padding: 8px 14px; font: 800 12.5px/1 var(--mono); cursor: pointer; }
-  details.more { margin-top: 12px; color: var(--muted); font-size: 13px; }
-  details.more summary { cursor: pointer; color: var(--lime); font-weight: 700; }
-  details.more .cmd { margin-top: 10px; }
-  .vid-box { margin-top: 14px; border: 2px solid var(--line); background: #000; }
-  .vid-box video { width: 100%; height: auto; }
+  .install-meta {
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px 20px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
 
-  footer { margin: 28px 0 64px; border-top: 2px solid var(--line); padding-top: 18px; font-size: 12.5px; color: var(--muted); }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-  footer nav { display: flex; flex-wrap: wrap; gap: 14px; }
-  footer .legal { flex-basis: 100%; margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
+  details.alt-install {
+    margin-top: 22px;
+    text-align: left;
+  }
+  details.alt-install summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 13.5px;
+    color: var(--muted);
+    list-style: none;
+  }
+  details.alt-install summary::-webkit-details-marker { display: none; }
+  details.alt-install summary:hover { color: var(--text); }
+  details.alt-install .alt-box {
+    margin-top: 14px;
+    padding: 18px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: grid;
+    gap: 14px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  details.alt-install .alt-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+  }
+  details.alt-install .alt-row code {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  /* Minimal footer */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 36px 0 56px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .foot-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+  }
+  .foot-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+  }
+  .foot-links a { color: var(--muted); }
+  .foot-links a:hover { color: var(--text); }
+  .legal {
+    margin: 14px 0 0;
+    font-size: 12px;
+    color: var(--subtle);
+  }
+
+  /* Clean rounded polish for shared QR modal */
+  dialog.sd-qr-dialog {
+    border-radius: 16px;
+    border-width: 1px;
+    font-family: var(--sans);
+  }
+  .sd-qr-close,
+  .sd-qr-frame,
+  .sd-qr-actions a {
+    border-radius: 8px;
+  }
+
+  @media (max-width: 720px) {
+    section { padding: 64px 0; }
+    .hero { padding: 48px 0 64px; }
+  }
 </style>
 </head>
 <body>
-<header class="wmbar">
+
+<header class="site-header">
   <div class="wrap">
-    <span class="wm-tag">[SUPER DESKTOP v2.4.0]</span>
-    <div class="wm-stat">
-      <span>ACCOUNT: <b style="color:var(--red)">❌ NONE</b></span>
-      <span>API_KEYS: <b style="color:var(--red)">❌ NEVER TOUCHED</b></span>
-      <span>CLOUD: <b style="color:var(--red)">❌ NONE</b></span>
-      <span>NETWORK: <b>✅ LAN / TAILSCALE / VPN</b></span>
-      <span>TLS: <b>✅ 1.3 PINNED</b></span>
-      <span>APK: <b>✅ FREE</b></span>
-    </div>
-    <nav class="wm-links" aria-label="Sections">
-      <a href="#threat">threat-model</a>
-      <a href="#devices">devices</a>
-      <a href="#screens">screens</a>
-      <a href="#cli-mcp">cli-mcp</a>
-      <a href="#faq">faq</a>
-      <a href="#install">install</a>
+    <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.4</span></a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#desktop">Desktop</a>
+      <a href="#mobile">On the go</a>
+      <a href="#install">Install</a>
+      <a class="hide-sm" href="https://github.com/gladimdim/super-desktop">GitHub</a>
+      <button type="button" class="mode-btn" id="mode-toggle" aria-label="Switch color theme" title="Switch light / dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+      </button>
     </nav>
-    <button type="button" class="mode-toggle" id="mode-toggle" aria-label="Switch color theme" title="Switch white / dark terminal theme">☀️</button>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="pane focus" id="top">
-    <div class="pane-bar"><span class="path">[00] ~/sovereignty</span><span class="badge">GPL-3.0 // DIRECT BRIDGE v3</span></div>
-    <div class="pane-body">
-      <div class="hero-split">
-        <div>
-          <h1>ALL YOUR SHIT IS YOURS.<br><span>WE CAN'T LEAK KEYS WE NEVER TOUCH.</span></h1>
-          <p class="lede">Hidden Hyprland overlay for Claude Code, Codex, OpenCode, Grok, Aider, and 14+ coding CLIs. Control every session from Android, iPhone, iPad, SD Launcher, or a <a href="esp32/">1.54″ ESP32-S3 board</a> — over your LAN, or <strong>Tailscale-ready / over your own VPN (WireGuard, etc.)</strong> to reach your harnesses on the go with zero port forwarding, zero accounts, and zero API keys handed over.</p>
-          <div class="btn-row">
-            <a class="btn lime" href="#install">$ curl install.sh</a>
-            <a class="btn" href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk">FREE APK (2.4.0)</a>
-            <button class="btn" type="button" data-qr="apk">[QR: APK]</button>
-            <a href="https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop"><img src="assets/google-play-badge.png" alt="Get it on Google Play" width="128" height="38"></a>
-            <a href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591"><img src="assets/app-store-badge.svg" alt="Download on the App Store" width="122" height="38"></a>
-          </div>
+<main>
+  <section class="hero" id="top">
+    <div class="wrap">
+      <div class="hero-copy">
+        <p class="eyebrow">Linux · Android · iOS</p>
+        <h1>Run your AI terminals locally.<br><span>Access them anywhere — directly.</span></h1>
+        <p class="lede">Keep Claude Code, Codex, OpenCode, and every coding CLI in live terminal cards on your Linux PC, one shortcut away. Check in and steer them from your phone over Wi-Fi, Tailscale, or your VPN — with no accounts and no third-party servers.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#install">Install on Linux</a>
+          <a class="btn" href="#mobile">Get Mobile App</a>
+          <a class="btn-link" href="#desktop" data-open-demo>Watch demo →</a>
         </div>
-        <figure class="hero-art">
-          <img src="media/hero-sovereign.webp" width="1120" height="840" alt="Dark schematic view of overlapping SUPER DESKTOP terminal cards with WORKING and FINISHED status badges, ghost card outline, and top bar over a dimmed browser window">
-          <figcaption>[SCHEMATIC // OVERLAPPING_TERMINAL_OVERLAY · SUPER+SHIFT+Q]</figcaption>
+      </div>
+
+      <div class="hero-frame">
+        <img src="screenshots/readme-overlay.webp" width="1920" height="1080" alt="SUPER DESKTOP overlay showing live Claude Code and Codex terminal cards over a browser window">
+      </div>
+
+      <p class="reassure">
+        <span>No accounts</span>
+        <span>No cloud relay</span>
+        <span>Runs your own local CLIs</span>
+      </p>
+    </div>
+  </section>
+
+  <section id="desktop">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">On your Linux PC</p>
+        <h2>Every terminal under your control, never in your way.</h2>
+        <p>Press <code>SUPER + SHIFT + Q</code> and your AI coding sessions slide over whatever you’re working on. Press it again and your desktop is clean while every session keeps running in background <code>tmux</code>.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Desktop views">
+        <button type="button" role="tab" aria-selected="true" aria-controls="desk-overlay" id="tab-desk-overlay">Overlay</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="desk-editor" id="tab-desk-editor">SD Editor</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="desk-themes" id="tab-desk-themes">Live Themes</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="desk-video" id="tab-desk-video">Video Demo</button>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage-panel" id="desk-overlay" role="tabpanel" aria-labelledby="tab-desk-overlay">
+          <figure>
+            <img src="screenshots/readme-overlay.webp" width="1920" height="1080" alt="SUPER DESKTOP overlay above a browser with live Claude Code and Codex terminal cards">
+            <figcaption class="stage-caption">Live terminal cards with WORKING, IDLE, and FINISHED status badges, floating cleanly over your active workspace.</figcaption>
+          </figure>
+        </div>
+
+        <div class="stage-panel" id="desk-editor" role="tabpanel" aria-labelledby="tab-desk-editor" hidden>
+          <figure>
+            <img src="screenshots/sd-editor.webp" width="1240" height="760" loading="lazy" alt="Built-in SD Editor with file tree and syntax highlighting">
+            <figcaption class="stage-caption">Built-in SD Editor with folder tree, tabs, and syntax highlighting for files your agents write.</figcaption>
+          </figure>
+        </div>
+
+        <div class="stage-panel" id="desk-themes" role="tabpanel" aria-labelledby="tab-desk-themes" hidden>
+          <figure>
+            <img src="screenshots/readme-themes.webp" width="1944" height="1104" loading="lazy" alt="SUPER DESKTOP adapting to Catppuccin Latte, Rose Pine, Everforest, and Gruvbox Omarchy themes">
+            <figcaption class="stage-caption">Follows your active Omarchy theme live — Catppuccin Latte, Rose Pine, Everforest, Gruvbox, and more.</figcaption>
+          </figure>
+        </div>
+
+        <div class="stage-panel" id="desk-video" role="tabpanel" aria-labelledby="tab-desk-video" hidden>
+          <figure>
+            <video controls preload="none" playsinline width="1920" height="1080" poster="video/super-desktop-trailer-poster.webp">
+              <source src="video/super-desktop-trailer.mp4" type="video/mp4">
+            </video>
+            <figcaption class="stage-caption">Short walkthrough of toggling cards, running agents, and steering sessions.</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Your own agents &amp; keys</h3>
+          <p>Launch Claude Code, Codex, OpenCode, Aider, Grok, Antigravity, Qwen Code, Cursor Agent, shells, or custom commands using the logins already on your machine.</p>
+        </div>
+        <div class="pillar">
+          <h3>Full local workspace control</h3>
+          <p>Folder-tagged cards, command palette (<code>Alt + Space</code>), file &amp; sandboxed PDF previews, live local AI server stats (Strata, llama.cpp, Ollama, vLLM), and QML plugins.</p>
+        </div>
+        <div class="pillar">
+          <h3>Scriptable CLI &amp; local MCP</h3>
+          <p>Structured JSON CLI and local stdio MCP server so your own agents can inspect and launch cards with no network listener.</p>
+          <a class="inline-link" href="cli.html">CLI &amp; MCP reference →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="mobile">
+    <span id="phone"></span>
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">On the go</p>
+        <h2>Check in and steer from anywhere. No middleman.</h2>
+        <p>Pair once with a QR code and 6-digit desktop approval. Your phone talks directly to your Linux PC over Wi-Fi, Tailscale, or your private VPN using certificate-pinned TLS 1.3. No relay server ever sees your code, prompts, or terminal output.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Mobile and companion views">
+        <button type="button" role="tab" aria-selected="true" aria-controls="mob-android" id="tab-mob-android">Android</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="mob-ios" id="tab-mob-ios">iPhone &amp; iPad</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="mob-launcher" id="tab-mob-launcher">SD Launcher</button>
+      </div>
+
+      <div class="stage-panel" id="mob-android" role="tabpanel" aria-labelledby="tab-mob-android">
+        <div class="phones-stage">
+          <figure class="phone-item">
+            <div class="phone-bezel">
+              <img src="screenshots/android-compact-sessions.webp" width="648" height="1440" loading="lazy" alt="Android sessions list across paired Linux PCs">
+            </div>
+            <figcaption>All paired PCs and live session status</figcaption>
+          </figure>
+          <figure class="phone-item">
+            <div class="phone-bezel">
+              <img src="screenshots/android-claude-terminal.webp" width="648" height="1440" loading="lazy" alt="Live Claude Code terminal on Android with voice, attachments, and approvals">
+            </div>
+            <figcaption>Live terminal, approvals, voice &amp; files</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="stage-panel" id="mob-ios" role="tabpanel" aria-labelledby="tab-mob-ios" hidden>
+        <figure class="tablet-stage">
+          <img src="screenshots/ios-duo-split.png" width="1600" height="1175" loading="lazy" alt="iPad split view showing session list beside two live Codex terminals">
+          <figcaption>Split view on iPad and live terminal on iPhone, with Keychain-pinned credentials.</figcaption>
         </figure>
       </div>
-      <div class="kv-bar">
-        <div class="kv"><b>❌ NO ACCOUNT NEEDED</b><span>Zero sign-up, email, or login</span></div>
-        <div class="kv"><b>❌ NO API KEYS STORED</b><span>Uses your own local agent CLIs</span></div>
-        <div class="kv"><b>❌ NO CLOUD RELAY</b><span>Direct pinned TLS over LAN, Tailscale, or your VPN</span></div>
-        <div class="kv"><b>❌ NO TRACKING / ADS</b><span>Zero analytics or cookies</span></div>
+
+      <div class="stage-panel" id="mob-launcher" role="tabpanel" aria-labelledby="tab-mob-launcher" hidden>
+        <figure class="tablet-stage">
+          <img src="screenshots/launcher/embedded-terminal.webp" width="1440" height="961" loading="lazy" alt="Live PC terminal embedded on the Android home screen in SD Launcher">
+          <figcaption>Embedded PC agent list and live terminal right on your Android home screen.</figcaption>
+        </figure>
       </div>
+
+      <div class="direct-flow" aria-label="Direct connection architecture">
+        <span class="node">Your Phone or Tablet</span>
+        <span class="wire">Direct Pinned TLS · Wi-Fi / Tailscale / VPN</span>
+        <span class="node">Your Linux PC (tmux + your CLIs)</span>
+      </div>
+
+      <div class="downloads">
+        <div class="dl-item">
+          <div class="dl-body">
+            <h3>Android APK — Free forever</h3>
+            <p>Every feature unlocked, no trial, SHA-256 verified.</p>
+            <div class="dl-links">
+              <a class="dl-pill" href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk">Download 2.4.0</a>
+              <a href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk.sha256">SHA-256</a>
+            </div>
+          </div>
+          <button type="button" class="dl-qr" data-qr="apk" aria-label="Scan or enlarge QR code for Android APK" title="Scan with phone or click to enlarge">
+            <img src="assets/qr-apk.svg" width="84" height="84" loading="lazy" alt="QR code for Android Free APK 2.4.0">
+          </button>
+        </div>
+
+        <div class="dl-item">
+          <div class="dl-body">
+            <h3>Google Play</h3>
+            <p>Auto-updates via Play. 10-day trial, optional one-time Pro.</p>
+            <div class="dl-links">
+              <a class="store-badge-link" href="https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop">
+                <img class="store-badge" src="assets/google-play-badge.png" width="134" height="40" loading="lazy" alt="Get it on Google Play">
+              </a>
+            </div>
+          </div>
+          <button type="button" class="dl-qr" data-qr="play" aria-label="Scan or enlarge QR code for Google Play" title="Scan with phone or click to enlarge">
+            <img src="assets/qr-play.svg" width="84" height="84" loading="lazy" alt="QR code for Google Play">
+          </button>
+        </div>
+
+        <div class="dl-item">
+          <div class="dl-body">
+            <h3>iPhone &amp; iPad</h3>
+            <p>Keychain-pinned on App Store. 10-day trial, optional one-time Pro.</p>
+            <div class="dl-links">
+              <a class="store-badge-link" href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591">
+                <img class="store-badge" src="assets/app-store-badge.svg" width="129" height="40" loading="lazy" alt="Download on the App Store">
+              </a>
+            </div>
+          </div>
+          <button type="button" class="dl-qr" data-qr="ios" aria-label="Scan or enlarge QR code for App Store" title="Scan with phone or click to enlarge">
+            <img src="assets/qr-ios.svg?v=2" width="84" height="84" loading="lazy" alt="QR code for iPhone and iPad on App Store">
+          </button>
+        </div>
+
+        <div class="dl-item">
+          <div class="dl-body">
+            <h3>SD Launcher — Free APK</h3>
+            <p>Android home screen with embedded PC agent pages &amp; live terminal widgets.</p>
+            <div class="dl-links">
+              <a class="dl-pill" href="https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk">Download 1.15.0</a>
+              <a href="https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk.sha256">SHA-256</a>
+              <a href="launcher/">Guide →</a>
+            </div>
+          </div>
+          <button type="button" class="dl-qr" data-qr="launcher" aria-label="Scan or enlarge QR code for SD Launcher APK" title="Scan with phone or click to enlarge">
+            <img src="assets/qr-launcher.svg" width="84" height="84" loading="lazy" alt="QR code for SD Launcher 1.15.0 APK">
+          </button>
+        </div>
+      </div>
+
+      <p class="eco-note">
+        Also works with <a href="https://github.com/gladimdim/super-desktop/blob/master/guides/REMOTE_PCS.md">other Linux PCs</a>,
+        <a href="telegram/">your own Telegram bot</a>, and a
+        <a href="esp32/">1.54″ ESP32-S3 board</a>.
+        · <a href="connect.html">Step-by-step pairing guide →</a>
+      </p>
     </div>
   </section>
 
-  <section class="pane focus" id="install">
-    <div class="pane-bar"><span class="path">[01] ~/install-now</span><span class="badge">AUTO-DETECT · x86_64 · aarch64 · PACMAN · SOURCE</span></div>
-    <div class="pane-body">
-      <div class="tabs" role="tablist" aria-label="Install methods">
-        <button role="tab" type="button" aria-selected="true" aria-controls="inst-auto" id="tab-inst-auto">Quick Install</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="inst-pacman" id="tab-inst-pacman">Pacman Repo</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="inst-pin" id="tab-inst-pin">Direct .pkg / Pin</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="inst-source" id="tab-inst-source">Build from Source</button>
-      </div>
-
-      <div class="panel" id="inst-auto" role="tabpanel" aria-labelledby="tab-inst-auto">
-        <div class="cmd"><code id="cmd-install">curl -fsSL https://raw.githubusercontent.com/gladimdim/super-desktop/master/install.sh | bash</code><button type="button" data-copy="cmd-install">COPY</button></div>
-        <div class="distro-bar">
-          <div class="distro-pills" role="group" aria-label="Preview Linux distribution path">
-            <button type="button" data-distro="omarchy" aria-pressed="true">Omarchy</button>
-            <button type="button" data-distro="arch" aria-pressed="false">Arch Linux</button>
-            <button type="button" data-distro="fedora" aria-pressed="false">Fedora 45+</button>
-            <button type="button" data-distro="ubuntu" aria-pressed="false">Ubuntu 26.04+ / Debian sid</button>
-            <button type="button" data-distro="opensuse" aria-pressed="false">openSUSE Tumbleweed</button>
-          </div>
-          <div class="distro-card" id="distro-detail">
-            <b>Omarchy (prebuilt signed Pacman):</b> Imports GPG key, enables <code>[super-desktop]</code> + refresh hook, installs <code>super-desktop-bin</code> (no Rust compilation), configures Hyprland Lua + theme hook. Updates via <code>omarchy update</code>.
-          </div>
+  <section id="install">
+    <div class="wrap">
+      <div class="install-wrap">
+        <div class="section-head">
+          <p class="eyebrow">Get started</p>
+          <h2>One command on Linux.</h2>
+          <p>Installs GPG-signed prebuilt Pacman packages on Omarchy &amp; Arch (<code>x86_64</code> / <code>aarch64</code>), or builds cleanly on Fedora 45+, Ubuntu 26.04+, Debian Sid, and openSUSE Tumbleweed.</p>
         </div>
-      </div>
 
-      <div class="panel" id="inst-pacman" role="tabpanel" aria-labelledby="tab-inst-pacman" hidden>
-        <div class="cmd"><code id="cmd-pacman-repo-sh">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/pacman-repo.sh | bash</code><button type="button" data-copy="cmd-pacman-repo-sh">COPY</button></div>
-        <p style="margin:8px 0 12px;color:var(--muted);font-size:12.5px">Registers <code>[super-desktop]</code> + installs <code>super-desktop-bin</code> · <a href="install/pacman-repo.sh" target="_blank" rel="noopener">[pacman-repo.sh ↗]</a></p>
-        <div class="cmd"><code id="cmd-pacman-hook-sh">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/pacman-hook.sh | bash</code><button type="button" data-copy="cmd-pacman-hook-sh">COPY</button></div>
-        <p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">Optional Omarchy <code>pre-refresh-pacman</code> hook · <a href="install/pacman-hook.sh" target="_blank" rel="noopener">[pacman-hook.sh ↗]</a></p>
-        <details class="more">
-          <summary>Raw pacman commands</summary>
-          <div class="mcp-box" style="margin-top:10px">
-            <div class="mcp-bar">
-              <span>MANUAL PACMAN REPO SETUP</span>
-              <button type="button" data-copy="cmd-pacman-repo">COPY</button>
+        <div class="cmd-bar">
+          <code id="cmd-install">curl -fsSL https://raw.githubusercontent.com/gladimdim/super-desktop/master/install.sh | bash</code>
+          <button type="button" class="copy-btn" data-copy="cmd-install">Copy</button>
+        </div>
+
+        <div class="install-meta">
+          <a href="https://github.com/gladimdim/super-desktop/blob/master/guides/INSTALL.md">Install guide ↗</a>
+          <a href="https://github.com/gladimdim/super-desktop/releases/tag/v2.4.0">Releases (v2.4.0) ↗</a>
+          <a href="https://github.com/gladimdim/super-desktop">GitHub ↗</a>
+        </div>
+
+        <details class="alt-install">
+          <summary>More install options &amp; GPG key</summary>
+          <div class="alt-box">
+            <div class="alt-row">
+              <span><strong>Pacman repo:</strong> <code id="cmd-pacman">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/pacman-repo.sh | bash</code></span>
+              <button type="button" class="qr-btn" data-copy="cmd-pacman">Copy</button>
             </div>
-            <pre><code id="cmd-pacman-repo">curl -fsSL https://superdesktop.dmytrogladkyi.com/repo/super-desktop.gpg -o /tmp/super-desktop.gpg
-gpg --show-keys --with-fingerprint /tmp/super-desktop.gpg
-sudo pacman-key --add /tmp/super-desktop.gpg &amp;&amp; sudo pacman-key --lsign-key EBCB860628250D70F3C4D033304840D354676353
-printf '[super-desktop]\nSigLevel = Required DatabaseRequired\nServer = https://superdesktop.dmytrogladkyi.com/repo/$arch\n' | sudo tee /etc/pacman.d/super-desktop.conf
-grep -qxF 'Include = /etc/pacman.d/super-desktop.conf' /etc/pacman.conf || echo 'Include = /etc/pacman.d/super-desktop.conf' | sudo tee -a /etc/pacman.conf
-sudo pacman -Syu super-desktop-bin &amp;&amp; super-desktop-setup</code></pre>
-            <div class="mcp-foot">
-              <span>Upgrading from source? Run <code>/usr/bin/super-desktop-setup --migrate</code> &amp;&amp; <code>/usr/bin/super-desktop kill &amp;&amp; /usr/bin/super-desktop toggle</code>.</span>
+            <div class="alt-row">
+              <span><strong>Pin release:</strong> <code id="cmd-pin">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/direct-pkg.sh | VER=2.4.0 bash</code></span>
+              <button type="button" class="qr-btn" data-copy="cmd-pin">Copy</button>
+            </div>
+            <div class="alt-row">
+              <span><strong>Build from source:</strong> <code id="cmd-source">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/source.sh | bash</code></span>
+              <button type="button" class="qr-btn" data-copy="cmd-source">Copy</button>
+            </div>
+            <div>
+              <strong>GPG key:</strong> <a href="repo/super-desktop.gpg">super-desktop.gpg</a> · Fingerprint <code>EBCB860628250D70F3C4D033304840D354676353</code>
             </div>
           </div>
-          <div class="mcp-box" style="margin-top:12px">
-            <div class="mcp-bar">
-              <span>OMARCHY REFRESH HOOK</span>
-              <button type="button" data-copy="cmd-pacman-hook">COPY</button>
-            </div>
-            <pre><code id="cmd-pacman-hook">mkdir -p ~/.config/omarchy/hooks/pre-refresh-pacman.d
-cat &lt;&lt;'EOF' &gt; ~/.config/omarchy/hooks/pre-refresh-pacman.d/super-desktop
-#!/bin/bash
-CONF=/etc/pacman.conf
-SNIPPET=/etc/pacman.d/super-desktop.conf
-MARKER="Include = $SNIPPET"
-[[ -r $SNIPPET ]] || exit 0
-grep -qxF "$MARKER" "$CONF" &amp;&amp; exit 0
-if grep -q '^\[omarchy\]' "$CONF"; then
-  sudo sed -i "0,/^\[omarchy\]/s||$MARKER\n\n[omarchy]|" "$CONF"
-else
-  printf '\n%s\n' "$MARKER" | sudo tee -a "$CONF" &gt;/dev/null
-fi
-EOF
-chmod 755 ~/.config/omarchy/hooks/pre-refresh-pacman.d/super-desktop</code></pre>
-          </div>
-        </details>
-      </div>
-
-      <div class="panel" id="inst-pin" role="tabpanel" aria-labelledby="tab-inst-pin" hidden>
-        <div class="cmd"><code id="cmd-direct-pkg-sh">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/direct-pkg.sh | bash</code><button type="button" data-copy="cmd-direct-pkg-sh">COPY</button></div>
-        <p style="margin:8px 0 12px;color:var(--muted);font-size:12.5px">Installs latest <code>.pkg.tar.zst</code> via <code>SHA256SUMS</code> · <a href="install/direct-pkg.sh" target="_blank" rel="noopener">[direct-pkg.sh ↗]</a></p>
-        <div class="cmd"><code id="cmd-version">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/direct-pkg.sh | VER=2.2.2 bash</code><button type="button" data-copy="cmd-version">COPY</button></div>
-        <p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">Pin any binary release via <code>VER=X.Y.Z</code> · <a href="https://github.com/gladimdim/super-desktop/releases" target="_blank" rel="noopener">[Releases ↗]</a></p>
-        <details class="more">
-          <summary>Raw pacman -U</summary>
-          <div class="mcp-box" style="margin-top:10px">
-            <div class="mcp-bar">
-              <span>DIRECT pacman -U</span>
-              <button type="button" data-copy="cmd-pacman-u">COPY</button>
-            </div>
-            <pre><code id="cmd-pacman-u">ARCH=$(uname -m)
-VER=2.2.2
-sudo pacman -U "https://github.com/gladimdim/super-desktop/releases/download/v${VER}/super-desktop-bin-${VER}-1-${ARCH}.pkg.tar.zst"
-super-desktop-setup</code></pre>
-          </div>
-        </details>
-      </div>
-
-      <div class="panel" id="inst-source" role="tabpanel" aria-labelledby="tab-inst-source" hidden>
-        <div class="cmd"><code id="cmd-source-build">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/source.sh | bash</code><button type="button" data-copy="cmd-source-build">COPY</button></div>
-        <p style="margin:8px 0 12px;color:var(--muted);font-size:12.5px">Latest release from Rust source · <a href="install/source.sh" target="_blank" rel="noopener">[source.sh ↗]</a></p>
-        <div class="cmd"><code id="cmd-source-master">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/master.sh | bash</code><button type="button" data-copy="cmd-source-master">COPY</button></div>
-        <p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">Track unreleased <code>master</code> commits · <a href="install/master.sh" target="_blank" rel="noopener">[master.sh ↗]</a></p>
-        <details class="more">
-          <summary>Git clone &amp; dev build</summary>
-          <div class="mcp-box" style="margin-top:10px">
-            <div class="mcp-bar">
-              <span>LOCAL CLONE</span>
-              <button type="button" data-copy="cmd-dev-clone">COPY</button>
-            </div>
-            <pre><code id="cmd-dev-clone">git clone https://github.com/gladimdim/super-desktop.git
-cd super-desktop &amp;&amp; ./install.sh
-./rebuild.sh</code></pre>
-          </div>
-        </details>
-      </div>
-
-      <div class="btn-row" style="margin-top:14px">
-        <a class="btn lime" href="https://github.com/gladimdim/super-desktop">GITHUB REPO ↗</a>
-        <a class="btn" href="https://github.com/gladimdim/super-desktop/releases/tag/v2.4.0">RELEASES (v2.4.0)</a>
-        <a class="btn" href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591">APP STORE (iOS) ↗</a>
-        <a class="btn" href="https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop">GOOGLE PLAY ↗</a>
-        <a class="btn" href="https://github.com/gladimdim/super-desktop/blob/master/guides/INSTALL.md">INSTALL GUIDE</a>
-        <a class="btn" href="https://github.com/gladimdim/super-desktop/blob/master/guides/DEVELOPMENT.md">DEV &amp; SIGNING</a>
-        <a class="btn" href="repo/super-desktop.gpg">GPG KEY</a>
-      </div>
-      <p style="margin:8px 0 0;color:var(--muted);font-size:11.5px">GPG FINGERPRINT: <code>EBCB860628250D70F3C4D033304840D354676353</code></p>
-    </div>
-  </section>
-
-  <section class="pane" id="threat">
-    <div class="pane-bar"><span class="path">[02] ~/threat-model</span><span class="badge">SECURITY.md RECEIPTS</span></div>
-    <div class="pane-body">
-      <div class="grid-3">
-        <div class="box">
-          <h3>// NO AI KEY VAULT</h3>
-          <p>Zero LLM SDKs; runs the signed-in CLIs already on your Linux PC.</p>
-        </div>
-        <div class="box">
-          <h3>// PINNED QR + 6-DIGIT CODE</h3>
-          <p>300s QR invite pins TLS SHA-256 and requires 6-digit desktop approval.</p>
-        </div>
-        <div class="box">
-          <h3>// TAILSCALE &amp; PRIVATE VPN</h3>
-          <p>Works over Wi-Fi, Tailscale, WireGuard, or ZeroTier with no open ports (<a href="connect.html#away">setup →</a>).</p>
-        </div>
-        <div class="box">
-          <h3>// BUBBLEWRAP &amp; EXIF STRIP</h3>
-          <p>PDFs render in networkless <code>bubblewrap</code>; photos strip EXIF; voice stays local.</p>
-        </div>
-        <div class="box">
-          <h3>// KEYSTORE &amp; KEYCHAIN</h3>
-          <p>PC hashes tokens (<code>0600</code>); Android/iOS disable cloud backups; revoke drops sockets.</p>
-        </div>
-        <div class="box">
-          <h3>// OWNER SOCKETS &amp; TELEGRAM</h3>
-          <p><code>0700</code>/<code>0600</code> peer-UID sockets; BYOB Telegram bot runs locally (no dev relay).</p>
-        </div>
-      </div>
-      <div class="verify-strip">
-        <span>VERIFY: <code>ss -tlnp | grep super-desktop</code> (:8759 TLS only)</span>
-        <span><a href="repo/super-desktop.gpg">super-desktop.gpg</a> · <a href="privacy.html">privacy.html</a> · <a href="privacy-ios.html">privacy-ios.html</a> · <a href="https://github.com/gladimdim/super-desktop/blob/master/SECURITY.md">SECURITY.md</a></span>
-      </div>
-    </div>
-  </section>
-
-  <section class="pane" id="devices">
-    <span id="phone"></span>
-    <div class="pane-bar"><span class="path">[03] ~/devices</span><span class="badge">LINUX · PHONES · ESP32 · TELEGRAM</span></div>
-    <div class="pane-body">
-      <div class="grid-3">
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14"/><path d="M8 21h8M12 17v4M6 8l3 3-3 3M11 14h5"/></svg>OMARCHY LINUX (v2.4.0)</h3>
-          <p>Signed <code>x86_64</code> &amp; <code>aarch64</code> Pacman packages, tmux cards, Local AI monitor, QML plugins, CLI &amp; MCP.</p>
-          <div class="act"><a class="btn lime" href="#install">Install</a><a href="https://github.com/gladimdim/super-desktop">GitHub ↗</a></div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg>ANDROID FREE APK (2.4.0)</h3>
-          <p>All features unlocked forever. Zero Play Billing, Local AI stats, voice, camera, localhost previews.</p>
-          <div class="act">
-            <a class="btn lime" href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk">APK</a>
-            <button class="btn" type="button" data-qr="apk">QR</button>
-            <a href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk.sha256">SHA256</a>
-          </div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>GOOGLE PLAY EDITION</h3>
-          <p>Store auto-updates. 10-day trial + optional one-time Pro.</p>
-          <div class="act">
-            <a href="https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop"><img src="assets/google-play-badge.png" alt="Get it on Google Play" width="115" height="34"></a>
-            <button class="btn" type="button" data-qr="play">QR</button>
-          </div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>IPHONE &amp; IPAD (APP STORE)</h3>
-          <p>Keychain-pinned credentials, widgets, local alerts. 10-day trial + one-time Pro.</p>
-          <div class="act">
-            <a href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591"><img src="assets/app-store-badge.svg" alt="Download on the App Store" width="110" height="34"></a>
-            <a class="btn lime" href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591">App Store ↗</a>
-            <button class="btn" type="button" data-qr="ios">QR</button>
-          </div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="18"/><rect x="13" y="3" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg>SD LAUNCHER (1.15.0 APK)</h3>
-          <p>Android home-screen launcher with embedded PC agent pages &amp; terminal widgets.</p>
-          <div class="act">
-            <a class="btn" href="https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk">APK</a>
-            <button class="btn" type="button" data-qr="launcher">QR</button>
-            <a href="launcher/">/launcher/</a>
-          </div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>ESP32-S3 (1.54″)</h3>
-          <p>Pocket screen on your Wi-Fi. Lists agents, sends a prompt, pairs with a TV code. No live terminal.</p>
-          <div class="act"><a class="btn" href="esp32/">/esp32/</a><a href="https://github.com/gladimdim/super-desktop-esp32">source ↗</a></div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>TELEGRAM BYOB &amp; MINI APP</h3>
-          <p>Local <code>@BotFather</code> worker + 2-member Forum Topics + Tailscale Mini App.</p>
-          <div class="act"><a class="btn" href="telegram/">/telegram/</a><a href="connect.html">/connect.html</a></div>
-        </div>
-        <div class="box">
-          <h3><svg class="dev-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14"/><path d="M7 13l3-3 3 2 4-5"/><path d="M8 20h8"/></svg>LOCAL AI SERVER MONITOR</h3>
-          <p>Auto-detects <strong>Strata</strong>, <strong>llama.cpp</strong>, <strong>Ollama</strong>, <strong>vLLM</strong>, <strong>SGLang</strong> &amp; <strong>LM Studio</strong>. Shows VRAM, tok/s, total tokens, sparklines, 60s hover graphs, and drags across harnesses or plugins.</p>
-          <div class="act"><a class="btn" href="https://github.com/gladimdim/super-desktop/releases/tag/v2.4.0">v2.4.0 ↗</a><a href="#faq">Settings → Local AI</a></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="pane" id="screens">
-    <div class="pane-bar"><span class="path">[04] ~/screens</span><span class="badge">DESKTOP · ANDROID · LAUNCHER · iOS · VIDEO</span></div>
-    <div class="pane-body">
-      <div class="tabs" role="tablist" aria-label="Screenshots and video">
-        <button role="tab" type="button" aria-selected="true" aria-controls="v3-desk" id="v3-b-des">Desktop</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="v3-android" id="v3-b-and">Android Studio</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="v3-launcher" id="v3-b-lau">SD Launcher</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="v3-ios" id="v3-b-ios">iOS / iPad</button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="v3-video" id="v3-b-vid">Video</button>
-      </div>
-
-      <div class="panel" id="v3-desk" role="tabpanel" aria-labelledby="v3-b-des">
-        <div class="car" data-carousel tabindex="0" aria-roledescription="carousel" aria-label="Desktop and SD Editor screenshots">
-          <div class="car-stage">
-            <figure class="car-slide">
-              <a class="car-media" href="screenshots/readme-overlay.webp"><img src="screenshots/readme-overlay.webp" width="1920" height="1080" alt="SUPER DESKTOP overlay over browser"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>01 // DESKTOP OVERLAY</strong><span>SUPER + SHIFT + Q slides terminal cards over any window.</span></div><a class="car-open" href="screenshots/readme-overlay.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/sd-editor.webp"><img src="screenshots/sd-editor.webp" width="1240" height="760" loading="lazy" alt="SD Editor file tree and syntax highlighting"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>02 // SD EDITOR</strong><span>Built-in folder tree, tabs, and syntax highlighting.</span></div><a class="car-open" href="screenshots/sd-editor.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/readme-toolbar.webp"><img src="screenshots/readme-toolbar.webp" width="1920" height="58" loading="lazy" alt="SUPER DESKTOP top bar launchers and controls"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>03 // TOP BAR</strong><span>PC selector, directory field, notes, launchers, settings.</span></div><a class="car-open" href="screenshots/readme-toolbar.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-          </div>
-          <div class="car-bar">
-            <div class="car-pills" role="group" aria-label="Desktop slides">
-              <button type="button" data-car-goto="0" aria-current="true">1. Overlay</button>
-              <button type="button" data-car-goto="1">2. SD Editor</button>
-              <button type="button" data-car-goto="2">3. Top Bar</button>
-            </div>
-            <div class="car-nav">
-              <button type="button" data-car-prev>[ ← PREV ]</button>
-              <span class="car-count" data-car-count aria-live="polite">01 / 03</span>
-              <button type="button" data-car-next>[ NEXT → ]</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel" id="v3-android" role="tabpanel" aria-labelledby="v3-b-and" hidden>
-        <div class="car" data-carousel tabindex="0" aria-roledescription="carousel" aria-label="Android Studio screenshots">
-          <div class="car-stage">
-            <figure class="car-slide">
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-compact-sessions.webp" aria-label="Open full Sessions screenshot"><img src="screenshots/android-compact-sessions.webp" width="648" height="1440" loading="lazy" alt="Full Android Studio Sessions screen"></a>
-                <a class="car-detail" href="screenshots/android-session-cards-detail.webp" aria-label="Open Sessions detail crop"><img src="screenshots/android-session-cards-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed Android session cards detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>01 // SESSIONS LIST</strong><span>Live session status and latest prompts across paired PCs.</span></div>
-                <a class="car-open" href="screenshots/android-compact-sessions.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-harness-picker.webp" aria-label="Open full New Harness screenshot"><img src="screenshots/android-harness-picker.webp" width="648" height="1440" loading="lazy" alt="Full Android New Harness picker screen"></a>
-                <a class="car-detail" href="screenshots/android-harness-picker-detail.webp" aria-label="Open New Harness detail"><img src="screenshots/android-harness-picker-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed New Harness picker detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>02 // NEW HARNESS</strong><span>Pick a PC folder and launch any CLI harness.</span></div>
-                <a class="car-open" href="screenshots/android-harness-picker.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-claude-terminal.webp" aria-label="Open full Claude Code terminal screenshot"><img src="screenshots/android-claude-terminal.webp" width="648" height="1440" loading="lazy" alt="Full Android Claude Code live terminal screen"></a>
-                <a class="car-detail" href="screenshots/android-claude-terminal-detail.webp" aria-label="Open Claude Code terminal detail"><img src="screenshots/android-claude-terminal-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed Claude Code terminal detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>03 // CLAUDE CODE TERMINAL</strong><span>Live ANSI output, approvals, and prompts.</span></div>
-                <a class="car-open" href="screenshots/android-claude-terminal.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-voice-prompt.webp" aria-label="Open full Voice Composer screenshot"><img src="screenshots/android-voice-prompt.webp" width="648" height="1440" loading="lazy" alt="Full Android Voice Composer screen"></a>
-                <a class="car-detail" href="screenshots/android-voice-composer-detail.webp" aria-label="Open Voice Composer detail"><img src="screenshots/android-voice-composer-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed Voice Composer detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>04 // VOICE COMPOSER</strong><span>Record audio in RAM and transcribe locally on PC.</span></div>
-                <a class="car-open" href="screenshots/android-voice-prompt.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-session-files.webp" aria-label="Open full Files and Links screenshot"><img src="screenshots/android-session-files.webp" width="648" height="1440" loading="lazy" alt="Full Android Files and Links screen"></a>
-                <a class="car-detail" href="screenshots/android-session-files-detail.webp" aria-label="Open Files and Links detail"><img src="screenshots/android-session-files-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed Files and Links detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>05 // FILES &amp; LINKS</strong><span>Browse referenced files and localhost previews.</span></div>
-                <a class="car-open" href="screenshots/android-session-files.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <div class="car-pair">
-                <a class="car-full" href="screenshots/android-markdown-preview.webp" aria-label="Open full Markdown Preview screenshot"><img src="screenshots/android-markdown-preview.webp" width="648" height="1440" loading="lazy" alt="Full Android Markdown Preview screen"></a>
-                <a class="car-detail" href="screenshots/android-markdown-preview-detail.webp" aria-label="Open Markdown Preview detail"><img src="screenshots/android-markdown-preview-detail.webp" width="864" height="560" loading="lazy" alt="Zoomed Markdown Preview detail"></a>
-              </div>
-              <div class="car-bar" style="width:100%">
-                <div class="car-meta"><strong>06 // MARKDOWN PREVIEW</strong><span>Rendered reports, logs, and tables on mobile.</span></div>
-                <a class="car-open" href="screenshots/android-markdown-preview.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a>
-              </div>
-            </figure>
-          </div>
-          <div class="car-bar">
-            <div class="car-pills" role="group" aria-label="Android Studio slides">
-              <button type="button" data-car-goto="0" aria-current="true">1. Sessions</button>
-              <button type="button" data-car-goto="1">2. New Harness</button>
-              <button type="button" data-car-goto="2">3. Claude Code</button>
-              <button type="button" data-car-goto="3">4. Voice</button>
-              <button type="button" data-car-goto="4">5. Files</button>
-              <button type="button" data-car-goto="5">6. Markdown</button>
-            </div>
-            <div class="car-nav">
-              <button type="button" data-car-prev>[ ← PREV ]</button>
-              <span class="car-count" data-car-count aria-live="polite">01 / 06</span>
-              <button type="button" data-car-next>[ NEXT → ]</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel" id="v3-launcher" role="tabpanel" aria-labelledby="v3-b-lau" hidden>
-        <div class="car" data-carousel tabindex="0" aria-roledescription="carousel" aria-label="SD Launcher screenshots">
-          <div class="car-stage">
-            <figure class="car-slide">
-              <a class="car-media" href="screenshots/launcher/tiling.webp"><img src="screenshots/launcher/tiling.webp" width="1440" height="961" loading="lazy" alt="Chrome and two Linux terminals tiled in SD Launcher"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>01 // TILING DESKTOP</strong><span>Browser and Linux terminals tiled with Super keys.</span></div><a class="car-open" href="screenshots/launcher/tiling.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/launcher/apps-trio.webp"><img src="screenshots/launcher/apps-trio.webp" width="1440" height="961" loading="lazy" alt="Chrome, SUPER DESKTOP, and YouTube tiled together"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>02 // EVERYDAY APPS TILED</strong><span>Android and SUPER DESKTOP sharing one workspace.</span></div><a class="car-open" href="screenshots/launcher/apps-trio.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/launcher/embedded-harnesses.webp"><img src="screenshots/launcher/embedded-harnesses.webp" width="1440" height="961" loading="lazy" alt="Built-in SUPER DESKTOP agent list page in SD Launcher"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>03 // HOME AGENT PAGE</strong><span>Sessions grouped by PC on your Android home screen.</span></div><a class="car-open" href="screenshots/launcher/embedded-harnesses.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/launcher/embedded-terminal.webp"><img src="screenshots/launcher/embedded-terminal.webp" width="1440" height="961" loading="lazy" alt="Live PC terminal widget embedded in SD Launcher"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>04 // LIVE TERMINAL WIDGET</strong><span>Type into a PC tmux session from the home screen.</span></div><a class="car-open" href="screenshots/launcher/embedded-terminal.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/launcher/embedded-usage.webp"><img src="screenshots/launcher/embedded-usage.webp" width="1440" height="961" loading="lazy" alt="Usage widget beside launcher clock"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>05 // USAGE WIDGET</strong><span>Plan limits and active sessions beside widgets.</span></div><a class="car-open" href="screenshots/launcher/embedded-usage.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/sd-launcher-landscape.webp"><img src="screenshots/sd-launcher-landscape.webp" width="540" height="249" loading="lazy" alt="SD Launcher landscape split view"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>06 // LANDSCAPE SPLIT VIEW</strong><span>Agent list and live terminal side by side.</span></div><a class="car-open" href="screenshots/sd-launcher-landscape.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-          </div>
-          <div class="car-bar">
-            <div class="car-pills" role="group" aria-label="SD Launcher slides">
-              <button type="button" data-car-goto="0" aria-current="true">1. Tiling</button>
-              <button type="button" data-car-goto="1">2. Apps Trio</button>
-              <button type="button" data-car-goto="2">3. Agent Page</button>
-              <button type="button" data-car-goto="3">4. Terminal</button>
-              <button type="button" data-car-goto="4">5. Usage</button>
-              <button type="button" data-car-goto="5">6. Landscape</button>
-            </div>
-            <div class="car-nav">
-              <button type="button" data-car-prev>[ ← PREV ]</button>
-              <span class="car-count" data-car-count aria-live="polite">01 / 06</span>
-              <button type="button" data-car-next>[ NEXT → ]</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel" id="v3-ios" role="tabpanel" aria-labelledby="v3-b-ios" hidden>
-        <div class="car" data-carousel tabindex="0" aria-roledescription="carousel" aria-label="iOS and Telegram Mini App screenshots">
-          <div class="car-stage">
-            <figure class="car-slide">
-              <a class="car-media" href="screenshots/ios-duo-split.png"><img src="screenshots/ios-duo-split.png" width="1600" height="1175" loading="lazy" alt="iOS split view preview with two Codex terminals"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>01 // iOS / iPadOS SPLIT VIEW</strong><span>Harness list beside two live Codex terminals.</span></div><a class="car-open" href="screenshots/ios-duo-split.png" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="screenshots/ios-duo-terminal.png"><img src="screenshots/ios-duo-terminal.png" width="1600" height="1175" loading="lazy" alt="iOS live terminal preview"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>02 // iOS / iPadOS TERMINAL</strong><span>Keychain-pinned credentials and local alerts.</span></div><a class="car-open" href="screenshots/ios-duo-terminal.png" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="telegram/screenshots/miniapp-sessions.webp"><img src="telegram/screenshots/miniapp-sessions.webp" width="780" height="1688" loading="lazy" alt="Telegram Mini Web App Sessions list"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>03 // TELEGRAM MINI APP — SESSIONS</strong><span>Private session list served via Tailscale Serve.</span></div><a class="car-open" href="telegram/screenshots/miniapp-sessions.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-            <figure class="car-slide" hidden>
-              <a class="car-media" href="telegram/screenshots/miniapp-terminal.webp"><img src="telegram/screenshots/miniapp-terminal.webp" width="780" height="1688" loading="lazy" alt="Telegram Mini Web App live ANSI terminal"></a>
-              <div class="car-bar" style="width:100%"><div class="car-meta"><strong>04 // TELEGRAM MINI APP — TERMINAL</strong><span>Live ANSI stream and quick keys in Telegram.</span></div><a class="car-open" href="telegram/screenshots/miniapp-terminal.webp" target="_blank" rel="noopener">OPEN FULL SIZE ↗</a></div>
-            </figure>
-          </div>
-          <div class="car-bar">
-            <div class="car-pills" role="group" aria-label="iOS and Telegram Mini App slides">
-              <button type="button" data-car-goto="0" aria-current="true">1. iOS Split</button>
-              <button type="button" data-car-goto="1">2. iOS Terminal</button>
-              <button type="button" data-car-goto="2">3. TG Sessions</button>
-              <button type="button" data-car-goto="3">4. TG Terminal</button>
-            </div>
-            <div class="car-nav">
-              <button type="button" data-car-prev>[ ← PREV ]</button>
-              <span class="car-count" data-car-count aria-live="polite">01 / 04</span>
-              <button type="button" data-car-next>[ NEXT → ]</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel" id="v3-video" role="tabpanel" aria-labelledby="v3-b-vid" hidden>
-        <div class="vid-box" style="margin-top:0">
-          <video controls preload="none" playsinline width="1920" height="1080" poster="video/super-desktop-trailer-poster.webp">
-            <source src="video/super-desktop-trailer.mp4" type="video/mp4">
-          </video>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="pane" id="cli-mcp">
-    <span id="cli"></span>
-    <div class="pane-bar"><span class="path">[05] ~/cli-and-mcp</span><span class="badge">88 MCP TOOLS · STDIO ONLY · IDEMPOTENT CLI</span></div>
-    <div class="pane-body">
-      <div class="grid-2">
-        <div class="mcp-box">
-          <div class="mcp-bar">
-            <span>MCP CLIENT CONFIG (STDIO)</span>
-            <button type="button" data-copy="cmd-mcp">COPY JSON</button>
-          </div>
-          <pre><code id="cmd-mcp">{
-  "mcpServers": {
-    "super-desktop": {
-      "command": "super-desktop",
-      "args": ["mcp", "serve"]
-    }
-  }
-}</code></pre>
-          <div class="mcp-foot">
-            <a href="cli.html">[ CLI &amp; MCP REFERENCE ↗ ]</a>
-            <a href="https://github.com/gladimdim/super-desktop/blob/master/guides/MCP_AND_CLI.md">[ MCP GUIDE ON GITHUB ↗ ]</a>
-          </div>
-        </div>
-        <div class="mcp-box">
-          <div class="mcp-bar">
-            <span>COMMON CLI COMMANDS</span>
-            <button type="button" data-copy="cmd-cli-quick">COPY</button>
-          </div>
-          <pre><code id="cmd-cli-quick">super-desktop status
-super-desktop harness list
-super-desktop terminal list
-super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
-          <div class="mcp-foot">
-            <a href="cli.html">[ FULL CLI SPEC ↗ ]</a>
-            <a href="https://github.com/gladimdim/super-desktop/blob/master/CLI.md">[ CLI.md ON GITHUB ↗ ]</a>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="pane" id="faq">
-    <div class="pane-bar"><span class="path">[06] ~/faq</span><span class="badge">Q&amp;A</span></div>
-    <div class="pane-body">
-      <div class="faq">
-        <details>
-          <summary>What is SUPER DESKTOP?</summary>
-          <p>An open-source (GPL-3.0) Omarchy/Hyprland overlay (<code>SUPER + SHIFT + Q</code>) for background <code>tmux</code> AI agent cards, reachable from Android, iPhone, iPad, SD Launcher, an <a href="esp32/">ESP32-S3 board</a>, and Telegram.</p>
-        </details>
-        <details>
-          <summary>Does SUPER DESKTOP send my code, prompts, or API keys anywhere?</summary>
-          <p>No servers, accounts, key vaults, or analytics; devices communicate directly over pinned TLS 1.2/1.3 (LAN, Tailscale, or your private VPN).</p>
-        </details>
-        <details>
-          <summary>Which AI coding agents does it support?</summary>
-          <p>Claude Code, Codex, OpenCode, Grok, Antigravity, Pi, Aider, Reasonix, DeepSeek, Hermes, Goose, Qwen Code, Crush, Kimi, Kiro, Cursor Agent, shells, and custom commands.</p>
-        </details>
-        <details>
-          <summary>Does it monitor local AI servers like Strata, Ollama, or llama.cpp?</summary>
-          <p>Yes. The top bar auto-detects <strong>Strata</strong>, <strong>llama.cpp</strong>, <strong>Ollama</strong>, <strong>vLLM</strong>, <strong>SGLang</strong>, <strong>LM Studio</strong>, and OpenAI-compatible servers (plus <code>nvidia-smi</code> / DRM GPU telemetry), showing VRAM, token speed, total tokens, a live sparkline, and a hover popup with 60-second charts and prefix-cache stats. Toggle it ON/OFF, disable auto-hide, add custom endpoints in <strong>⚙ → Local AI</strong>, or drag it across harnesses and plugins.</p>
-        </details>
-        <details>
-          <summary>Is there an ESP32 client?</summary>
-          <p>Yes. A separate client for the Spotpear ESP32-S3 1.54″ board lists each agent and sends prompts over Wi-Fi. Pair it from <strong>⚙ → Connections → Add a device → Pair a TV</strong>. It does not show a live terminal. <a href="esp32/">ESP32 client →</a></p>
-        </details>
-        <details>
-          <summary>Free APK vs Google Play / App Store?</summary>
-          <p>The <a href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk">GitHub Android APK</a> and <a href="https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk">SD Launcher APK</a> are free forever; store editions offer a 10-day trial + optional one-time Pro.</p>
-        </details>
-        <details>
-          <summary>Do I need Rust or a compiler to install it?</summary>
-          <p>No — <code>install.sh</code> installs GPG-signed <code>super-desktop-bin</code> Pacman packages (<code>x86_64</code> / <code>aarch64</code>) updated via <code>omarchy update</code>, or compile from source with <code>SUPER_DESKTOP_BUILD_FROM_SOURCE=1</code>.</p>
         </details>
       </div>
     </div>
@@ -993,44 +1112,72 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
 
 <footer>
   <div class="wrap">
-    <span>[EOF] SUPER DESKTOP // GPL-3.0 // NO ACCOUNTS // NO KEYS LEAKED // ALL YOURS</span>
-    <nav aria-label="Footer">
-      <a href="connect.html">connect</a>
-      <a href="launcher/">launcher</a>
-      <a href="telegram/">telegram</a>
-      <a href="esp32/">esp32</a>
-      <a href="cli.html">cli</a>
-      <a href="llms.txt">llms.txt</a>
-      <a href="privacy.html">privacy</a>
-      <a href="privacy-ios.html">privacy-ios</a>
-      <a href="https://apps.apple.com/app/super-desktop-ai-agents/id6818722591">app-store</a>
-      <a href="https://github.com/gladimdim/super-desktop/blob/master/SECURITY.md">SECURITY.md</a>
-      <a href="https://github.com/gladimdim/super-desktop/releases">releases</a>
-      <a href="https://github.com/gladimdim/super-desktop">github</a>
-    </nav>
-    <p class="legal">Google Play and the Google Play logo are trademarks of Google LLC. App Store is a service mark of Apple Inc.</p>
+    <div class="foot-row">
+      <span>SUPER DESKTOP · GPL-3.0 · By <a href="https://github.com/gladimdim">Dmytro Gladkyi</a></span>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
+        <a href="https://github.com/gladimdim/super-desktop/releases">Releases</a>
+        <a href="cli.html">CLI &amp; MCP</a>
+        <a href="connect.html">Pairing</a>
+        <a href="launcher/">Launcher</a>
+        <a href="telegram/">Telegram</a>
+        <a href="esp32/">ESP32</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="privacy-ios.html">iOS Privacy</a>
+        <a href="https://github.com/gladimdim/super-desktop/blob/master/SECURITY.md">Security</a>
+        <a href="llms.txt">llms.txt</a>
+      </nav>
+    </div>
+    <p class="legal">Google Play is a trademark of Google LLC. App Store is a service mark of Apple Inc.</p>
   </div>
 </footer>
 
 <script src="assets/site-ui.js?v=2" defer></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
+    function activateTab(tabs, tab) {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        var panel = document.getElementById(t.getAttribute("aria-controls"));
+        if (!panel) return;
+        panel.hidden = !on;
+        var v = panel.querySelector("video");
+        if (v && !on) v.pause();
+      });
+    }
+
     document.querySelectorAll("[role='tablist']").forEach(function (list) {
       var tabs = Array.prototype.slice.call(list.querySelectorAll("[role='tab']"));
-      tabs.forEach(function (tab) {
-        tab.addEventListener("click", function () {
-          tabs.forEach(function (t) {
-            var on = t === tab;
-            t.setAttribute("aria-selected", String(on));
-            var panel = document.getElementById(t.getAttribute("aria-controls"));
-            if (!panel) return;
-            panel.hidden = !on;
-            var v = panel.querySelector("video");
-            if (v && !on) v.pause();
-          });
+      tabs.forEach(function (tab, idx) {
+        tab.addEventListener("click", function () { activateTab(tabs, tab); });
+        tab.addEventListener("keydown", function (e) {
+          var nextIdx = null;
+          if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx === null) return;
+          e.preventDefault();
+          tabs[nextIdx].focus();
+          activateTab(tabs, tabs[nextIdx]);
         });
       });
     });
+
+    var demoLink = document.querySelector("[data-open-demo]");
+    if (demoLink) {
+      demoLink.addEventListener("click", function (e) {
+        var videoTab = document.getElementById("tab-desk-video");
+        var desktopSection = document.getElementById("desktop");
+        if (!videoTab || !desktopSection) return;
+        e.preventDefault();
+        var list = videoTab.closest("[role='tablist']");
+        var tabs = list ? Array.prototype.slice.call(list.querySelectorAll("[role='tab']")) : [];
+        if (tabs.length) activateTab(tabs, videoTab);
+        desktopSection.scrollIntoView({ behavior: "smooth" });
+      });
+    }
 
     document.querySelectorAll("[data-copy]").forEach(function (btn) {
       var orig = btn.textContent;
@@ -1039,66 +1186,37 @@ super-desktop harness launch codex --cwd ~/code/app --prompt "..."</code></pre>
         if (!target) return;
         try {
           await navigator.clipboard.writeText(target.textContent);
-          btn.textContent = "Copied ✓";
+          btn.textContent = "Copied";
         } catch (e) {
-          btn.textContent = "Select and copy";
+          btn.textContent = "Select & copy";
         }
         setTimeout(function () { btn.textContent = orig; }, 1800);
       });
     });
 
-    var distroInfo = {
-      omarchy: "<b>Omarchy (prebuilt signed Pacman):</b> Imports GPG key, enables <code>[super-desktop]</code> + refresh hook, installs <code>super-desktop-bin</code> (no Rust compilation), configures Hyprland Lua + theme hook. Updates via <code>omarchy update</code>.",
-      arch: "<b>Arch Linux (prebuilt signed Pacman):</b> Imports GPG key, enables <code>[super-desktop]</code>, installs <code>super-desktop-bin</code> (no compilation). Appends <code>SUPER + SHIFT + Q</code> to <code>~/.config/hypr/hyprland.conf</code> if present, or prints Wayland compositor snippets (requires <code>wlr-layer-shell</code>: Hyprland, Sway, Niri, KDE Plasma).",
-      fedora: "<b>Fedora 45+ (dnf + source build):</b> Installs GTK 4.24+, VTE 0.84+, <code>gtk4-layer-shell</code>, Qt 6, and Rust via <code>dnf</code>, compiles release binaries + <code>sd-qml-host</code>, and sets up desktop integration. Needs a <code>wlr-layer-shell</code> Wayland compositor (Hyprland, Sway, Niri, KDE Plasma — not GNOME/X11).",
-      ubuntu: "<b>Ubuntu 26.04+ / Debian sid (apt + source build):</b> Verifies <code>libgtk-4-dev &gt;= 4.18</code>, <code>libvte-2.91-gtk4-dev &gt;= 0.84</code>, and <code>libgtk4-layer-shell-dev</code> via <code>apt</code>, installs Rust + Qt 6, and compiles release binaries. Ubuntu 24.04 LTS and Debian 13 lack GTK 4.18 / VTE 0.84.",
-      opensuse: "<b>openSUSE Tumbleweed (zypper + source build):</b> Installs GTK 4.24+, VTE 0.84+ (<code>vte-devel</code>), <code>gtk4-layer-shell</code>, Qt 6, Rust, and GTK icon/font schemas via <code>zypper</code>, then compiles release binaries. Needs a <code>wlr-layer-shell</code> Wayland compositor."
-    };
-    var distroButtons = Array.prototype.slice.call(document.querySelectorAll("[data-distro]"));
-    var distroDetail = document.getElementById("distro-detail");
-    function selectDistro(key) {
-      if (!distroInfo[key] || !distroDetail) return;
-      distroButtons.forEach(function (b) {
-        b.setAttribute("aria-pressed", String(b.dataset.distro === key));
-      });
-      distroDetail.innerHTML = distroInfo[key];
-    }
-    distroButtons.forEach(function (b) {
-      b.addEventListener("click", function () { selectDistro(b.dataset.distro); });
-    });
-    (function () {
-      var ua = navigator.userAgent || "";
-      var detected = "";
-      if (/Ubuntu|Debian/i.test(ua)) detected = "ubuntu";
-      else if (/Fedora/i.test(ua)) detected = "fedora";
-      else if (/openSUSE|SUSE/i.test(ua)) detected = "opensuse";
-      else if (/Arch/i.test(ua)) detected = "arch";
-      if (detected) selectDistro(detected);
-    })();
-
     var root = document.documentElement;
-    var btn = document.getElementById("mode-toggle");
-    if (!btn) return;
-    function sync(mode) {
+    var modeBtn = document.getElementById("mode-toggle");
+    if (!modeBtn) return;
+    var sunSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
+    var moonSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+    function syncMode(mode) {
       root.dataset.mode = mode;
       var isLight = mode === "light";
-      btn.textContent = isLight ? "🌙" : "☀️";
-      btn.setAttribute("aria-pressed", String(isLight));
-      btn.title = isLight ? "Switch to dark terminal theme" : "Switch to white terminal theme";
+      modeBtn.innerHTML = isLight ? moonSvg : sunSvg;
+      modeBtn.setAttribute("aria-pressed", String(isLight));
+      modeBtn.title = isLight ? "Switch to dark theme" : "Switch to light theme";
     }
-    sync(root.dataset.mode === "light" ? "light" : "dark");
-    btn.addEventListener("click", function () {
+    syncMode(root.dataset.mode === "light" ? "light" : "dark");
+    modeBtn.addEventListener("click", function () {
       var next = root.dataset.mode === "light" ? "dark" : "light";
       try { localStorage.setItem("sd-site-mode", next); } catch (e) {}
-      sync(next);
+      syncMode(next);
     });
     if (window.matchMedia) {
-      var mq = window.matchMedia("(prefers-color-scheme: light)");
-      mq.addEventListener("change", function (ev) {
-        try {
-          if (localStorage.getItem("sd-site-mode")) return;
-        } catch (e) {}
-        sync(ev.matches ? "light" : "dark");
+      window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", function (ev) {
+        try { if (localStorage.getItem("sd-site-mode")) return; } catch (e) {}
+        syncMode(ev.matches ? "light" : "dark");
       });
     }
   });
