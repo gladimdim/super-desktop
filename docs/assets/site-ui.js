@@ -23,11 +23,11 @@
       url: "https://apps.apple.com/app/super-desktop-ai-agents/id6818722591",
     },
     launcher: {
-      img: "assets/qr-launcher.svg",
-      title: "SD Launcher APK (1.15.0)",
+      img: "assets/qr-launcher.svg?v=1.16.0",
+      title: "SD Launcher APK (1.16.0)",
       sub: "Open-source Omalauncher fork with built-in SUPER DESKTOP pages & terminal widgets.",
-      url: "https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk",
-      sha: "https://github.com/gladimdim/omalauncher/releases/download/sd-v1.15.0/SD-Launcher-1.15.0.apk.sha256",
+      url: "https://github.com/gladimdim/omalauncher/releases/download/sd-v1.16.0/SD-Launcher-1.16.0.apk",
+      sha: "https://github.com/gladimdim/omalauncher/releases/download/sd-v1.16.0/SD-Launcher-1.16.0.apk.sha256",
     },
   };
 
