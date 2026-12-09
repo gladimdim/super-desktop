@@ -8,7 +8,7 @@ For the [SUPER DESKTOP Android app on Google Play](https://play.google.com/store
 
 ## Free Android APK
 
-[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.1.2/SUPER-DESKTOP-2.3.1.apk): every feature is free forever,
+[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk): every feature is free forever,
 with no 10-day trial, Pro purchase or subscription. Google Play is not required.
 Android 10 or newer; phones, foldables, tablets and TVs are supported.
 Open the downloaded APK and allow installation from your browser when Android
@@ -21,7 +21,23 @@ Play edition keeps its usage-day trial and one-time Pro purchase.
 
 The free APK uses protocol 3 with no new PC minimum. Individual features retain
 their requirements: TV code pairing needs PC 1.8.0+, web previews need 1.9.0+,
-and terminal relaunch and speech transcription need PC 2.1.0+.
+terminal relaunch and speech transcription need PC 2.1.0+, Local AI stats need
+PC 2.4.0+, and the remote file editor needs PC 2.5.0+.
+
+**2.5.0 (24)** adds the **Remote file editor (SD Editor Mobile)**: open any known
+workspace folder on a paired PC without launching a terminal harness or desktop
+overlay (works on headless PCs too). Browse the folder tree, search filenames or
+file contents (`ripgrep`), edit UTF-8 files up to 2 MiB with syntax highlighting,
+line numbers, Markdown preview, find & replace, and undo/redo, and create,
+rename/move, or delete files (FreeDesktop Trash by default) right on the PC.
+Requires SUPER DESKTOP **2.5.0+** on the PC; older PCs return `404` cleanly
+with an update prompt.
+
+**2.4.0 (23)** adds selectable Local AI monitor metrics (`Status`, `Token speed`,
+`VRAM`, `GPU util`, `Total tokens`, `Prefix cache`, `KV cache`, `Requests`, or
+host GPU fallback) to the status grid alongside AI lab limits and token counts.
+Requires SUPER DESKTOP **2.4.0+** on the PC; older PCs omit Local AI rows cleanly.
+
 **2.3.1 (22)** opens the selected PC’s localhost, LAN and Tailscale links in the
 private web preview. Tap a link in the terminal’s **Open links…** menu,
 **Files & links**, or a Markdown file. The service must accept HTTP on PC

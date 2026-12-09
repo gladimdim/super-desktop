@@ -141,6 +141,7 @@ follows the `master` branch instead, until you install a release again with
 
 | SUPER DESKTOP | Protocol |
 | --- | --- |
+| `v2.5.0` | 3 |
 | `v2.4.0` | 3 |
 | `v2.3.0` | 3 |
 | `v2.2.5` | 3 |

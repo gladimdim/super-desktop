@@ -4,11 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.4.0
+Current desktop release: 2.5.0
+
+SUPER DESKTOP 2.5.0 and Android GitHub APK 2.5.0 (24) add the workspace-scoped Remote file editor (`SD Editor Mobile`) over additive bridge protocol 3 routes (`POST /api/v1/fs/{tree,search,read,write,mkdir,rename,delete,stat}`): open any PC workspace folder from Android without launching a terminal or desktop overlay (works on headless PCs too), browse the tree, quick-open or search file contents (`ripgrep`), edit with syntax highlighting, Markdown preview, find & replace, and undo/redo, and create, rename, or delete files directly on the PC. Older Android apps ignore `/api/v1/fs/*`; older PCs (`v2.4.0` and earlier) return `404` cleanly with an update prompt.
 
 SUPER DESKTOP 2.4.0 exposes live Local AI Monitor telemetry (Strata, llama.cpp, Ollama, vLLM, SGLang, LM Studio, LocalAI, and host GPU fallback) over bridge protocol 3, and Android GitHub APK 2.4.0 (23) adds selectable Local AI stats (`Status`, `Token speed`, `VRAM`, `GPU util`, `Total tokens`, `Prefix cache`, `KV cache`, `Requests`) to the top status grid alongside AI lab limits and token counts. Older PCs (`v2.3.0` and earlier) omit Local AI rows cleanly.
 
@@ -47,6 +49,7 @@ It is not a fit for Windows or macOS desktops (the desktop app is Omarchy/Arch w
 - Local AI server monitor in the top bar: auto-detects Strata, llama.cpp, Ollama, vLLM, SGLang, LM Studio, and OpenAI-compatible servers with live VRAM, token speed, total tokens, sparklines, 60-second hover charts, Settings → Local AI toggles/custom endpoints, and cross-section drag-and-drop across harnesses and plugins.
 - Open and type into the agents on other paired PCs.
 - SD Editor: a file tree and tabbed editor for what agents write.
+- Remote file editor on Android (SD Editor Mobile): browse workspace folders, search files and contents (`ripgrep`), edit with syntax highlighting and undo/redo, and create, rename, or delete files directly on the paired PC (requires SUPER DESKTOP 2.5.0+ and Android 2.5.0+).
 - Plugins: the user's own AI agent writes QML plugins (docks, top-bar items, popups, cards) that reload live.
 - Follows the Omarchy theme.
 - For agents: a `super-desktop` command line and a local MCP server (`super-desktop mcp serve`, stdio, no network listener; launch, prompt and close permissions are off until the user enables them).

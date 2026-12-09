@@ -54,7 +54,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "AI coding agent workspace",
       "operatingSystem": "Linux (Omarchy, Arch Linux with Hyprland)",
-      "softwareVersion": "2.4.0",
+      "softwareVersion": "2.5.0",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -79,6 +79,7 @@
         "100% CLI and local stdio MCP support (88 tools, idempotent --request-id receipts)",
         "Plugins written by your own AI agent in QML",
         "SD Editor for files your agents write",
+        "Remote file editor on Android (SD Editor Mobile): browse workspace folders, search files and contents, edit with syntax highlighting, and create, rename, or delete files directly on your PC",
         "Local AI server monitor in the top bar for Strata, llama.cpp, Ollama, vLLM, SGLang, and LM Studio with live VRAM, token speed, total tokens, 60-second charts, and cross-section drag-and-drop"
       ]
     },
@@ -86,13 +87,13 @@
       "@type": "MobileApplication",
       "@id": "https://superdesktop.dmytrogladkyi.com/#android",
       "name": "SUPER DESKTOP for Android",
-      "softwareVersion": "2.4.0",
+      "softwareVersion": "2.5.0",
       "url": "https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop",
-      "description": "Every AI coding agent session on your PCs, on your Android phone: type prompts that run on the PC, get alerts when an agent finishes, send pictures and files. Connects directly to your own PCs with no account.",
+      "description": "Every AI coding agent session on your PCs plus a workspace-scoped remote file editor on your Android phone: type prompts that run on the PC, browse and edit PC project files, get alerts when an agent finishes, send pictures and files. Connects directly to your own PCs with no account.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Android",
-      "installUrl": "https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk",
-      "downloadUrl": "https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk",
+      "installUrl": "https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk",
+      "downloadUrl": "https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk",
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "GitHub APK: all features free forever, no trial or purchase"},
       "author": { "@id": "https://superdesktop.dmytrogladkyi.com/#author" }
     },
@@ -839,7 +840,7 @@
 
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.4</span></a>
+    <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.5</span></a>
     <nav class="nav" aria-label="Primary">
       <a href="#desktop">Desktop</a>
       <a href="#mobile">On the go</a>
@@ -995,18 +996,33 @@
         <span class="node">Your Linux PC (tmux + your CLIs)</span>
       </div>
 
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Live terminals &amp; approvals</h3>
+          <p>Stream tmux sessions across paired PCs with one-tap approval controls, voice prompts, photo and file attachments, and instant completion alerts.</p>
+        </div>
+        <div class="pillar">
+          <h3>Remote file editor</h3>
+          <p>Open any workspace folder on your PC from Android without launching a terminal: browse the file tree, search files and contents with <code>ripgrep</code>, edit with syntax highlighting and undo/redo, and create, rename, or delete files right on your PC.</p>
+        </div>
+        <div class="pillar">
+          <h3>Local AI stats &amp; web previews</h3>
+          <p>Monitor Strata, llama.cpp, Ollama, and vLLM metrics in the status grid, and open localhost, LAN, or Tailscale dev servers through the private encrypted tunnel.</p>
+        </div>
+      </div>
+
       <div class="downloads">
         <div class="dl-item">
           <div class="dl-body">
             <h3>Android APK — Free forever</h3>
             <p>Every feature unlocked, no trial, SHA-256 verified.</p>
             <div class="dl-links">
-              <a class="dl-pill" href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk">Download 2.4.0</a>
-              <a href="https://github.com/gladimdim/super-desktop/releases/download/v2.4.0/SUPER-DESKTOP-2.4.0.apk.sha256">SHA-256</a>
+              <a class="dl-pill" href="https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk">Download 2.5.0</a>
+              <a href="https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk.sha256">SHA-256</a>
             </div>
           </div>
           <button type="button" class="dl-qr" data-qr="apk" aria-label="Scan or enlarge QR code for Android APK" title="Scan with phone or click to enlarge">
-            <img src="assets/qr-apk.svg" width="84" height="84" loading="lazy" alt="QR code for Android Free APK 2.4.0">
+            <img src="assets/qr-apk.svg?v=2.5.0" width="84" height="84" loading="lazy" alt="QR code for Android Free APK 2.5.0">
           </button>
         </div>
 
@@ -1081,7 +1097,7 @@
 
         <div class="install-meta">
           <a href="https://github.com/gladimdim/super-desktop/blob/master/guides/INSTALL.md">Install guide ↗</a>
-          <a href="https://github.com/gladimdim/super-desktop/releases/tag/v2.4.0">Releases (v2.4.0) ↗</a>
+          <a href="https://github.com/gladimdim/super-desktop/releases/tag/v2.5.0">Releases (v2.5.0) ↗</a>
           <a href="https://github.com/gladimdim/super-desktop">GitHub ↗</a>
         </div>
 
@@ -1093,7 +1109,7 @@
               <button type="button" class="qr-btn" data-copy="cmd-pacman">Copy</button>
             </div>
             <div class="alt-row">
-              <span><strong>Pin release:</strong> <code id="cmd-pin">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/direct-pkg.sh | VER=2.4.0 bash</code></span>
+              <span><strong>Pin release:</strong> <code id="cmd-pin">curl -fsSL https://superdesktop.dmytrogladkyi.com/install/direct-pkg.sh | VER=2.5.0 bash</code></span>
               <button type="button" class="qr-btn" data-copy="cmd-pin">Copy</button>
             </div>
             <div class="alt-row">
@@ -1132,7 +1148,7 @@
   </div>
 </footer>
 
-<script src="assets/site-ui.js?v=3" defer></script>
+<script src="assets/site-ui.js?v=4" defer></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     function activateTab(tabs, tab) {
