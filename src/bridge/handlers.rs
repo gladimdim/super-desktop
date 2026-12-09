@@ -318,6 +318,11 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
         if let Some(guard) = admission { guard.set_deadline(None); }
         return previews::handle(stream, req);
     }
+    if path.starts_with("/api/v1/fs/") {
+        if !require_pairing(stream, &req.headers, Envelope::Plain) { return; }
+        if let Some(guard) = admission { guard.set_deadline(None); }
+        return fs_api::handle(stream, req);
+    }
     if req.method == "POST" && crate::transcribe::route(path) {
         if !require_pairing(stream, &req.headers, Envelope::Plain) {
             return;

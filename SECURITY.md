@@ -346,6 +346,34 @@ creates nothing. The host is not forced to show its overlay, and no peer can
 choose a command, a flag or a path. Security protocol v3 and existing Android
 credentials are unchanged.
 
+## Remote file editor
+
+The remote file editor routes (`POST /api/v1/fs/{tree,search,read,write,mkdir,rename,delete,stat}`)
+require certificate-pinned TLS and an approved device's bearer credential,
+reject browser `Origin` and `Sec-Fetch-Site` headers, and re-check device
+revocation on every call.
+
+Every operation takes a workspace `root` which is expanded, canonicalized, and
+checked against SUPER DESKTOP's known workspace roots (the active workspace,
+recent/used directories, and active card workspaces, or a subdirectory inside one).
+`/`, `$HOME`, system prefixes (`/etc`, `/proc`, `/sys`, `/dev`, `/boot`, `/run`,
+`/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/var`, `/root`), and sensitive home
+subdirectories (`.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.pki`,
+`.password-store`, `.config/super-desktop`, `.config/android-signing`,
+`.config/gcloud`, `.config/gh`, `.local/share/Trash`, `.local/share/keyrings`,
+`.local/state/super-desktop`) are always refused (`403 root_not_allowed`).
+
+Relative paths are resolved component by component using `openat(..., O_NOFOLLOW | O_CLOEXEC)`
+so symlinks and `..` cannot escape `root`, and hard-linked regular files
+(`nlink != 1`) are refused. Reads and writes are capped at `2 MiB` UTF-8 text;
+atomic writes preserve `0o0777` mode bits (stripping setuid, setgid, and sticky
+bits) and verify `expectedRevision` to reject stale overwrites with `409`;
+renames use atomic `renameat2(RENAME_NOREPLACE)`; deletes move items to
+FreeDesktop Trash by default (with bounded iterative permanent deletion capped
+at depth `32` and `10,000` entries); and directory scans (`10,000` entries)
+and content searches (`ripgrep` with `--no-config` and `RIPGREP_CONFIG_PATH`
+cleared, `64 KiB` line bounds, `4 s` timeout) are strictly bounded.
+
 ## Connecting to another PC
 
 A PC that opens another PC's workspace is a client of that PC's bridge, exactly

@@ -66,6 +66,8 @@ mod terminal_stream;
 mod completions;
 #[path = "bridge_previews.rs"]
 mod previews;
+#[path = "bridge_fs.rs"]
+mod fs_api;
 
 /// Phone input reached `session`: wake that session's terminal streams only.
 fn wake_terminal_streams(session: &str) {

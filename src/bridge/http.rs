@@ -105,6 +105,11 @@ pub(in crate::bridge) fn read_request(stream: &mut Connection, admission: Option
             crate::transcribe::UPLOAD_DEADLINE,
             "audio_too_large",
         )),
+        "POST" if super::fs_api::is_write_route(&path) => Some((
+            super::fs_api::MAX_WRITE_BODY,
+            super::fs_api::WRITE_DEADLINE,
+            "file_too_large",
+        )),
         _ => None,
     };
     let mut upload_slot = None;
@@ -172,6 +177,7 @@ pub(in crate::bridge) fn reason_phrase(code: u16) -> &'static str {
         405 => "Method Not Allowed",
         409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         501 => "Not Implemented",

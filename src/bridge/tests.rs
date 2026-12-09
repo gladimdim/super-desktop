@@ -635,7 +635,7 @@ fn replies_keep_their_exact_status_lines_headers_and_bodies() {
 fn every_status_the_bridge_sends_has_its_reason_phrase() {
     let mut codes: Vec<u16> = crate::desktop_protocol::COMMAND_ERRORS.iter()
         .map(|error| crate::desktop_protocol::command_status(error)).collect();
-    codes.extend([200, 201, 202, 400, 401, 403, 404, 405, 409, 413, 429, 500, 501, 502, 503, 504]);
+    codes.extend([200, 201, 202, 400, 401, 403, 404, 405, 409, 413, 415, 429, 500, 501, 502, 503, 504]);
     for code in codes {
         assert_ne!(reason_phrase(code), "Unknown", "{code}");
     }
@@ -725,4 +725,38 @@ fn http_parser_rejects_malformed_content_length_headers_and_request_lines() {
         let mut conn = Connection::plain(server);
         assert!(read_request(&mut conn, None).is_none(), "expected rejection for: {raw:?}");
     }
+}
+
+#[test]
+fn bridge_fs_http_write_allows_bodies_over_16k_and_rejects_over_limit() {
+    let token = paired_token();
+    let root = std::env::temp_dir().join(format!("sd-bridge-http-fs-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let canonical = root.canonicalize().unwrap();
+    let _allow = super::fs_api::allow_test_root(canonical.clone());
+
+    // > 16 KiB write succeeds through the HTTP parser upload allowlist.
+    let content = "a".repeat(24 * 1024);
+    let body = serde_json::json!({
+        "root": canonical,
+        "path": "big.txt",
+        "content": content,
+    })
+    .to_string();
+    let request = http("POST", "/api/v1/fs/write", Some(token), &body);
+    let (client, server) = loopback_pair();
+    let reply = raw_exchange(Connection::plain(server), client, &request);
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "got: {reply}");
+    assert_eq!(std::fs::read_to_string(canonical.join("big.txt")).unwrap().len(), 24 * 1024);
+
+    // Over MAX_WRITE_BODY returns 413 file_too_large before buffering.
+    let oversized = format!(
+        "POST /api/v1/fs/write HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        super::fs_api::MAX_WRITE_BODY + 1
+    );
+    let (client, server) = loopback_pair();
+    let reply = raw_exchange(Connection::plain(server), client, &oversized);
+    assert_eq!(reply, json_reply("413 Payload Too Large", r#"{"error":"file_too_large"}"#));
+
+    let _ = std::fs::remove_dir_all(&canonical);
 }
