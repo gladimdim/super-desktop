@@ -8,7 +8,7 @@ For the [SUPER DESKTOP Android app on Google Play](https://play.google.com/store
 
 ## Free Android APK
 
-[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk): every feature is free forever,
+[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.1.apk): every feature is free forever,
 with no 10-day trial, Pro purchase or subscription. Google Play is not required.
 Android 10 or newer; phones, foldables, tablets and TVs are supported.
 Open the downloaded APK and allow installation from your browser when Android
@@ -23,6 +23,15 @@ The free APK uses protocol 3 with no new PC minimum. Individual features retain
 their requirements: TV code pairing needs PC 1.8.0+, web previews need 1.9.0+,
 terminal relaunch and speech transcription need PC 2.1.0+, Local AI stats need
 PC 2.4.0+, and the remote file editor needs PC 2.5.0+.
+
+**2.5.1 (25)** adapts **SD Editor Mobile** cleanly to unfolded foldables and
+tablets (auto-hides the machine list on unfolded foldables so Tree | Code split
+immediately with a draggable divider, animated `«` collapse/expand button,
+dynamic overlay-drawer fallback when narrowed, and tab/draft state preservation
+across fold and unfold) and replaces the 5 Sessions status chips with a single
+compact multi-select **Status ▾** filter (**Waiting**, **Working**, **Error**,
+**Finished**, **Idle**). Protocol 3 and PC requirements remain unchanged (`2.5.0+`
+for remote editing).
 
 **2.5.0 (24)** adds the **Remote file editor (SD Editor Mobile)**: open any known
 workspace folder on a paired PC without launching a terminal harness or desktop

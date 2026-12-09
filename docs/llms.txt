@@ -4,11 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.0.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.1.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
 Current desktop release: 2.5.0
+
+Android GitHub APK 2.5.1 (25) refines foldable and tablet ergonomics for SD Editor Mobile (auto-collapsing the machine list on unfolded foldables, animated `«` file-tree collapse/expand, dynamic overlay-drawer fallback when narrowed, and tab/draft state restoration across fold and unfold) and replaces the 5 Sessions status filter chips with a single multi-select **Status** control; protocol 3 and PC requirements remain unchanged (`2.5.0`+ for remote editing).
 
 SUPER DESKTOP 2.5.0 and Android GitHub APK 2.5.0 (24) add the workspace-scoped Remote file editor (`SD Editor Mobile`) over additive bridge protocol 3 routes (`POST /api/v1/fs/{tree,search,read,write,mkdir,rename,delete,stat}`): open any PC workspace folder from Android without launching a terminal or desktop overlay (works on headless PCs too), browse the tree, quick-open or search file contents (`ripgrep`), edit with syntax highlighting, Markdown preview, find & replace, and undo/redo, and create, rename, or delete files directly on the PC. Older Android apps ignore `/api/v1/fs/*`; older PCs (`v2.4.0` and earlier) return `404` cleanly with an update prompt.
 
