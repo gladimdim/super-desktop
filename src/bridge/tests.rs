@@ -598,6 +598,10 @@ fn replies_keep_their_exact_status_lines_headers_and_bodies() {
         (http("GET", "/api/v1/harnesses/stream", token, ""), "400 Bad Request", r#"{"error":"expected_websocket","status":"error"}"#.into()),
         (http("DELETE", "/api/v1/harnesses/other", token, ""), "404 Not Found", r#"{"error":"no_such_session","status":"error"}"#.into()),
         (http("DELETE", &format!("/api/v1/harnesses/{missing}"), token, ""), "503 Service Unavailable", r#"{"error":"desktop_not_running","status":"error"}"#.into()),
+        (http("GET", &format!("/api/v1/harnesses/{live}/prompt-queue"), None, ""), "401 Unauthorized", r#"{"error":"not_paired","status":"error"}"#.into()),
+        (http("POST", &format!("/api/v1/harnesses/{live}/prompt-queue"), None, "{}"), "401 Unauthorized", r#"{"error":"not_paired","status":"error"}"#.into()),
+        (http("GET", &format!("/api/v1/harnesses/{missing}/prompt-queue"), token, ""), "404 Not Found", r#"{"error":"no_such_session","status":"error"}"#.into()),
+        (http("GET", &format!("/api/v1/harnesses/{live}/prompt-queue"), token, ""), "409 Conflict", r#"{"error":"unsupported_agent","status":"error"}"#.into()),
         (http("GET", &format!("/api/v1/harnesses/{missing}/prompts"), token, ""), "404 Not Found", r#"{"error":"no_such_session","status":"error"}"#.into()),
         (http("POST", &format!("/api/v1/harnesses/{missing}/keys"), token, r#"{"text":"x"}"#), "404 Not Found", r#"{"error":"no_such_session","status":"error"}"#.into()),
         (http("POST", &format!("/api/v1/harnesses/{missing}/editor-action"), token, "{}"), "404 Not Found", r#"{"error":"no_such_session","status":"error"}"#.into()),
@@ -759,4 +763,98 @@ fn bridge_fs_http_write_allows_bodies_over_16k_and_rejects_over_limit() {
     assert_eq!(reply, json_reply("413 Payload Too Large", r#"{"error":"file_too_large"}"#));
 
     let _ = std::fs::remove_dir_all(&canonical);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prompt_queue_runs_on_the_pc_after_disconnect() {
+    use crate::test_isolation::{private_root, rerun_in_private_root};
+    const ROOT: &str = "SD_TEST_PROMPT_QUEUE_ROOT";
+    let Some((root, _server)) = private_root(ROOT) else {
+        return rerun_in_private_root(
+            "bridge::tests::prompt_queue_runs_on_the_pc_after_disconnect",
+            ROOT,
+            |_, _| {},
+        );
+    };
+    let id = "sd_term_test_queue";
+    let script = root.join("agent.py");
+    fs::write(&script, r#"
+import os,sys,json
+os.chdir(sys.argv[1])
+open('/proc/self/comm','w').write('codex')
+log=open('rollout-queue.jsonl','w',buffering=1)
+print('{"type":"session_meta","payload":{"source":"cli"}}',file=log)
+def event(kind, turn):
+    print(json.dumps(dict(type="event_msg",payload=dict(type=kind,turn_id=str(turn),last_agent_message="done"))),file=log)
+event("task_complete",0)
+for i,line in enumerate(sys.stdin,1):
+    with open('received','a') as out: out.write(line)
+    event("task_started",i)
+    event("task_complete" if i == 1 else "approval_requested",i)
+"#).unwrap();
+    let _session = TmuxSession::start(
+        id,
+        &[],
+        &[
+            "/usr/bin/python3",
+            script.to_str().unwrap(),
+            root.to_str().unwrap(),
+        ],
+    );
+    let mut state = crate::state::AppState::default();
+    state.terminals.push(serde_json::from_value(serde_json::json!({
+        "id":"queue","session_name":id,"agent_type":"codex","command":"codex","x":0,"y":0,"created_at":0.0
+    })).unwrap());
+    crate::state::save_state(&state);
+    wait_until("test agent rollout", || {
+        root.join("rollout-queue.jsonl").exists()
+    });
+    let path = format!("/api/v1/harnesses/{id}/prompt-queue");
+    let request = |method, body: &str| preview_request(method, &path, Some(paired_token()), body);
+    let (code, mut q) = request("GET", "");
+    assert_eq!(code, 200, "{q}");
+    for (action, text) in [
+        ("add", "first"),
+        ("add", "second"),
+        ("add", "never"),
+        ("start", ""),
+    ] {
+        let body = serde_json::json!({"revision":q["revision"],"action":action,"text":text});
+        let (code, updated) = request("POST", &body.to_string());
+        assert_eq!(code, 200, "{updated}");
+        assert_eq!(request("POST", &body.to_string()).0, 409);
+        q = updated;
+    }
+    let received = || fs::read_to_string(root.join("received")).unwrap_or_default();
+    wait_until("first queued prompt", || !received().is_empty());
+    wait_until("second queued prompt", || received().contains("second"));
+    wait_until("pause on permission", || {
+        request("GET", "").1["running"] == false
+    });
+    let (_, q) = request("GET", "");
+    assert_eq!(q["reason"], "needs_input", "{q}");
+    assert_eq!(q["items"], serde_json::json!(["never"]));
+    assert_eq!(received(), "first\nsecond\n");
+    // Revoke the requesting phone before the next worker tick.
+    let body = serde_json::json!({"revision":q["revision"],"action":"start"});
+    assert_eq!(request("POST", &body.to_string()).0, 200);
+    let token = paired_token();
+    let hash = security::digest(token.as_bytes());
+    {
+        let mut state = pair_state().lock().unwrap();
+        state.cfg.devices.retain(|d| d.token_hash != hash);
+        state.cfg.devices.push(PairedDevice {
+            id: random_hex(16),
+            name: "second".into(),
+            device_type: "android".into(),
+            token_hash: security::digest(b"other-phone"),
+            expires: now_epoch() + 120.0,
+        });
+        assert!(state.save());
+    }
+    wait_until("revoked queue pauses", || {
+        preview_request("GET", &path, Some("other-phone"), "").1["reason"] == "device_revoked"
+    });
+    assert_eq!(received(), "first\nsecond\n");
 }

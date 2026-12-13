@@ -556,6 +556,7 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
                         };
                     }
                     ("GET", "prompts") => return handle_prompts(stream, req, id),
+                    ("GET" | "POST", "prompt-queue") => return prompt_queue::handle(stream, req, id),
                     ("POST", "keys") => return handle_keys(stream, req, id),
                     ("POST", "editor-action") => return handle_editor_action(stream, req, id),
                     ("POST", "relaunch") => return handle_relaunch_harness(stream, req, id),

@@ -119,6 +119,7 @@ fn theme_document() -> serde_json::Value {
 mod state;
 mod http;
 mod handlers;
+mod prompt_queue;
 mod discovery;
 mod process;
 #[cfg(test)]
