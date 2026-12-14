@@ -22,6 +22,7 @@ pub(in crate::window) use crate::sticky_note::StickyNote;
 pub(in crate::window) use crate::tmux::create_session;
 
 mod cards;
+mod handoff;
 mod cli;
 mod input_focus;
 mod lifecycle;

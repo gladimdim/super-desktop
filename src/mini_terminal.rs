@@ -139,6 +139,7 @@ pub struct MiniTerminalCard {
     pub(in crate::mini_terminal) files_btn: Option<Button>,
     pub(in crate::mini_terminal) attach_btn: Option<Button>,
     pub(in crate::mini_terminal) history_btn: Option<Button>,
+    pub(crate) on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(in crate::mini_terminal) on_open_slash: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(in crate::mini_terminal) on_restart: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>,
 }
@@ -375,6 +376,7 @@ impl MiniTerminalCard {
         } else {
             (None, None, None)
         };
+        let on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_open_slash: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_restart: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
         if !source.is_remote() {
@@ -383,6 +385,7 @@ impl MiniTerminalCard {
             let h_weak = header.downgrade();
             let pop_agent = agent_type.clone();
             let pop_data = Rc::clone(&data);
+            let pop_handoff = Rc::clone(&on_handoff);
             let pop_slash = Rc::clone(&on_open_slash);
             let pop_restart = Rc::clone(&on_restart);
             let pop_f = files_btn.clone();
@@ -426,6 +429,12 @@ impl MiniTerminalCard {
                             cb();
                         }
                     }));
+                }
+                if !crate::shell_title::is_regular(&pop_agent) {
+                    let callback = pop_handoff.borrow().clone();
+                    if let Some(open) = callback {
+                        add_btn("Hand off to another agent…", true, Box::new(move || open()));
+                    }
                 }
                 let r1 = Rc::clone(&pop_restart);
                 add_btn("Restart fresh", true, Box::new(move || {
@@ -782,6 +791,7 @@ impl MiniTerminalCard {
             files_btn,
             attach_btn,
             history_btn,
+            on_handoff,
             on_open_slash: Rc::clone(&on_open_slash),
             on_restart: Rc::clone(&on_restart),
         };

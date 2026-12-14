@@ -622,6 +622,14 @@ impl SuperDesktopWindow {
         );
         let card = Rc::new(card);
         if let Some(win_w) = self.this.get().cloned() {
+            let source = Rc::downgrade(&card);
+            let owner = win_w.clone();
+            *card.on_handoff.borrow_mut() = Some(Rc::new(move || {
+                if let (Some(window), Some(card)) = (owner.upgrade(), source.upgrade()) {
+                    let data = card.data.borrow().clone();
+                    handoff::open(&window, data);
+                }
+            }));
             let card_slash = Rc::downgrade(&card);
             card.set_on_open_slash(Rc::new(move || {
                 if let (Some(w), Some(c)) = (win_w.upgrade(), card_slash.upgrade()) {
