@@ -642,7 +642,7 @@ struct TreeItem {
     kind: &'static str,
     size: u64,
     modified: i64,
-    nlink: u64,
+    nlink: libc::nlink_t,
 }
 
 fn handle_tree(stream: &Connection, body: &Value) -> Result<(u16, Value), FsError> {
@@ -1936,6 +1936,21 @@ mod tests {
             .collect();
         assert!(hidden_names.contains(&".git"));
         assert!(hidden_names.contains(&".env"));
+    }
+
+    #[test]
+    fn bridge_fs_tree_distinguishes_empty_directories_from_nested_ones() {
+        let root = TempRoot::new("tree-children");
+        fs::create_dir(root.path().join("empty")).unwrap();
+        fs::create_dir_all(root.path().join("nested/child")).unwrap();
+
+        let (code, res) = call_fs("/api/v1/fs/tree", json!({"root": root.path()}));
+        assert_eq!(code, 200);
+        let entries = res["entries"].as_array().unwrap();
+        assert_eq!(entries[0]["name"], "empty");
+        assert_eq!(entries[0]["hasChildren"], false);
+        assert_eq!(entries[1]["name"], "nested");
+        assert_eq!(entries[1]["hasChildren"], true);
     }
 
     #[test]
