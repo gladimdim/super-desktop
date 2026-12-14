@@ -8,7 +8,7 @@ Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.6.0
+Current desktop release: 2.6.1
 
 Android GitHub APK 2.6.0 (27) adds Agent Dashboard, Ambient mode, Inbox, live tracking and Agent Handoff within a project on the same PC. Protocol 3. Prompt Queue requires PC 2.6.0+ and Android 2.6.0 (27) or later.
 
