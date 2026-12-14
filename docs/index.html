@@ -464,6 +464,11 @@
     overflow: hidden;
     box-shadow: var(--shadow-lg);
   }
+  #agent-handoff { scroll-margin-top: 146px; }
+  @media (max-width: 640px) {
+    #agent-handoff { scroll-margin-top: 204px; }
+    #agent-handoff video { aspect-ratio: 1; }
+  }
   .stage-panel[hidden] { display: none; }
   .stage-panel figure { margin: 0; }
   .stage-panel img,
@@ -891,6 +896,7 @@
         <button type="button" role="tab" aria-selected="true" aria-controls="desk-overlay" id="tab-desk-overlay">Overlay</button>
         <button type="button" role="tab" aria-selected="false" aria-controls="desk-editor" id="tab-desk-editor">SD Editor</button>
         <button type="button" role="tab" aria-selected="false" aria-controls="desk-themes" id="tab-desk-themes">Live Themes</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="agent-handoff" id="tab-agent-handoff">Agent Handoff</button>
         <button type="button" role="tab" aria-selected="false" aria-controls="desk-video" id="tab-desk-video">Video Demo</button>
       </div>
 
@@ -913,6 +919,17 @@
           <figure>
             <img src="screenshots/readme-themes.webp" width="1944" height="1104" loading="lazy" alt="SUPER DESKTOP adapting to Catppuccin Latte, Rose Pine, Everforest, and Gruvbox Omarchy themes">
             <figcaption class="stage-caption">Follows your active Omarchy theme live — Catppuccin Latte, Rose Pine, Everforest, Gruvbox, and more.</figcaption>
+          </figure>
+        </div>
+
+        <div class="stage-panel" id="agent-handoff" role="tabpanel" aria-labelledby="tab-agent-handoff" hidden>
+          <figure>
+            <video controls preload="none" playsinline width="1920" height="1080" poster="video/agent-handoff.webp" aria-label="Agent Handoff on Linux and Android, a silent 28-second animation" aria-describedby="handoff-caption">
+              <source src="video/agent-handoff-square.mp4" media="(max-width: 640px)" type="video/mp4">
+              <source src="video/agent-handoff.mp4" type="video/mp4">
+              <a href="video/agent-handoff.mp4">Watch the Agent Handoff demo</a>
+            </video>
+            <figcaption class="stage-caption" id="handoff-caption">In this animated example, Claude Code adds a loading spinner. Choose Codex in the same project, select Review, edit the brief and send it. Codex spots a double-click bug. On Android, press and hold an agent card on the dashboard to start a handoff.</figcaption>
           </figure>
         </div>
 
@@ -1180,6 +1197,19 @@
         });
       });
     });
+
+    var handoffVideo = document.querySelector("#agent-handoff video");
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      handoffVideo.poster = "video/agent-handoff-square.webp";
+    }
+    function openHandoff() {
+      if (location.hash !== "#agent-handoff") return;
+      var tab = document.getElementById("tab-agent-handoff");
+      tab.click();
+      document.getElementById("agent-handoff").scrollIntoView();
+    }
+    window.addEventListener("hashchange", openHandoff);
+    openHandoff();
 
     var demoLink = document.querySelector("[data-open-demo]");
     if (demoLink) {
