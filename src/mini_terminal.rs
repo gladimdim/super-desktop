@@ -344,7 +344,8 @@ impl MiniTerminalCard {
         // File previews read this machine's own sessions, so a remote card
         // never gets that button. The panel buttons sit closer together than
         // the rest of the header: it sets the card's minimum width, and these
-        // three must fit a default-size card without widening it.
+        // controls must fit a default-size card without widening it.
+        let on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let (files_btn, attach_btn, history_btn) = if !source.is_remote() {
             let panels = gtk4::Box::new(Orientation::Horizontal, 0);
             panels.add_css_class("term-panel-btns");
@@ -371,12 +372,27 @@ impl MiniTerminalCard {
                 &agent_type,
             );
             panels.append(&h_btn);
+            if !crate::shell_title::is_regular(&agent_type) {
+                header.set_spacing(3);
+                let handoff = Button::from_icon_name("mail-forward-symbolic");
+                handoff.add_css_class("term-btn");
+                handoff.add_css_class("handoff-shortcut");
+                handoff.set_tooltip_text(Some("Hand off to another agent"));
+                handoff.update_property(&[gtk4::accessible::Property::Label("Agent Handoff")]);
+                let open = on_handoff.clone();
+                handoff.connect_clicked(move |_| {
+                    let callback = open.borrow().clone();
+                    if let Some(show) = callback {
+                        show();
+                    }
+                });
+                panels.append(&handoff);
+            }
             header.append(&panels);
             (Some(f_btn), Some(a_btn), Some(h_btn))
         } else {
             (None, None, None)
         };
-        let on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_open_slash: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let on_restart: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
         if !source.is_remote() {
@@ -394,6 +410,7 @@ impl MiniTerminalCard {
             right_click.connect_pressed(move |_, _, _, _| {
                 let Some(hdr) = h_weak.upgrade() else { return };
                 let pop = gtk4::Popover::new();
+                pop.add_css_class("agent-actions");
                 pop.set_parent(&hdr);
                 pop.set_position(gtk4::PositionType::Bottom);
                 pop.set_has_arrow(true);
@@ -404,17 +421,30 @@ impl MiniTerminalCard {
                 col.set_margin_start(4);
                 col.set_margin_end(4);
 
-                let add_btn = |label: &str, sensitive: bool, act: Box<dyn FnOnce()>| {
-                    let b = Button::with_label(label);
+                let group = |name: &str| {
+                    if col.first_child().is_some() {
+                        col.append(&gtk4::Separator::new(Orientation::Horizontal));
+                    }
+                    let heading = Label::new(Some(name));
+                    heading.set_xalign(0.);
+                    heading.add_css_class("action-heading");
+                    col.append(&heading);
+                };
+                let add_btn = |icon: &str, label: &str, sensitive: bool, act: Box<dyn FnOnce()>| {
+                    let b = Button::new();
+                    let row = gtk4::Box::new(Orientation::Horizontal, 10);
+                    row.append(&gtk4::Image::from_icon_name(icon));
+                    row.append(&Label::new(Some(label)));
+                    b.set_child(Some(&row));
+                    b.update_property(&[gtk4::accessible::Property::Label(label)]);
                     b.set_has_frame(false);
                     b.set_sensitive(sensitive);
-                    if let Some(lbl) = b.child().and_downcast::<Label>() {
-                        lbl.set_xalign(0.0);
-                    }
-                    let pop_close = pop.clone();
+                    let pop_close = pop.downgrade();
                     let act_cell = RefCell::new(Some(act));
                     b.connect_clicked(move |_| {
-                        pop_close.popdown();
+                        if let Some(pop) = pop_close.upgrade() {
+                            pop.popdown();
+                        }
                         if let Some(f) = act_cell.borrow_mut().take() {
                             f();
                         }
@@ -422,22 +452,45 @@ impl MiniTerminalCard {
                     col.append(&b);
                 };
 
+                if !crate::shell_title::is_regular(&pop_agent) || !crate::slash_commands::commands_for(&pop_agent).is_empty() {
+                    group("Agent");
+                }
+                if !crate::shell_title::is_regular(&pop_agent) {
+                    let callback = pop_handoff.borrow().clone();
+                    if let Some(open) = callback {
+                        add_btn("mail-forward-symbolic", "Hand off to another agent…", true, Box::new(move || open()));
+                    }
+                }
                 if !crate::slash_commands::commands_for(&pop_agent).is_empty() {
                     let slash_ref = Rc::clone(&pop_slash);
-                    add_btn("Slash commands…", true, Box::new(move || {
+                    add_btn("utilities-terminal-symbolic", "Slash commands…", true, Box::new(move || {
                         if let Some(cb) = slash_ref.borrow().clone() {
                             cb();
                         }
                     }));
                 }
-                if !crate::shell_title::is_regular(&pop_agent) {
-                    let callback = pop_handoff.borrow().clone();
-                    if let Some(open) = callback {
-                        add_btn("Hand off to another agent…", true, Box::new(move || open()));
-                    }
+                if pop_h.is_some() || pop_f.is_some() || pop_a.is_some() {
+                    group("Context");
                 }
+                if let Some(btn) = pop_h.clone() {
+                    let sensitive = btn.is_sensitive();
+                    add_btn("document-open-recent-symbolic", "Prompt history", sensitive, Box::new(move || {
+                        btn.emit_clicked();
+                    }));
+                }
+                if let Some(btn) = pop_f.clone() {
+                    add_btn("folder-open-symbolic", "Files & links", true, Box::new(move || {
+                        btn.emit_clicked();
+                    }));
+                }
+                if let Some(btn) = pop_a.clone() {
+                    add_btn("mail-attachment-symbolic", "Attach files", true, Box::new(move || {
+                        btn.emit_clicked();
+                    }));
+                }
+                group("Session");
                 let r1 = Rc::clone(&pop_restart);
-                add_btn("Restart fresh", true, Box::new(move || {
+                add_btn("view-refresh-symbolic", "Restart fresh", true, Box::new(move || {
                     if let Some(cb) = r1.borrow().clone() {
                         cb(false);
                     }
@@ -445,27 +498,11 @@ impl MiniTerminalCard {
                 let can_resume = pop_data.borrow().agent_session_id.is_some()
                     || matches!(pop_agent.as_str(), "claude" | "opencode" | "codex" | "aider" | "reasonix");
                 let r2 = Rc::clone(&pop_restart);
-                add_btn("Resume conversation", can_resume, Box::new(move || {
+                add_btn("media-playback-start-symbolic", "Resume conversation", can_resume, Box::new(move || {
                     if let Some(cb) = r2.borrow().clone() {
                         cb(true);
                     }
                 }));
-                if let Some(btn) = pop_h.clone() {
-                    let sensitive = btn.is_sensitive();
-                    add_btn("Prompt history", sensitive, Box::new(move || {
-                        btn.emit_clicked();
-                    }));
-                }
-                if let Some(btn) = pop_f.clone() {
-                    add_btn("Files & links", true, Box::new(move || {
-                        btn.emit_clicked();
-                    }));
-                }
-                if let Some(btn) = pop_a.clone() {
-                    add_btn("Attach files", true, Box::new(move || {
-                        btn.emit_clicked();
-                    }));
-                }
                 pop.set_child(Some(&col));
                 pop.connect_closed(|p| p.unparent());
                 pop.popup();

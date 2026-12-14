@@ -1134,7 +1134,8 @@ mod tests {
             .map(|w| w.downcast::<gtk4::Button>().unwrap())
             .map(|b| b.tooltip_text().unwrap_or_default().to_string())
             .collect();
-        assert_eq!(labels.len(), 3, "{labels:?}");
+        assert_eq!(labels.len(), 4, "{labels:?}");
+        assert_eq!(labels[3], "Hand off to another agent");
         assert!(labels[0].starts_with("Files"), "{labels:?}");
         assert_eq!(labels[1], "Attach files to this harness");
 

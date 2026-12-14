@@ -1,8 +1,9 @@
 //! A reviewed, one-shot transfer between local cards in the same workspace.
 use super::*;
+use crate::harness_bar::Launcher;
 use crate::telegram::desktop::{DesktopBackend, LiveDesktopBackend};
 use crate::{prompt_attachments as files, tmux};
-use gtk4::{gio, DropDown, TextView};
+use gtk4::{gio, TextView};
 
 const MODES: [(&str, &str); 3] = [
     (
@@ -20,7 +21,7 @@ const MODES: [(&str, &str); 3] = [
 ];
 const MIN: (i32, i32) = (390, 340);
 thread_local! {
-    static PANELS: crate::floating_panel::CardPanels = crate::floating_panel::CardPanels::new((650, 600), MIN);
+    static PANELS: crate::floating_panel::CardPanels = crate::floating_panel::CardPanels::new((650, 650), MIN);
 }
 
 fn instruction(mode: usize) -> String {
@@ -28,7 +29,7 @@ fn instruction(mode: usize) -> String {
 }
 
 fn supported(agent: &str) -> bool {
-    matches!(agent, "codex" | "claude" | "pi" | "opencode" | "grok")
+    !crate::shell_title::is_regular(agent) && (tmux::HARNESS_KEYS.contains(&agent) || agent.starts_with("custom-"))
 }
 
 fn git_status(folder: &str) -> Option<String> {
@@ -133,6 +134,137 @@ fn deliver(target: TerminalData, mode: usize, body: String) -> Result<(), String
     .map_err(|e| format!("Check the target before retrying. {e}"))
 }
 
+fn section(parent: &gtk4::Box, title: &str) -> (gtk4::Box, gtk4::Box) {
+    let group = gtk4::Box::new(Orientation::Vertical, 7);
+    group.add_css_class("handoff-group");
+    let row = gtk4::Box::new(Orientation::Horizontal, 8);
+    let label = Label::new(Some(title));
+    label.add_css_class("step");
+    label.set_hexpand(true);
+    label.set_xalign(0.);
+    row.append(&label);
+    group.append(&row);
+    parent.append(&group);
+    (group, row)
+}
+
+fn card_name(window: &SuperDesktopWindow, card: &TerminalData) -> String {
+    let title = window
+        .any_terminal_card(&card.id)
+        .map(|c| c.title_text())
+        .unwrap_or_else(|_| crate::tmux::get_agent_config(&card.agent_type).name.to_string());
+    let mut short: String = title.chars().take(36).collect();
+    if short.len() < title.len() {
+        short.push('…');
+    }
+    short
+}
+
+fn launchers(window: &SuperDesktopWindow) -> Vec<Launcher> {
+    let bar = window.cli_harness_bar.borrow();
+    let Some(bar) = bar.as_ref() else { return Vec::new() };
+    bar.offered_launchers()
+        .into_iter()
+        .filter(|item| supported(&item.key))
+        .collect()
+}
+
+fn launcher_label(launcher: &Launcher, detail: &str) -> gtk4::Box {
+    let row = gtk4::Box::new(Orientation::Horizontal, 8);
+    if let Some(logo) = &launcher.logo {
+        let image = Image::from_paintable(Some(logo));
+        image.set_pixel_size(crate::brand::BRAND_ICON_SIZE);
+        row.append(&image);
+    }
+    let label = Label::new(Some(&launcher.caption));
+    label.set_xalign(0.);
+    label.set_hexpand(true);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    row.append(&label);
+    let detail = Label::new(Some(detail));
+    detail.add_css_class("step");
+    detail.set_max_width_chars(28);
+    detail.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    row.append(&detail);
+    row
+}
+
+#[derive(Clone)]
+struct Recipient {
+    launcher: Launcher,
+    card: Option<TerminalData>,
+}
+
+impl Recipient {
+    fn select(&self, picker: &gtk4::MenuButton, send: &Button, detail: &str) {
+        picker.set_child(Some(&launcher_label(&self.launcher, detail)));
+        send.set_label(if self.card.is_some() {
+            "Send handoff"
+        } else {
+            "Create agent…"
+        });
+        send.set_sensitive(true);
+    }
+}
+
+fn populate_recipients(
+    popover: &gtk4::Popover,
+    win: &SuperDesktopWindow,
+    source: &TerminalData,
+    choose: impl Fn(Recipient, &str) + Clone + 'static,
+) {
+    let list = gtk4::Box::new(Orientation::Vertical, 4);
+    list.set_width_request(300);
+    let cards: Vec<_> = win
+        .terminal_cards
+        .borrow()
+        .iter()
+        .map(|c| c.data.borrow().clone())
+        .filter(|t| same_workspace(source, t))
+        .collect();
+    for launcher in launchers(win) {
+        let new = Button::new();
+        new.add_css_class("handoff-new");
+        new.set_child(Some(&launcher_label(&launcher, "+ New")));
+        new.set_tooltip_text(Some(&format!("Create a new {} session", launcher.caption)));
+        let select = choose.clone();
+        let choice = Recipient {
+            launcher: launcher.clone(),
+            card: None,
+        };
+        new.connect_clicked(move |_| select(choice.clone(), "New session"));
+        list.append(&new);
+        for (i, card) in cards.iter().filter(|t| t.agent_type == launcher.key).enumerate() {
+            let detail = format!("#{} · {}", i + 1, card_name(win, card));
+            let existing = Button::new();
+            let title = Label::new(Some(&format!("↳  Open {detail}")));
+            title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            title.set_xalign(0.);
+            existing.set_child(Some(&title));
+            existing.set_margin_start(20);
+            existing.add_css_class("handoff-existing");
+            existing.set_tooltip_text(Some(&card.session_name));
+            let select = choose.clone();
+            let choice = Recipient {
+                launcher: launcher.clone(),
+                card: Some(card.clone()),
+            };
+            existing.connect_clicked(move |_| select(choice.clone(), &detail));
+            list.append(&existing);
+        }
+    }
+    if list.first_child().is_none() {
+        list.append(&Label::new(Some("Enable an agent in Settings → Harnesses.")));
+    }
+    let scroll = gtk4::ScrolledWindow::builder()
+        .max_content_height(340)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .child(&list)
+        .build();
+    popover.set_child(Some(&scroll));
+}
+
 pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
     let session = source.session_name.clone();
     if !PANELS.with(|p| p.wants_new(&session)) {
@@ -141,9 +273,10 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
     let (panel, header) = crate::floating_panel::card_panel(
         &Image::from_icon_name("mail-forward-symbolic"),
         "Agent Handoff",
-        &source.agent_type,
+        &format!("From {}", card_name(window, &source)),
         MIN,
     );
+    panel.add_css_class("handoff");
     let close = header.close_button("Close handoff");
     let key = session.clone();
     close.connect_clicked(move |_| PANELS.with(|p| p.close(&key)));
@@ -151,9 +284,17 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
     body.set_margin_start(14);
     body.set_margin_end(14);
     body.set_margin_bottom(14);
-    panel.append(&body);
+    body.set_margin_top(10);
+    let viewport = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vexpand(true)
+        .child(&body)
+        .build();
+    panel.append(&viewport);
     let status = Label::new(None);
     status.set_wrap(true);
+    status.set_hexpand(true);
+    status.add_css_class("handoff-caption");
     status.set_xalign(0.);
     let Some(folder) = source
         .workspace_dir
@@ -165,56 +306,98 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
         PANELS.with(|p| p.show(&session, &panel, Rc::new(Cell::new(0)), None));
         return;
     };
+    let (destination, top) = section(&body, "1   Choose an agent");
     let path = Label::new(Some(&folder));
+    path.add_css_class("handoff-caption");
     path.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
-    path.set_xalign(0.);
     path.set_tooltip_text(Some(&folder));
-    body.append(&path);
-    let row = gtk4::Box::new(Orientation::Horizontal, 8);
-    let mode = DropDown::from_strings(&MODES.map(|m| m.0));
-    row.append(&mode);
-    let names = gtk4::StringList::new(&[]);
-    let targets = DropDown::new(Some(names.clone()), None::<gtk4::Expression>);
-    targets.set_hexpand(true);
-    row.append(&targets);
-    body.append(&row);
-    let reply = Button::with_label("Add last agent reply");
-    reply.set_visible(false);
+    top.append(&path);
+    let targets = gtk4::MenuButton::new();
+    targets.set_label("Choose recipient…");
+    targets.set_always_show_arrow(true);
+    targets.add_css_class("handoff-picker");
+    targets.set_sensitive(false);
+    let popup = gtk4::Popover::new();
+    popup.add_css_class("handoff-choices");
+    targets.set_popover(Some(&popup));
+    destination.append(&targets);
+
+    let (task, _) = section(&body, "2   What should the agent do?");
+    let mode = gtk4::Box::new(Orientation::Horizontal, 6);
+    mode.set_homogeneous(true);
     let instruction = Label::new(None);
+    instruction.add_css_class("handoff-caption");
     instruction.set_wrap(true);
     instruction.set_xalign(0.);
-    mode.connect_selected_notify(glib::clone!(
-        #[weak]
-        instruction,
-        move |m| {
-            if m.selected() < MODES.len() as u32 {
-                instruction.set_text(&self::instruction(m.selected() as usize));
+    let selection = Rc::new(Cell::new(0));
+    let mut first = None;
+    for (i, (name, description)) in MODES.iter().copied().enumerate() {
+        let option = gtk4::ToggleButton::with_label(name);
+        option.set_group(first.as_ref());
+        option.set_tooltip_text(Some(&self::instruction(i)));
+        let selection = selection.clone();
+        let explanation = instruction.clone();
+        option.connect_toggled(move |b| {
+            if b.is_active() {
+                selection.set(i);
+                explanation.set_text(description);
             }
+        });
+        mode.append(&option);
+        if i == 0 {
+            option.set_active(true);
+            first = Some(option);
         }
+    }
+    task.append(&mode);
+    task.append(&instruction);
+
+    let (context, heading) = section(&body, "3   Review and edit context");
+    let reply = Button::with_label("+ Add last reply");
+    reply.set_visible(false);
+    heading.append(&reply);
+    let hint = Label::new(Some(
+        "Only this text is attached as handoff.md. Remove secrets before sending.",
     ));
-    instruction.set_text(&self::instruction(0));
-    body.append(&instruction);
+    hint.set_wrap(true);
+    hint.set_xalign(0.);
+    hint.add_css_class("handoff-caption");
+    context.append(&hint);
     let edit = TextView::new();
+    edit.update_property(&[gtk4::accessible::Property::Label("Edit handoff.md")]);
     edit.set_wrap_mode(gtk4::WrapMode::WordChar);
-    edit.set_left_margin(10);
-    edit.set_right_margin(10);
+    edit.set_left_margin(12);
+    edit.set_right_margin(12);
     edit.set_top_margin(10);
-    let scroll = gtk4::ScrolledWindow::builder().vexpand(true).child(&edit).build();
-    body.append(&scroll);
-    body.append(&reply);
+    edit.set_bottom_margin(10);
+    edit.set_pixels_below_lines(2);
+    let scroll = gtk4::ScrolledWindow::builder()
+        .vexpand(true)
+        .min_content_height(135)
+        .child(&edit)
+        .build();
+    scroll.add_css_class("handoff-editor");
+    context.append(&scroll);
+    let footer = gtk4::Box::new(Orientation::Horizontal, 12);
+    footer.set_margin_start(16);
+    footer.set_margin_end(16);
+    footer.set_margin_bottom(12);
     status.set_text("Collecting prompts and Git status…");
-    body.append(&status);
+    footer.append(&status);
+    panel.append(&footer);
     let spinner = gtk4::Spinner::new();
     spinner.set_spinning(true);
     header.widget.append(&spinner);
     let send = Button::with_label("Send handoff");
     send.add_css_class("suggested-action");
     send.set_sensitive(false);
-    body.append(&send);
+    send.set_valign(Align::Center);
+    footer.append(&send);
     edit.set_editable(false);
     let generation = Rc::new(Cell::new(0));
     PANELS.with(|p| p.show(&session, &panel, generation.clone(), None));
     let owner = Rc::downgrade(window);
+    let origin = source.clone();
     glib::MainContext::default().spawn_local(async move {
         let result = gio::spawn_blocking(move || {
             let history = crate::prompt_log::history(
@@ -223,15 +406,6 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
                 source.agent_session_id.as_deref(),
             );
             let text = packet(&source.agent_type, &history.prompts, git_status(&folder).as_deref());
-            let existing: Vec<_> = crate::state::load_state()
-                .terminals
-                .into_iter()
-                .filter(|t| same_workspace(&source, t))
-                .collect();
-            let installed: Vec<_> = tmux::detect_harnesses()
-                .into_iter()
-                .filter(|h| supported(h.key))
-                .collect();
             let last = LiveDesktopBackend
                 .final_assistant_message(&source.session_name)
                 .map(|value| {
@@ -242,14 +416,14 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
                         excerpt.replace('\n', "\n> ")
                     )
                 });
-            (text, existing, installed, folder, history.prompts.is_empty(), last)
+            (text, folder, history.prompts.is_empty(), last)
         })
         .await;
         if generation.get() != 0 {
             return;
         }
         spinner.set_spinning(false);
-        let Ok((text, existing, installed, folder, empty, last)) = result else {
+        let Ok((text, folder, empty, last)) = result else {
             status.set_text("Could not prepare handoff.");
             return;
         };
@@ -263,55 +437,60 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
                 button.set_visible(false);
             });
         }
-        let mut ids = vec![String::new()];
-        names.append("Choose recipient…");
-        for t in &existing {
-            ids.push(t.session_name.clone());
-            let title = crate::tmux::get_agent_config(&t.agent_type).name;
-            names.append(&format!("{title} · {}", t.session_name.trim_start_matches("sd_term_")));
-        }
-        for h in installed {
-            ids.push(h.key.to_owned());
-            names.append(&format!("New {}", h.name));
-        }
-        let choices = RefCell::new(existing);
-        if empty {
-            status.set_text("No history available. Add the task above. Check for secrets and concurrent edits.")
-        } else {
-            status.set_text("Edit handoff.md before sending. Remove secrets. The source keeps running.")
-        }
-        if ids.len() == 1 {
-            status.set_text("No other supported agents available.");
-            return;
-        }
-        let ids = Rc::new(RefCell::new(ids));
-        let caption = {
-            let send = send.downgrade();
-            let ids = ids.clone();
-            move |combo: &DropDown| {
-                let Some(send) = send.upgrade() else { return };
-                send.set_sensitive(combo.selected() != 0 && (combo.selected() as usize) < ids.borrow().len());
-                let new = ids
-                    .borrow()
-                    .get(combo.selected() as usize)
-                    .is_some_and(|id| supported(id));
-                send.set_label(if new { "Create agent…" } else { "Send handoff" });
+        let chosen = Rc::new(RefCell::new(None::<Recipient>));
+        targets.set_sensitive(true);
+        popup.connect_show(glib::clone!(
+            #[weak]
+            targets,
+            #[weak]
+            send,
+            #[strong]
+            chosen,
+            #[strong]
+            owner,
+            move |popup| {
+                let Some(win) = owner.upgrade() else { return };
+                populate_recipients(
+                    popup,
+                    &win,
+                    &origin,
+                    glib::clone!(
+                        #[weak]
+                        targets,
+                        #[weak]
+                        send,
+                        #[strong]
+                        chosen,
+                        move |recipient: Recipient, detail: &str| {
+                            recipient.select(&targets, &send, detail);
+                            *chosen.borrow_mut() = Some(recipient);
+                            targets.popdown();
+                        }
+                    ),
+                );
             }
-        };
-        targets.set_selected(0);
-        caption(&targets);
-        targets.connect_selected_notify(caption);
+        ));
+        if empty {
+            status.set_text("No history available. Describe the task above before sending.")
+        } else {
+            status.set_text("The original agent keeps running. Watch for concurrent edits.")
+        }
         send.connect_clicked(move |button| {
             let Some(win) = owner.upgrade() else { return };
-            let Some(id) = ids.borrow().get(targets.selected() as usize).cloned() else {
+            let Some(recipient) = chosen.borrow().clone() else {
                 return;
             };
-            if supported(&id) {
+            let key = &recipient.launcher.key;
+            if !launchers(&win).iter().any(|h| &h.key == key) {
+                status.set_text("This agent is no longer on the top bar. Choose another agent.");
+                return;
+            }
+            let Some(target) = recipient.card else {
                 if win.state.borrow().terminals.len() >= crate::workspace_model::MAX_DESKTOP_CARDS {
                     status.set_text("Close a card before creating another agent.");
                     return;
                 }
-                match win.create_terminal_card(&id, &folder) {
+                match win.create_terminal_card(key, &folder) {
                     Ok(new_id) => {
                         let card = win
                             .terminal_cards
@@ -320,10 +499,12 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
                             .find(|c| c.data.borrow().session_name == new_id)
                             .cloned();
                         if let Some(c) = card {
-                            choices.borrow_mut().push(c.data.borrow().clone());
-                            ids.borrow_mut().push(new_id.clone());
-                            names.append(&format!("{id} · {}", new_id.trim_start_matches("sd_term_")));
-                            targets.set_selected(names.n_items() - 1);
+                            let created = Recipient {
+                                launcher: recipient.launcher,
+                                card: Some(c.data.borrow().clone()),
+                            };
+                            created.select(&targets, button, "Created session");
+                            *chosen.borrow_mut() = Some(created);
                             status
                                 .set_text("Agent created. Finish startup in the new card, then send when ready.");
                         } else {
@@ -333,17 +514,15 @@ pub(super) fn open(window: &Rc<SuperDesktopWindow>, source: TerminalData) {
                     Err(e) => status.set_text(e),
                 }
                 return;
-            }
-            let Some(target) = choices.borrow().iter().find(|t| t.session_name == id.as_str()).cloned() else {
-                return;
             };
+            let id = target.session_name.clone();
             let buffer = edit.buffer();
             let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
             if text.trim().is_empty() || text.len() > 65536 {
                 status.set_text("Enter 1–65536 bytes of context.");
                 return;
             }
-            let action = mode.selected().min(2) as usize;
+            let action = selection.get();
             for w in [
                 button.upcast_ref::<gtk4::Widget>(),
                 targets.upcast_ref(),
@@ -466,6 +645,7 @@ fn handoff_local_card_opens_review() {
         std::env::set_var(var, &root);
     }
     gtk4::init().unwrap();
+    crate::styles::apply_styles();
     let app = Application::new(Some("com.superdesktop.HandoffTest"), gio::ApplicationFlags::NON_UNIQUE);
     app.register(None::<&gio::Cancellable>).unwrap();
     let source = fixture("sd_term_source", &root);
@@ -491,10 +671,31 @@ fn handoff_local_card_opens_review() {
     .unwrap();
     let model = crate::workspace_model::LocalWorkspace::new(state);
     let window = SuperDesktopWindow::new(&app, || {}, Rc::new(crate::hotcorner::Zone::default()), model.state());
-    window.show_again();
+    window.window.set_size_request(920, 710);
+    window.window.present();
+    crate::test_isolation::wait_until("workspace layout", || {
+        glib::MainContext::default().iteration(false);
+        window.window.height() >= 710
+    });
     let card = window.any_terminal_card(&source.session_name).unwrap();
-    let callback = card.on_handoff.borrow().clone().unwrap();
-    callback();
+    let header = crate::gtk_test::find_first::<gtk4::Box>(card.container.upcast_ref(), "term-header").unwrap();
+    let controllers = header.observe_controllers();
+    let click = (0..controllers.n_items())
+        .filter_map(|i| controllers.item(i).and_downcast::<gtk4::GestureClick>())
+        .find(|g| g.button() == gtk4::gdk::BUTTON_SECONDARY)
+        .unwrap();
+    click.emit_by_name::<()>("pressed", &[&1i32, &4f64, &5f64]);
+    let menu = crate::gtk_test::find_first::<gtk4::Popover>(header.upcast_ref(), "agent-actions").unwrap();
+    for heading in ["Agent", "Context", "Session"] {
+        assert!(crate::gtk_test::find_where(menu.upcast_ref(), |w| {
+            w.downcast_ref::<Label>()
+                .is_some_and(|l| l.text() == heading && l.has_css_class("action-heading"))
+        })
+        .is_some());
+    }
+    menu.popdown();
+    let shortcut = crate::gtk_test::find_first::<Button>(card.container.upcast_ref(), "handoff-shortcut").unwrap();
+    shortcut.emit_clicked();
     let drawer = crate::gtk_test::find_first::<gtk4::Box>(window.window.upcast_ref(), "asset-drawer").unwrap();
     assert!(drawer.is_mapped());
     crate::test_isolation::wait_until("review opens with the submitted prompt", || {
@@ -515,18 +716,87 @@ fn handoff_local_card_opens_review() {
     })
     .unwrap();
     assert!(!send.is_sensitive());
-    let recipient = crate::gtk_test::find_where(drawer.upcast_ref(), |w| {
-        w.downcast_ref::<DropDown>().is_some_and(|d| {
-            d.selected_item()
-                .and_downcast::<gtk4::StringObject>()
-                .is_some_and(|s| s.string() == "Choose recipient…")
+    let bar = window.cli_harness_bar.borrow().clone().unwrap();
+    bar.apply(&crate::harness_bar::HarnessState {
+        keys: ["shell", "codex", "aider", "custom-build"].map(String::from).to_vec(),
+        custom: vec![crate::harness_bar::CustomButton {
+            id: "custom-build".into(),
+            name: "Build".into(),
+            icon: "🔮".into(),
+        }],
+        ready: true,
+    });
+    bar.set_compact(true);
+    bar.set_order(&["aider".into(), "shell".into(), "custom-build".into(), "codex".into()]);
+    let picker = crate::gtk_test::find_first::<gtk4::MenuButton>(drawer.upcast_ref(), "handoff-picker").unwrap();
+    picker.popup();
+    let popup = picker.popover().unwrap();
+    let items = launchers(&window);
+    assert_eq!(
+        items.iter().map(|h| h.key.as_str()).collect::<Vec<_>>(),
+        ["aider", "custom-build", "codex"]
+    );
+    assert_eq!(items[1].caption, "🔮 Build");
+    assert!(items[2].logo.is_some() || items[2].caption.contains(crate::harness_bar::harness_label("codex").1));
+    let buttons = crate::gtk_test::find_all::<Button>(popup.upcast_ref(), "handoff-new");
+    assert_eq!(buttons.len(), 3);
+    assert!(crate::gtk_test::find_where(buttons[1].upcast_ref(), |w| {
+        w.downcast_ref::<Label>().is_some_and(|l| l.text() == "🔮 Build")
+    })
+    .is_some());
+    if items[2].logo.is_some() {
+        assert!(crate::gtk_test::find_where(buttons[2].upcast_ref(), |w| {
+            w.downcast_ref::<Image>().is_some_and(|i| i.paintable().is_some())
         })
+        .is_some());
+    }
+    if let Some(file) = std::env::var_os("SD_HANDOFF_PREVIEW") {
+        crate::gtk_test::pump(350);
+        crate::gtk_test::save_png(
+            &popup.child().unwrap(),
+            &std::path::Path::new(&file).with_extension("menu.png"),
+        );
+    }
+    buttons[1].emit_clicked();
+    assert_eq!(send.downcast_ref::<Button>().unwrap().label().unwrap(), "Create agent…");
+    bar.set_order(&["codex".into(), "custom-build".into(), "aider".into()]);
+    picker.popup();
+    let buttons = crate::gtk_test::find_all::<Button>(popup.upcast_ref(), "handoff-new");
+    assert!(buttons[0].tooltip_text().unwrap().contains(&*items[2].caption));
+    let open = crate::gtk_test::find_all::<Button>(popup.upcast_ref(), "handoff-existing");
+    assert_eq!(open.len(), 1);
+    open[0].emit_clicked();
+    assert_eq!(send.downcast_ref::<Button>().unwrap().label().unwrap(), "Send handoff");
+    assert!(send.is_sensitive());
+    let review = crate::gtk_test::find_where(drawer.upcast_ref(), |w| {
+        w.downcast_ref::<gtk4::ToggleButton>()
+            .is_some_and(|b| b.label().as_deref() == Some("Review"))
     })
     .unwrap()
-    .downcast::<DropDown>()
+    .downcast::<gtk4::ToggleButton>()
     .unwrap();
-    recipient.set_selected(1);
-    assert!(send.is_sensitive());
+    review.emit_clicked();
+    assert!(review.is_active());
+    assert!(crate::gtk_test::find_where(drawer.upcast_ref(), |w| {
+        w.downcast_ref::<Label>().is_some_and(|l| l.text() == MODES[1].1)
+    })
+    .is_some());
+    crate::test_isolation::wait_until("panel layout", || {
+        glib::MainContext::default().iteration(false);
+        drawer.height() > 0
+    });
+    assert!(
+        drawer.height() > 480,
+        "panel {}x{}, window {}x{}",
+        drawer.width(),
+        drawer.height(),
+        window.window.width(),
+        window.window.height()
+    );
+    if let Some(file) = std::env::var_os("SD_HANDOFF_PREVIEW") {
+        crate::gtk_test::pump(300);
+        crate::gtk_test::save_png(&drawer, std::path::Path::new(&file));
+    }
     PANELS.with(|p| p.close(&source.session_name));
     window.window.close();
 }

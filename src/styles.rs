@@ -83,6 +83,93 @@ r#"
     border-color: {accent};
     box-shadow: inset 0 -2px {accent};
 }}
+
+/* Card actions and the handoff review panel */
+popover.agent-actions > contents, .asset-drawer.handoff {{
+    background: {panel_solid};
+    color: {foreground};
+    border: 1px solid {btn_border};
+    border-radius: 12px;
+}}
+.agent-actions button {{
+    background: transparent;
+    color: {foreground};
+    padding: 6px 10px;
+    border-radius: 6px;
+    min-width: 205px;
+}}
+.agent-actions button:hover, .agent-actions button:focus-visible,
+.asset-drawer.handoff button:hover {{
+    background: {step_fill};
+    color: {step_text};
+}}
+.agent-actions separator {{
+    margin: 5px 4px 1px;
+    background: {btn_border};
+    min-height: 1px;
+}}
+.agent-actions .action-heading, .handoff .step {{
+    font-size: 13px;
+    font-weight: bold;
+    color: {step_text};
+}}
+.agent-actions .action-heading {{
+    padding: 3px 10px;
+}}
+.term-panel-btns .term-btn.handoff-shortcut {{
+    background: {step_fill};
+    color: {step_text};
+}}
+.term-panel-btns .term-btn.handoff-shortcut:hover {{
+    background: {step_color};
+    color: {on_step};
+}}
+.handoff .handoff-group {{
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid {btn_border};
+    background: {section_bg};
+    border-left: 3px solid {step_text};
+}}
+.handoff .handoff-editor {{
+    border: 1px solid {btn_border};
+    border-radius: 6px;
+    background: {note_content_bg};
+}}
+.handoff .handoff-editor:focus-within {{
+    border-color: {step_color};
+}}
+.handoff .handoff-caption {{
+    font-size: 12px;
+    color: {foreground};
+}}
+.asset-drawer.handoff button.toggle {{
+    padding: 5px 4px;
+    min-width: 0;
+}}
+.asset-drawer.handoff button:checked {{
+    background: {step_fill};
+    box-shadow: inset 0 -2px {step_color};
+    border-color: {step_color};
+    color: {step_text};
+    font-weight: bold;
+}}
+.asset-drawer.handoff button.suggested-action {{
+    color: {on_step};
+    background: {step_color};
+    border-color: {step_color};
+    font-weight: bold;
+    padding: 7px 14px;
+}}
+.asset-drawer.handoff button.suggested-action:hover {{
+    box-shadow: inset 0 0 0 2px {on_step};
+}}
+.asset-drawer.handoff button.suggested-action:disabled {{
+    background: {btn_bg};
+    color: {foreground};
+    border-color: {btn_border};
+    opacity: 0.65;
+}}
 window.super-desktop-window {{
     background-color: {win_bg};
 }}
@@ -1151,8 +1238,8 @@ button.local-ai-footer-btn:hover {{
     transition: background-color 150ms ease;
 }}
 
-/* A card's panel buttons (Files, 📎, history): tighter than the header's
-   other buttons, so all three fit a default-size card. */
+/* Card tools (Files, Attach, History and Handoff): tighter than the header's
+   other buttons, so they fit a default-size card. */
 .term-panel-btns .term-btn {{
     padding: 3px 4px;
     min-width: 0;
@@ -1931,6 +2018,12 @@ separator.launcher-sep {{
         // The Mac overlay uses an opaque native window: a translucent root
         // can leave black/stale regions when terminal surfaces disappear.
         win_bg = theme.rgba_darker_bg(if cfg!(target_os = "macos") { 1.0 } else { 0.72 }),
+        panel_solid = theme.rgba_dark_bg(1.0),
+        section_bg = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.055),
+        step_color = theme.bright_cyan,
+        step_fill = OmarchyTheme::hex_to_rgba(&theme.bright_cyan, 0.16),
+        step_text = theme.readable_text(&theme.bright_cyan, 0.16, &[&theme.bright_cyan, &theme.cyan, &theme.foreground]),
+        on_step = theme.readable_text(&theme.bright_cyan, 1.0, &["#101218", "#ffffff"]),
         hud_bg = theme.rgba_dark_bg(0.92),
         hud_border = theme.rgba_accent(0.18),
         hud_glow = theme.rgba_accent(0.2),

@@ -104,6 +104,14 @@ impl Caption {
     }
 }
 
+/// The full launcher caption already includes its emoji when there is no logo.
+#[derive(Clone)]
+pub struct Launcher {
+    pub key: String,
+    pub caption: String,
+    pub logo: Option<gtk4::gdk::Paintable>,
+}
+
 /// Harness buttons for one workspace, local or remote.
 pub struct HarnessBar {
     /// The launch group, centered in a top bar exactly like the local one.
@@ -354,6 +362,22 @@ impl HarnessBar {
             .iter()
             .filter_map(|w| self.key_of(w))
             .collect()
+    }
+
+    /// Read the live order after drag-and-drop, including custom launchers.
+    /// Compact mode hides the text on the bar only.
+    pub fn offered_launchers(&self) -> Vec<Launcher> {
+        let buttons = self.buttons.borrow();
+        let captions = self.captions.borrow();
+        let images = self.images.borrow();
+        self.order().into_iter().filter_map(|key| {
+            if !buttons.iter().any(|(id, b)| id == &key && b.get_visible()) {
+                return None;
+            }
+            let (_, caption) = captions.iter().find(|(id, _)| id == &key)?;
+            let logo = images.iter().find(|(_, id)| id == &key).and_then(|(image, _)| image.paintable());
+            Some(Launcher { key, caption: caption.full.clone(), logo })
+        }).collect()
     }
 
     /// Say something under the bar, or clear it with an empty string. A launch
