@@ -4,11 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.2.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.6.0.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
 Current desktop release: 2.5.0
+
+Android GitHub APK 2.6.0 (27) adds Agent Dashboard, Ambient mode, Inbox, live tracking and Agent Handoff within a project on the same PC. Protocol 3. Prompt Queue requires a queue-enabled PC build and is unavailable on PC v2.5.0.
 
 Android GitHub APK 2.5.2 (26) opens named local sites such as demo.localhost:3000 through the paired PC’s private web preview tunnel. HTTP previews require PC 1.9.0+ and an allowed port. Port 80 stays blocked.
 

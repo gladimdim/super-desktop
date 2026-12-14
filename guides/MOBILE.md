@@ -8,7 +8,7 @@ For the [SUPER DESKTOP Android app on Google Play](https://play.google.com/store
 
 ## Free Android APK
 
-[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.5.2.apk): every feature is free forever,
+[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.5.0/SUPER-DESKTOP-2.6.0.apk): every feature is free forever,
 with no 10-day trial, Pro purchase or subscription. Google Play is not required.
 Android 10 or newer; phones, foldables, tablets and TVs are supported.
 Open the downloaded APK and allow installation from your browser when Android
@@ -23,6 +23,14 @@ The free APK uses protocol 3 with no new PC minimum. Individual features retain
 their requirements: TV code pairing needs PC 1.8.0+, web previews need 1.9.0+,
 terminal relaunch and speech transcription need PC 2.1.0+, Local AI stats need
 PC 2.4.0+, and the remote file editor needs PC 2.5.0+.
+
+**2.6.0 (27)** adds Agent Dashboard, Ambient mode, Inbox and Agent Handoff.
+In Sessions, tap the four squares, then hold an AI card and choose **Hand off
+to another agent**. Choose a recipient in the same folder on that PC, review
+the context and send it. The original session stays open. Handoff requires
+a PC that supports file attachments and reports the project folder.
+**Prompt Queue** requires a queue-enabled PC build. PC v2.5.0 does not
+support queues. You can still send individual prompts normally.
 
 **2.5.2 (26)** opens named local sites such as `demo.localhost:3000` through
 the paired PC’s private preview tunnel. Sites sharing a port receive their own
