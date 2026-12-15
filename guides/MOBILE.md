@@ -8,7 +8,7 @@ For the [SUPER DESKTOP Android app on Google Play](https://play.google.com/store
 
 ## Free Android APK
 
-[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.6.0/SUPER-DESKTOP-2.6.0.apk): every feature is free forever,
+[Download SUPER DESKTOP for Android](https://github.com/gladimdim/super-desktop/releases/download/v2.6.2/SUPER-DESKTOP-2.6.1.apk): every feature is free forever,
 with no 10-day trial, Pro purchase or subscription. Google Play is not required.
 Android 10 or newer; phones, foldables, tablets and TVs are supported.
 Open the downloaded APK and allow installation from your browser when Android
@@ -23,6 +23,12 @@ The free APK uses protocol 3 with no new PC minimum. Individual features retain
 their requirements: TV code pairing needs PC 1.8.0+, web previews need 1.9.0+,
 terminal relaunch and speech transcription need PC 2.1.0+, Local AI stats need
 PC 2.4.0+, and the remote file editor needs PC 2.5.0+.
+
+**2.6.1 (28)** updates Agent Handoff so choosing a new agent creates the
+session, waits up to 60 seconds until the agent finishes starting, and sends
+`handoff.md` automatically (dismissing cancels waiting; timeout keeps the new
+session selected for manual **Send handoff**). Freshly created Codex sessions
+(`UNKNOWN` status) are also accepted while wrapper shells are skipped.
 
 **2.6.0 (27)** adds Agent Dashboard, Ambient mode, Inbox and Agent Handoff.
 In Sessions, tap the four squares, then hold an AI card and choose **Hand off
