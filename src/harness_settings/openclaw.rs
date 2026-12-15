@@ -202,6 +202,20 @@ pub(in crate::harness_settings) fn hermes_plugin_notice() -> Box {
     )
 }
 
+pub(in crate::harness_settings) fn codex_hook_notice() -> Box {
+    simple_connect_notice(
+        "Daemon-mode status & turn tracking come from Codex hooks",
+        "Connect Codex hooks to report status and completions even in daemon mode",
+        "Register SUPER DESKTOP hooks in ~/.codex/hooks.json",
+        || matches!(crate::codex_launch::hook_status(), crate::codex_launch::HookStatus::Connected),
+        || match crate::codex_launch::hook_status() {
+            crate::codex_launch::HookStatus::Connected => None,
+            crate::codex_launch::HookStatus::Missing(why) => Some(why),
+        },
+        crate::codex_launch::connect_hooks,
+    )
+}
+
 fn simple_connect_notice(
     connected_msg: &'static str,
     connected_tip: &'static str,

@@ -1,7 +1,9 @@
 //! Launch options for Codex CLI.
 
+use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -234,6 +236,133 @@ fn supports_no_daemon(executable: &str) -> bool {
     supported
 }
 
+const CODEX_HOOK_EVENTS: [&str; 7] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PermissionRequest",
+    "Stop",
+    "SessionEnd",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HookStatus {
+    Connected,
+    Missing(&'static str),
+}
+
+pub fn codex_home_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex"))
+}
+
+fn has_codex_hook_command(group: &Value) -> bool {
+    group
+        .get("hooks")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|entry| {
+                entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|cmd| cmd.contains("harness-event codex"))
+            })
+        })
+}
+
+pub fn hook_status() -> HookStatus {
+    let Some(dir) = codex_home_dir() else {
+        return HookStatus::Missing("HOME directory is not set");
+    };
+    hook_status_in(&dir)
+}
+
+pub fn hook_status_in(codex_home: &Path) -> HookStatus {
+    let path = codex_home.join("hooks.json");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return HookStatus::Missing("Daemon-mode status & turn tracking can use Codex hooks");
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return HookStatus::Missing("Could not read ~/.codex/hooks.json");
+    };
+    let Some(hooks) = val.get("hooks").and_then(Value::as_object) else {
+        return HookStatus::Missing("Daemon-mode status & turn tracking can use Codex hooks");
+    };
+    let installed = CODEX_HOOK_EVENTS.iter().all(|event| {
+        hooks
+            .get(*event)
+            .and_then(Value::as_array)
+            .is_some_and(|groups| groups.iter().any(has_codex_hook_command))
+    });
+    if installed {
+        HookStatus::Connected
+    } else {
+        HookStatus::Missing("Daemon-mode status & turn tracking can use Codex hooks")
+    }
+}
+
+pub fn connect_hooks() -> Result<(), String> {
+    let codex_home = codex_home_dir().ok_or_else(|| "HOME directory is not set".to_string())?;
+    let exe = std::env::current_exe()
+        .map(crate::harness_metadata::event_exe)
+        .map_err(|e| format!("locate binary: {e}"))?;
+    connect_hooks_in(&codex_home, &exe)
+}
+
+pub fn connect_hooks_in(codex_home: &Path, exe: &Path) -> Result<(), String> {
+    fs::create_dir_all(codex_home)
+        .map_err(|e| format!("create {}: {e}", codex_home.display()))?;
+    let hooks_path = codex_home.join("hooks.json");
+    let mut root = if hooks_path.exists() {
+        let raw = fs::read_to_string(&hooks_path)
+            .map_err(|e| format!("read {}: {e}", hooks_path.display()))?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str::<Value>(&raw)
+                .map_err(|e| format!("parse {}: {e}", hooks_path.display()))?
+        }
+    } else {
+        json!({})
+    };
+    let Some(obj) = root.as_object_mut() else {
+        return Err(format!("{} must contain a JSON object", hooks_path.display()));
+    };
+    let hooks_entry = obj.entry("hooks").or_insert_with(|| json!({}));
+    let Some(hooks_obj) = hooks_entry.as_object_mut() else {
+        return Err(format!("{}: \"hooks\" must be a JSON object", hooks_path.display()));
+    };
+    let cmd = format!(
+        "{} harness-event codex",
+        crate::harness_metadata::shell_quote(&exe.to_string_lossy())
+    );
+    for event in CODEX_HOOK_EVENTS {
+        let event_entry = hooks_obj.entry(event).or_insert_with(|| json!([]));
+        let Some(groups) = event_entry.as_array_mut() else {
+            return Err(format!(
+                "{}: \"hooks.{event}\" must be an array",
+                hooks_path.display()
+            ));
+        };
+        groups.retain(|group| !has_codex_hook_command(group));
+        groups.push(json!({
+            "hooks": [{
+                "type": "command",
+                "command": cmd,
+                "timeout": 3
+            }]
+        }));
+    }
+    let mut formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| format!("serialize hooks.json: {e}"))?;
+    formatted.push('\n');
+    crate::harness_record::atomic_bytes(&hooks_path, formatted.as_bytes())
+        .map_err(|e| format!("write {}: {e}", hooks_path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,5 +482,46 @@ mod tests {
             with_no_daemon("claude", "codex", |_| panic!("wrong agent probed")),
             "codex"
         );
+    }
+
+    #[test]
+    fn codex_hooks_connect_merges_and_preserves_existing_hooks() {
+        let root = std::env::temp_dir().join(format!(
+            "codex-hooks-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("hooks.json"),
+            r#"{"extra":"keep","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo user"}]}]}}"#,
+        )
+        .unwrap();
+
+        assert!(matches!(hook_status_in(&root), HookStatus::Missing(_)));
+        let exe = Path::new("/usr/bin/super-desktop-client");
+        connect_hooks_in(&root, exe).unwrap();
+        assert_eq!(hook_status_in(&root), HookStatus::Connected);
+
+        // Re-running connect is idempotent and preserves user hooks + extra keys.
+        connect_hooks_in(&root, exe).unwrap();
+        let merged: Value =
+            serde_json::from_str(&fs::read_to_string(root.join("hooks.json")).unwrap()).unwrap();
+        assert_eq!(merged["extra"], "keep");
+        let pre_tool = merged["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(pre_tool.len(), 2);
+        assert_eq!(pre_tool[0]["matcher"], "Bash");
+        assert!(pre_tool[1]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .contains("harness-event codex"));
+        for event in CODEX_HOOK_EVENTS {
+            assert!(merged["hooks"][event].is_array(), "missing {event}");
+        }
+        let _ = fs::remove_dir_all(root);
     }
 }

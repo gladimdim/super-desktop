@@ -1119,7 +1119,15 @@ fn control_handler(
     match &request.command {
         C::TelegramRead {..} | C::TelegramEdit {..} => control_telegram::execute(&request),
         C::Capabilities {} => control::Reply::success(&request.request_id, control::capabilities()),
-        C::ConnectionRead { .. } | C::ConnectionInvite { .. } | C::ConnectionDecide { .. } | C::ConnectionRevoke { .. } => {
+        C::ConnectionRead { .. }
+        | C::ConnectionInvite { .. }
+        | C::ConnectionDecide { .. }
+        | C::ConnectionRevoke { .. }
+        | C::ConnectionRejected {}
+        | C::ConnectionRejectedRemove { .. }
+        | C::ConnectionTvCode { .. }
+        | C::ConnectionBridgeStatus {}
+        | C::ConnectionBridge { .. } => {
             control_connection::execute(&root(), &request, deadline)
         }
         C::PeerAdd { .. } | C::PeerPairing { .. } => control_pairing::execute(&root(), &request),

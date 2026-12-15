@@ -158,7 +158,7 @@ fn prepare_with_root(session: &str, agent: &str, command: &str, root: Option<Pat
                 &json!({"path":path,"exe":exe}),
             );
         }
-        "antigravity" | "hermes" => {}
+        "antigravity" | "hermes" | "codex" => {}
         _ => unreachable!(),
     }
     // Record the actual exec'd harness PID, not the short-lived hook child.
@@ -634,7 +634,7 @@ fn strip_trailing_commas(text: &str) -> String {
 pub fn native_agent(agent: &str) -> bool {
     matches!(
         agent,
-        "claude" | "opencode" | "pi" | "openclaw" | "antigravity" | "agy" | "hermes"
+        "claude" | "opencode" | "pi" | "openclaw" | "antigravity" | "agy" | "hermes" | "codex"
     )
 }
 

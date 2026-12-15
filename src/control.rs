@@ -29,6 +29,11 @@ pub const METHODS: &[&str] = &[
     "connection.invite",
     "connection.decide",
     "connection.revoke",
+    "connection.rejected",
+    "connection.rejected.remove",
+    "connection.tv_code",
+    "connection.bridge.status",
+    "connection.bridge",
     "peer.add",
     "peer.pairing",
     "peer.read",
@@ -300,6 +305,16 @@ pub enum Command {
     ConnectionDecide { id: String, code: String, approve: bool, #[serde(rename="allowAccess")] allow_access: bool },
     #[serde(rename="connection.revoke")]
     ConnectionRevoke { id: String },
+    #[serde(rename="connection.rejected")]
+    ConnectionRejected {},
+    #[serde(rename="connection.rejected.remove")]
+    ConnectionRejectedRemove { id: String },
+    #[serde(rename="connection.tv_code")]
+    ConnectionTvCode { action: String, #[serde(default)] code: Option<String> },
+    #[serde(rename="connection.bridge.status")]
+    ConnectionBridgeStatus {},
+    #[serde(rename="connection.bridge")]
+    ConnectionBridge { action: String },
     #[serde(rename="peer.add")]
     PeerAdd { invitation: String, host: Option<String>, port: Option<u16>, name: Option<String> },
     #[serde(rename="peer.pairing")]
@@ -495,7 +510,7 @@ impl Command {
     pub fn is_mutation(&self) -> bool {
         matches!(
             self,
-            Self::TelegramEdit {..} | Self::ConnectionInvite {..} | Self::ConnectionDecide {..} | Self::ConnectionRevoke {..} | Self::PeerAdd {..} | Self::PeerCommand {..} | Self::PeerForget {..} | Self::UpdatesCheck {} | Self::UpdatesInstall {..} | Self::Forget {..} | Self::Relaunch {..} | Self::Shortcut {preview:Some(_),..}
+            Self::TelegramEdit {..} | Self::ConnectionInvite {..} | Self::ConnectionDecide {..} | Self::ConnectionRevoke {..} | Self::ConnectionRejectedRemove {..} | Self::ConnectionTvCode {..} | Self::ConnectionBridge {..} | Self::PeerAdd {..} | Self::PeerCommand {..} | Self::PeerForget {..} | Self::UpdatesCheck {} | Self::UpdatesInstall {..} | Self::Forget {..} | Self::Relaunch {..} | Self::Shortcut {preview:Some(_),..}
                 | Self::Attach { .. }
                 | Self::Viewport { .. }
                 | Self::CardAction { .. }
@@ -604,7 +619,7 @@ pub fn capabilities() -> Value {
         "settings":{"reads":["settings","harnessArgs","custom","theme","usage"],"edits":["setting","harnessArgs","customPut","customRemove","visibility","rescan","themeReload"],"revisionScope":"workspace","requiresRequestId":true,"runningSessionsChanged":false,"arbitraryKeys":false},
         "workspace":{"layoutVersions":[1,2],"reads":["inspect","folders","notes","note","layout","validateLayout","editors","desktopLayout","buffer"],"edits":["folder","noteCreate","noteUpdate","noteDelete","noteMove","noteResize","noteTag","layout","arrange","arrangeDesktop","navigate","forgetFolder","openEditor","pluginSurface","editor"],"revisionScope":"workspace","maxNoteBytes":4096,"maxLayoutItems":64,"requiresEpochAndRevision":true},
         "terminalInventory": "saved-cards", "terminalRuntimeObserved": false,
-        "connections":{"reads":["list","pending"],"mutations":["invite","approve","reject","revoke"],"wireVersion":3,"bridgeAutoStart":false,"invitationOutput":"new-private-file","approvalRequiresCode":true},
+        "connections":{"reads":["list","pending","rejected","bridge-status"],"mutations":["invite","approve","reject","revoke","rejected-remove","tv-code","bridge"],"wireVersion":3,"bridgeAutoStart":false,"invitationOutput":"new-private-file","approvalRequiresCode":true},
         "delegatedAccess": false, "remoteTargets": false, "peerWrappers":{"reads":["list","inspect","workspace"],"mutations":["add","command","forget"],"pairingJobs":{"statusMethod":"peer.pairing","durable":false,"maxJobs":32,"maxActive":1,"approval":"host-code-comparison"},"wire":"existing-pinned-peer-protocol","localFallback":false},
         "terminalObservation":{"readOnly":true,"maxHistoryLines":2000,"defaultHistoryLines":200,"maxCaptureBytes":65536,"rawAnsi":false,"resize":false},
         "terminalClose":{"requiresRequestId":true,"requiresEpochAndRevision":true,"requiresPaneIdentity":true,"missingPaneRemoval":false,"singleUnlinkedPaneOnly":true},

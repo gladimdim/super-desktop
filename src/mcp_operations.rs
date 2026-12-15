@@ -341,6 +341,41 @@ pub(crate) const OPS: &[Operation] = &[
         true
     ),
     op!(
+        "list_rejected_connections",
+        "connection.rejected",
+        "List rejected and blocked devices on the bridge.",
+        Admin,
+        false
+    ),
+    op!(
+        "remove_rejected_connection",
+        "connection.rejected.remove",
+        "Allow an exact rejected device to ask to pair again.",
+        Admin,
+        true
+    ),
+    op!(
+        "pair_tv_code",
+        "connection.tv_code",
+        "Open, confirm (with code), or close TV code pairing.",
+        Admin,
+        true
+    ),
+    op!(
+        "bridge_status",
+        "connection.bridge.status",
+        "Check whether the phone/PC bridge server is running.",
+        Admin,
+        false
+    ),
+    op!(
+        "control_bridge",
+        "connection.bridge",
+        "Start or stop the phone/PC bridge server.",
+        Admin,
+        true
+    ),
+    op!(
         "add_peer",
         "peer.add",
         "Request pairing with a pinned peer invitation.",

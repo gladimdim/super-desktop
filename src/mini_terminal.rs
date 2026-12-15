@@ -140,6 +140,7 @@ pub struct MiniTerminalCard {
     pub(in crate::mini_terminal) attach_btn: Option<Button>,
     pub(in crate::mini_terminal) history_btn: Option<Button>,
     pub(crate) on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
+    pub(crate) on_prompt_queue: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(in crate::mini_terminal) on_open_slash: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(in crate::mini_terminal) on_restart: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>,
 }
@@ -346,6 +347,7 @@ impl MiniTerminalCard {
         // the rest of the header: it sets the card's minimum width, and these
         // controls must fit a default-size card without widening it.
         let on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        let on_prompt_queue: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
         let (files_btn, attach_btn, history_btn) = if !source.is_remote() {
             let panels = gtk4::Box::new(Orientation::Horizontal, 0);
             panels.add_css_class("term-panel-btns");
@@ -402,6 +404,7 @@ impl MiniTerminalCard {
             let pop_agent = agent_type.clone();
             let pop_data = Rc::clone(&data);
             let pop_handoff = Rc::clone(&on_handoff);
+            let pop_prompt_queue = Rc::clone(&on_prompt_queue);
             let pop_slash = Rc::clone(&on_open_slash);
             let pop_restart = Rc::clone(&on_restart);
             let pop_f = files_btn.clone();
@@ -459,6 +462,12 @@ impl MiniTerminalCard {
                     let callback = pop_handoff.borrow().clone();
                     if let Some(open) = callback {
                         add_btn("mail-forward-symbolic", "Hand off to another agent…", true, Box::new(move || open()));
+                    }
+                    if crate::window::prompt_queue::supported(&pop_agent) {
+                        let pq_cb = pop_prompt_queue.borrow().clone();
+                        if let Some(open) = pq_cb {
+                            add_btn("view-list-symbolic", "Prompt queue…", true, Box::new(move || open()));
+                        }
                     }
                 }
                 if !crate::slash_commands::commands_for(&pop_agent).is_empty() {
@@ -829,6 +838,7 @@ impl MiniTerminalCard {
             attach_btn,
             history_btn,
             on_handoff,
+            on_prompt_queue,
             on_open_slash: Rc::clone(&on_open_slash),
             on_restart: Rc::clone(&on_restart),
         };

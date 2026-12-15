@@ -416,6 +416,7 @@ pub(in crate::harness_settings) fn wire_harness_list(page: &HarnessesPage, hooks
                     "openclaw" => rows.append(&openclaw_plugin_notice(OpenClawActions::SYSTEM)),
                     "antigravity" => rows.append(&super::openclaw::antigravity_hook_notice()),
                     "hermes" => rows.append(&super::openclaw::hermes_plugin_notice()),
+                    "codex" => rows.append(&super::openclaw::codex_hook_notice()),
                     _ => {}
                 }
                 list.row_buttons.borrow_mut().push((key, btn));

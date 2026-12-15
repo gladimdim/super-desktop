@@ -221,13 +221,16 @@ pub fn record(kind: &str) {
     if let Err(error) = record_inner(kind) {
         eprintln!("Harness metadata: {error}");
     }
-    if kind == "antigravity" {
+    if matches!(kind, "antigravity" | "codex") {
         println!("{{}}");
     }
 }
 pub fn record_inner(kind: &str) -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::MetadataExt;
-    let path = PathBuf::from(std::env::var("SD_HARNESS_FILE")?);
+    let Some(raw_path) = std::env::var_os("SD_HARNESS_FILE") else {
+        return Ok(());
+    };
+    let path = PathBuf::from(raw_path);
     let parent = path.parent().ok_or("missing parent")?;
     if Some(parent) != root().as_deref() {
         return Err("invalid metadata path".into());
@@ -277,6 +280,11 @@ pub fn record_inner(kind: &str) -> Result<(), Box<dyn std::error::Error>> {
             return Err("wrong adapter".into());
         }
         apply_hermes(&mut data, &input);
+    } else if kind == "codex" {
+        if data.agent != "codex" {
+            return Err("wrong adapter".into());
+        }
+        apply_codex(&mut data, &input);
     } else {
         if kind != data.agent {
             return Err("wrong adapter".into());
@@ -390,7 +398,7 @@ pub fn apply(data: &mut Metadata, event: &Value) {
 
 /// Native adapters that report explicit turn completions.
 pub fn reports_completion(agent: &str) -> bool {
-    matches!(agent, "pi" | "opencode" | "claude")
+    matches!(agent, "pi" | "opencode" | "claude" | "codex")
 }
 
 pub fn apply_antigravity(data: &mut Metadata, input: &Value) {
@@ -586,6 +594,70 @@ pub fn apply_claude(data: &mut Metadata, input: &Value) {
     }
     match event {
         "SessionStart" | "SessionEnd" | "StopFailure" => data.claude_turn_active = false,
+        "UserPromptSubmit" => {
+            data.claude_turn = data.claude_turn.saturating_add(1);
+            data.claude_turn_active = data.claude_turn < u64::MAX;
+        }
+        _ => {}
+    }
+}
+
+pub fn apply_codex(data: &mut Metadata, input: &Value) {
+    let event = input["hook_event_name"].as_str().unwrap_or("");
+    let session = input["session_id"].as_str().unwrap_or("");
+    if session.is_empty() || input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
+        return;
+    }
+    if !data.native_session.is_empty() && data.native_session != session && event != "SessionStart"
+    {
+        return;
+    }
+    let state = match event {
+        "SessionStart" | "SessionEnd" => "idle",
+        "Stop" => {
+            if data.status == "error" {
+                "error"
+            } else {
+                "idle"
+            }
+        }
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => "working",
+        "PermissionRequest" => "waiting",
+        _ => return,
+    };
+    let mut patch = json!({"session":session,"status":state,"completionSupported":true});
+    if let Some(model) = input["model"].as_str() {
+        patch["model"] = json!(model);
+    }
+    if event == "UserPromptSubmit" {
+        if let Some(prompt) = input["prompt"].as_str().filter(|p| is_user_prompt(p)) {
+            patch["prompt"] = json!(prompt);
+        }
+    }
+    if event == "Stop"
+        && matches!(data.status.as_str(), "working" | "completed" | "waiting")
+        && data.claude_turn_active
+        && input["stop_hook_active"] != true
+        && input["last_assistant_message"]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty())
+    {
+        let turn = input["turn_id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 128)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("prompt-{}", data.claude_turn));
+        patch["status"] = json!("completed");
+        patch["completionTurn"] = json!(turn);
+    }
+    apply(data, &patch);
+    if let Some(path) = input["transcript_path"].as_str() {
+        if data.native_session == session && is_antigravity_transcript(Path::new(path)) {
+            data.transcript = path.into();
+        }
+    }
+    match event {
+        "SessionStart" | "SessionEnd" | "Stop" => data.claude_turn_active = false,
         "UserPromptSubmit" => {
             data.claude_turn = data.claude_turn.saturating_add(1);
             data.claude_turn_active = data.claude_turn < u64::MAX;
@@ -1257,4 +1329,93 @@ mod tests {
         );
     }
 
+    #[test]
+    fn card_title_codex_hook_filters_injected_prompts_and_tracks_completion() {
+        let mut data = Metadata {
+            version: 1,
+            agent: "codex".into(),
+            launcher: "codex".into(),
+            pid: 42,
+            process_start: "100".into(),
+            ..Default::default()
+        };
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "SessionStart",
+                "session_id": "codex-sess-1",
+                "model": "gpt-5.4",
+                "transcript_path": "/home/u/.codex/sessions/2026/12/rollout-1.jsonl"
+            }),
+        );
+        assert_eq!(data.status, "idle");
+        assert_eq!(data.model, "gpt-5.4");
+        assert!(data.completion_supported);
+
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": "codex-sess-1",
+                "prompt": "Fix the failing queue test"
+            }),
+        );
+        assert_eq!(data.status, "working");
+        assert_eq!(data.prompt, "Fix the failing queue test");
+
+        // Subagent and injected turns must not overwrite the user's prompt.
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": "codex-sess-1",
+                "agent_id": "sub-1",
+                "prompt": "subagent task"
+            }),
+        );
+        assert_eq!(data.prompt, "Fix the failing queue test");
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": "codex-sess-1",
+                "prompt": "<task-notification>background done"
+            }),
+        );
+        assert_eq!(data.prompt, "Fix the failing queue test");
+
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "PermissionRequest",
+                "session_id": "codex-sess-1"
+            }),
+        );
+        assert_eq!(data.status, "waiting");
+        assert!(data.attention_id.is_some());
+
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "Stop",
+                "session_id": "codex-sess-1",
+                "turn_id": "turn-7",
+                "stop_hook_active": false,
+                "last_assistant_message": "Fixed and verified."
+            }),
+        );
+        assert_eq!(data.status, "completed");
+        assert!(data.completion_id.is_some());
+        assert!(data.attention_id.is_none());
+
+        apply_codex(
+            &mut data,
+            &json!({
+                "hook_event_name": "SessionEnd",
+                "session_id": "codex-sess-1"
+            }),
+        );
+        assert_eq!(data.status, "idle");
+        assert!(data.completion_id.is_none());
+    }
 }

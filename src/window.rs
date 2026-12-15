@@ -23,6 +23,7 @@ pub(in crate::window) use crate::tmux::create_session;
 
 mod cards;
 mod handoff;
+pub(crate) mod prompt_queue;
 mod cli;
 mod input_focus;
 mod lifecycle;

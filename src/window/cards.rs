@@ -630,6 +630,14 @@ impl SuperDesktopWindow {
                     handoff::open(&window, data);
                 }
             }));
+            let pq_source = Rc::downgrade(&card);
+            let pq_owner = win_w.clone();
+            *card.on_prompt_queue.borrow_mut() = Some(Rc::new(move || {
+                if let (Some(window), Some(card)) = (pq_owner.upgrade(), pq_source.upgrade()) {
+                    let data = card.data.borrow().clone();
+                    prompt_queue::open(&window, data);
+                }
+            }));
             let card_slash = Rc::downgrade(&card);
             card.set_on_open_slash(Rc::new(move || {
                 if let (Some(w), Some(c)) = (win_w.upgrade(), card_slash.upgrade()) {

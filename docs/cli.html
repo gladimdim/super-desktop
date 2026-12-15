@@ -1823,6 +1823,46 @@ command and for the <code>app</code>, <code>terminal</code>, <code>harness</code
 <td>Revoke an exact registered device and disconnect its streams</td>
 </tr>
 <tr>
+<td><code>connection rejected [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>List rejected and blocked devices</td>
+</tr>
+<tr>
+<td><code>connection rejected-remove ID --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Remove a device from the rejected list</td>
+</tr>
+<tr>
+<td><code>connection tv-code open --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Open the TV code-pairing window</td>
+</tr>
+<tr>
+<td><code>connection tv-code confirm --code CODE --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Confirm a TV pairing request by its 12-character code</td>
+</tr>
+<tr>
+<td><code>connection tv-code close --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Close the TV code-pairing window</td>
+</tr>
+<tr>
+<td><code>connection bridge status [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Check whether the phone/PC bridge is running</td>
+</tr>
+<tr>
+<td><code>connection bridge start --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Start the phone/PC bridge server</td>
+</tr>
+<tr>
+<td><code>connection bridge stop --request-id ID [--format text\|json] [--target local]</code></td>
+<td>Structured local</td>
+<td>Stop the phone/PC bridge server</td>
+</tr>
+<tr>
 <td><code>peer add (--stdin \| --file PATH) [--host ADDRESS] [--port PORT] [--name LABEL] --request-id ID [--format text\|json] [--target local]</code></td>
 <td>Structured local</td>
 <td>Request a pinned outgoing PC pairing</td>
@@ -2095,8 +2135,9 @@ command and for the <code>app</code>, <code>terminal</code>, <code>harness</code
 </tbody>
 </table></div>
 <h2 id="pairing-and-device-administration">Pairing and device administration</h2>
-<p>The local daemon and bridge must already be running. These commands reuse the
-existing pinned protocol; they do not start the bridge or change the firewall.
+<p>Pairing commands reuse the existing pinned protocol and require the local daemon
+and bridge to be running; <code>connection bridge start/stop</code> starts or stops the
+bridge process itself without changing firewall rules.
 <code>connection list</code> reads inbound device authorizations; <code>peer list</code> reads saved
 outgoing PC connections. An offline bridge produces an error, not an empty list.</p>
 <p>On the host, create an invitation inside a private directory:</p>
@@ -2131,6 +2172,16 @@ super-desktop connection reject PAIRING_REQUEST_ID --code 123456 \
   --request-id reject-001 --format json
 # Revoke an already authorized device:
 super-desktop connection revoke DEVICE_ID --request-id revoke-001 --format json
+# List or unblock rejected devices:
+super-desktop connection rejected --format json
+super-desktop connection rejected-remove REJECTED_ID --request-id unreject-001 --format json
+# TV code pairing and bridge start/stop:
+super-desktop connection tv-code open --request-id tv-open-001 --format json
+super-desktop connection tv-code confirm --code K7QM-4XPA-9C0Z --request-id tv-confirm-001 --format json
+super-desktop connection tv-code close --request-id tv-close-001 --format json
+super-desktop connection bridge status --format json
+super-desktop connection bridge start --request-id bridge-start-001 --format json
+super-desktop connection bridge stop --request-id bridge-stop-001 --format json
 </code></pre>
 <p>Copy <code>PAIRING_REQUEST_ID</code> and <code>code</code> from <code>connection pending</code>; copy <code>DEVICE_ID</code>
 from <code>connection list</code>. Rejection reports <code>remembered: false</code> if the bridge

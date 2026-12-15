@@ -1101,6 +1101,14 @@ command and for the `app`, `terminal`, `harness` and `request` groups. Aliases:
 | `connection approve ID --code CODE --allow-access --request-id ID [--format text\|json] [--target local]` | Structured local | Approve an exact inbound request after comparing its code |
 | `connection reject ID --code CODE --request-id ID [--format text\|json] [--target local]` | Structured local | Reject and block an exact inbound pairing request |
 | `connection revoke ID --request-id ID [--format text\|json] [--target local]` | Structured local | Revoke an exact registered device and disconnect its streams |
+| `connection rejected [--format text\|json] [--target local]` | Structured local | List rejected and blocked devices |
+| `connection rejected-remove ID --request-id ID [--format text\|json] [--target local]` | Structured local | Remove a device from the rejected list |
+| `connection tv-code open --request-id ID [--format text\|json] [--target local]` | Structured local | Open the TV code-pairing window |
+| `connection tv-code confirm --code CODE --request-id ID [--format text\|json] [--target local]` | Structured local | Confirm a TV pairing request by its 12-character code |
+| `connection tv-code close --request-id ID [--format text\|json] [--target local]` | Structured local | Close the TV code-pairing window |
+| `connection bridge status [--format text\|json] [--target local]` | Structured local | Check whether the phone/PC bridge is running |
+| `connection bridge start --request-id ID [--format text\|json] [--target local]` | Structured local | Start the phone/PC bridge server |
+| `connection bridge stop --request-id ID [--format text\|json] [--target local]` | Structured local | Stop the phone/PC bridge server |
 | `peer add (--stdin \| --file PATH) [--host ADDRESS] [--port PORT] [--name LABEL] --request-id ID [--format text\|json] [--target local]` | Structured local | Request a pinned outgoing PC pairing |
 | `peer pairing ID [--format text\|json] [--target local]` | Structured local | Inspect an outgoing pairing job and comparison code |
 | `peer list [--format text\|json] [--target local]` | Structured local | List saved outgoing peers without credentials |
@@ -1158,8 +1166,9 @@ command and for the `app`, `terminal`, `harness` and `request` groups. Aliases:
 
 ## Pairing and device administration
 
-The local daemon and bridge must already be running. These commands reuse the
-existing pinned protocol; they do not start the bridge or change the firewall.
+Pairing commands reuse the existing pinned protocol and require the local daemon
+and bridge to be running; `connection bridge start/stop` starts or stops the
+bridge process itself without changing firewall rules.
 `connection list` reads inbound device authorizations; `peer list` reads saved
 outgoing PC connections. An offline bridge produces an error, not an empty list.
 
@@ -1204,6 +1213,16 @@ super-desktop connection reject PAIRING_REQUEST_ID --code 123456 \
   --request-id reject-001 --format json
 # Revoke an already authorized device:
 super-desktop connection revoke DEVICE_ID --request-id revoke-001 --format json
+# List or unblock rejected devices:
+super-desktop connection rejected --format json
+super-desktop connection rejected-remove REJECTED_ID --request-id unreject-001 --format json
+# TV code pairing and bridge start/stop:
+super-desktop connection tv-code open --request-id tv-open-001 --format json
+super-desktop connection tv-code confirm --code K7QM-4XPA-9C0Z --request-id tv-confirm-001 --format json
+super-desktop connection tv-code close --request-id tv-close-001 --format json
+super-desktop connection bridge status --format json
+super-desktop connection bridge start --request-id bridge-start-001 --format json
+super-desktop connection bridge stop --request-id bridge-stop-001 --format json
 ```
 
 Copy `PAIRING_REQUEST_ID` and `code` from `connection pending`; copy `DEVICE_ID`

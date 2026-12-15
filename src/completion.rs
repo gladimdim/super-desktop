@@ -607,8 +607,23 @@ pub fn collect_watched(ids: &[String]) -> (Vec<Completion>, Watched) {
                         watch.files.extend(path.parent().map(Path::to_path_buf));
                         watch.files.push(path);
                         watch.files.push(fd.clone());
+                        api_state(inspect_rollout(id, found))
+                    } else {
+                        if !option.is_empty() {
+                            watch.files.push(PathBuf::from(option));
+                        }
+                        let owned = crate::harness_metadata::inspect_option("codex", option)
+                            .filter(|metadata| {
+                                crate::harness_metadata::owns_pane(metadata, pid)
+                                    && metadata.adapter_reported()
+                            });
+                        if let Some(metadata) = owned {
+                            watch.processes.push(metadata.pid);
+                            native_completion(id, &metadata)
+                        } else {
+                            unknown(id)
+                        }
                     }
-                    api_state(inspect_rollout(id, found))
                 } else if terminal.agent_type == "grok" {
                     if let Some(found) =
                         crate::grok_session::inspect_completion(pid, terminal.workspace_dir.as_deref())
