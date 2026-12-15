@@ -307,6 +307,10 @@ pub enum Delivery {
     Shell,
 }
 
+pub(crate) fn is_shell_command(command: &str) -> bool {
+    matches!(command, "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh" | "nu")
+}
+
 /// The delivery for the program running in the terminal right now: `command`
 /// is its foreground command, so a custom launcher that starts `claude` gets
 /// Claude's, and a harness that exited back to its shell gets the shell's.
@@ -316,8 +320,7 @@ pub fn delivery(agent_type: &str, command: &str, launch: &str) -> Delivery {
     match command {
         "opencode" if crate::opencode_launch::is_mini_command(launch) => Delivery::Path,
         "codex" | "claude" | "opencode" | "grok" => Delivery::Native,
-        "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh" | "nu" => Delivery::Shell,
-        _ if agent_type == "shell" => Delivery::Shell,
+        _ if is_shell_command(command) || agent_type == "shell" => Delivery::Shell,
         _ => Delivery::Path,
     }
 }
@@ -456,15 +459,62 @@ fn unique_name(name: &str, taken: &[String]) -> String {
         .expect("an unused name")
 }
 
+fn is_known_composer(name: &str) -> bool {
+    matches!(
+        name,
+        "codex"
+            | "opencode"
+            | "claude"
+            | "grok"
+            | "python"
+            | "hermes"
+            | "openclaw"
+            | "reasonix"
+            | "dsh-tui"
+            | "dst"
+            | "crush"
+            | "amp"
+            | "copilot"
+            | "agy"
+            | "antigravity"
+            | "pi"
+            | "aider"
+    )
+}
+
+fn composer_key<'a>(agent_type: &'a str, command: &'a str, launch: &str) -> Option<&'a str> {
+    if is_shell_command(command) {
+        return None;
+    }
+    let key = if is_known_composer(command) { command } else { agent_type };
+    if key == "opencode" && crate::opencode_launch::is_mini_command(launch) {
+        return None;
+    }
+    is_known_composer(key).then_some(key)
+}
+
+pub(crate) fn has_composer_detector(agent_type: &str, command: &str, launch: &str) -> bool {
+    composer_key(agent_type, command, launch).is_some()
+}
+
+pub(crate) fn composer_has_draft_for(
+    agent_type: &str,
+    command: &str,
+    launch: &str,
+    screen: &str,
+) -> Option<bool> {
+    composer_key(agent_type, command, launch).and_then(|key| composer_has_draft(key, screen))
+}
+
 /// Whether the harness's composer holds text the user typed on the PC (a
 /// draft that the phone's prompt must not be mixed into), when this harness's
 /// composer is known. `None` for a harness whose composer cannot be read.
 pub fn composer_has_draft(command: &str, screen: &str) -> Option<bool> {
     match command {
         "codex" => Some(!crate::prompt_image::empty_composer(screen)),
-        "opencode" => Some(
-            crate::tmux::extract_composer_draft(screen).is_some_and(|draft| !draft.trim().is_empty()),
-        ),
+        "opencode" => screen.contains('╹').then(|| {
+            crate::tmux::extract_composer_draft(screen).is_some_and(|draft| !draft.trim().is_empty())
+        }),
         // Claude Code, Grok, Hermes, OpenClaw, Reasonix, DSH, Crush, Amp & Copilot draw `❯` or `›`.
         "claude" | "grok" | "python" | "hermes" | "openclaw" | "reasonix" | "dsh-tui" | "dst"
         | "crush" | "amp" | "copilot" => {
@@ -694,7 +744,11 @@ pub fn submit(
         return Err("type_a_command_for_the_attachment".into());
     }
     let mut control = crate::tmux_control::Control::open(session)?;
-    if composer_has_draft(&status.cmd, &control.capture()?) == Some(true) {
+    // Scrolled back in the card: keys would drive copy mode, not the program.
+    if control.pane_format("#{pane_in_mode}")?.trim() == "1" {
+        control.cancel_copy_mode()?;
+    }
+    if composer_has_draft_for(&terminal.agent_type, &status.cmd, &terminal.command, &control.capture()?) == Some(true) {
         return Err("clear_remote_draft_or_close_menu_first".into());
     }
     if !authorized() {
@@ -785,7 +839,9 @@ pub fn insert_local(session: &str, paths: &[PathBuf]) -> Result<usize, String> {
         control.cancel_copy_mode()?;
     }
     let items: Vec<(Kind, PathBuf)> = paths.iter().map(|p| (local_kind(p), p.clone())).collect();
-    let mut has_text = composer_has_draft(&status.cmd, &control.capture()?) == Some(true);
+    let mut has_text =
+        composer_has_draft_for(&terminal.agent_type, &status.cmd, &terminal.command, &control.capture()?)
+            == Some(true);
     if delivery == Delivery::Native {
         for (_, path) in items.iter().filter(|(kind, _)| *kind == Kind::Image) {
             let before = image_markers(&control.capture()?);
@@ -1043,6 +1099,34 @@ mod tests {
         assert_eq!(composer_has_draft("crush", "❯ draft text\n"), Some(true));
         assert_eq!(composer_has_draft("amp", "› draft text\n"), Some(true));
         assert_eq!(composer_has_draft("copilot", "❯ draft text\n"), Some(true));
+
+        // OpenCode requires the composer box border `╹` before claiming ready.
+        assert_eq!(composer_has_draft("opencode", ""), None);
+        assert_eq!(composer_has_draft("opencode", "Loading workspace...\n"), None);
+        assert_eq!(
+            composer_has_draft("opencode", "  ┃  Ask anything...\n  ╹▀▀▀\n"),
+            Some(false)
+        );
+        assert_eq!(
+            composer_has_draft("opencode", "  ┃  fix failing test\n  ╹▀▀▀\n"),
+            Some(true)
+        );
+
+        // Versioned/runtime process names fall back to agent_type; shells never match.
+        assert_eq!(
+            composer_has_draft_for("claude", "2.1.104", "claude", "❯ \x1b[2mTry \"fix lint\"\x1b[22m\n"),
+            Some(false)
+        );
+        assert_eq!(
+            composer_has_draft_for("claude", "2.1.104", "claude", "❯ half a prompt\n"),
+            Some(true)
+        );
+        assert_eq!(composer_has_draft_for("claude", "bash", "claude", "❯ \n"), None);
+        assert!(has_composer_detector("claude", "2.1.104", "claude"));
+        assert!(has_composer_detector("opencode", "opencode", "opencode"));
+        assert!(!has_composer_detector("opencode", "opencode", "opencode --mini --auto"));
+        assert!(!has_composer_detector("claude", "bash", "claude"));
+        assert!(!has_composer_detector("custom-agent", "custom-bin", "custom-bin"));
     }
 
     /// Put an image and a file into a live harness's composer the way `submit`

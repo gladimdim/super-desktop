@@ -51,10 +51,9 @@ pub use status::{
 };
 #[cfg(test)]
 pub(in crate::tmux) use status::{
-    agent_screen_indicates_work, aider_screen_waiting, explicit_turn_status,
-    foreground_job_from_stat, screen_indicates_work,
+    aider_screen_waiting, explicit_turn_status, foreground_job_from_stat, screen_indicates_work,
 };
-pub(crate) use status::get_direct_children;
+pub(crate) use status::{agent_screen_indicates_work, get_direct_children};
 
 #[allow(unused_imports)]
 pub use capture::{

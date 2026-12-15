@@ -108,7 +108,7 @@ pub(in crate::tmux) fn spinner_timer(text: &str) -> bool {
 }
 
 /// Harness-specific in-progress indicators that are not spinner lines.
-pub(in crate::tmux) fn agent_screen_indicates_work(agent_type: &str, screen: &str, height: usize) -> bool {
+pub(crate) fn agent_screen_indicates_work(agent_type: &str, screen: &str, height: usize) -> bool {
     if screen_indicates_work(screen, height) {
         return true;
     }
