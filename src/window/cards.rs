@@ -822,6 +822,7 @@ impl SuperDesktopWindow {
     /// expanded card fills 80% of the new size.
     pub(in crate::window) fn follow_workspace_size(&self, size: (i32, i32)) {
         self.ghosts.set_screen_size(size.0, size.1);
+        self.sync_monitor_terminal_font();
         // Snapshot the lists: moving and resizing cards emits signals that
         // re-enter the raise handlers.
         let terms: Vec<Rc<MiniTerminalCard>> = self.terminal_cards.borrow().clone();

@@ -321,7 +321,7 @@ fn is_valid_hex_color(value: &str) -> bool {
         && bytes[1..].iter().all(u8::is_ascii_hexdigit)
 }
 
-fn sanitize_font_family(name: &str) -> Option<String> {
+pub(crate) fn sanitize_font_family(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 96 {
         return None;

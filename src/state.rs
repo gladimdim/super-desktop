@@ -46,6 +46,342 @@ impl ToolbarEdge {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalFontWeight {
+    #[default]
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
+}
+
+impl TerminalFontWeight {
+    pub const ALL: [Self; 4] = [Self::Regular, Self::Medium, Self::Semibold, Self::Bold];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Regular => "Regular",
+            Self::Medium => "Medium",
+            Self::Semibold => "Semibold",
+            Self::Bold => "Bold",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalHintStyle {
+    #[default]
+    Slight,
+    Medium,
+    Full,
+    None,
+    System,
+}
+
+impl TerminalHintStyle {
+    pub const ALL: [Self; 5] = [Self::Slight, Self::Medium, Self::Full, Self::None, Self::System];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Slight => "Slight",
+            Self::Medium => "Medium",
+            Self::Full => "Full",
+            Self::None => "None",
+            Self::System => "System",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalAntialias {
+    #[default]
+    Gray,
+    SubpixelRgb,
+    SubpixelBgr,
+    SubpixelVrgb,
+    SubpixelVbgr,
+    System,
+}
+
+impl TerminalAntialias {
+    #[allow(dead_code)]
+    pub const ALL: [Self; 6] = [
+        Self::Gray,
+        Self::SubpixelRgb,
+        Self::SubpixelBgr,
+        Self::SubpixelVrgb,
+        Self::SubpixelVbgr,
+        Self::System,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gray => "Grayscale",
+            Self::SubpixelRgb => "Subpixel RGB",
+            Self::SubpixelBgr => "Subpixel BGR",
+            Self::SubpixelVrgb => "Subpixel VRGB",
+            Self::SubpixelVbgr => "Subpixel VBGR",
+            Self::System => "System",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalContrast {
+    #[default]
+    Crisp,
+    SoftOled,
+    LowGlareWarm,
+}
+
+impl TerminalContrast {
+    pub const ALL: [Self; 3] = [Self::Crisp, Self::SoftOled, Self::LowGlareWarm];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Crisp => "Crisp 100%",
+            Self::SoftOled => "Soft OLED",
+            Self::LowGlareWarm => "Warm",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalCursorShape {
+    #[default]
+    Block,
+    Ibeam,
+    Underline,
+}
+
+impl TerminalCursorShape {
+    pub const ALL: [Self; 3] = [Self::Block, Self::Ibeam, Self::Underline];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Block => "Block",
+            Self::Ibeam => "I-Beam",
+            Self::Underline => "Underline",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalCursorBlink {
+    #[default]
+    System,
+    Off,
+    On,
+}
+
+impl TerminalCursorBlink {
+    pub const ALL: [Self; 3] = [Self::System, Self::Off, Self::On];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Off => "Off",
+            Self::On => "On",
+        }
+    }
+}
+
+fn default_terminal_font_size() -> f64 {
+    10.0
+}
+
+fn default_cell_scale() -> f64 {
+    1.0
+}
+
+fn default_terminal_padding_px() -> u8 {
+    2
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalFontConfig {
+    pub font_family: Option<String>,
+    pub fallback_font_family: Option<String>,
+    #[serde(default = "default_terminal_font_size")]
+    pub font_size: f64,
+    pub expanded_font_size: Option<f64>,
+    pub font_weight: TerminalFontWeight,
+    pub weight_variation: Option<u16>,
+    pub hint_style: TerminalHintStyle,
+    pub antialias: TerminalAntialias,
+    #[serde(default = "default_true")]
+    pub hint_metrics: bool,
+    pub contrast: TerminalContrast,
+    pub cursor_shape: TerminalCursorShape,
+    pub cursor_blink: TerminalCursorBlink,
+    #[serde(default = "default_terminal_padding_px")]
+    pub padding_px: u8,
+    #[serde(default = "default_cell_scale")]
+    pub cell_height_scale: f64,
+    #[serde(default = "default_cell_scale")]
+    pub cell_width_scale: f64,
+    #[serde(default = "default_true")]
+    pub enable_shaping: bool,
+    pub bold_is_bright: bool,
+}
+
+impl Default for TerminalFontConfig {
+    fn default() -> Self {
+        Self {
+            font_family: None,
+            fallback_font_family: None,
+            font_size: default_terminal_font_size(),
+            expanded_font_size: None,
+            font_weight: TerminalFontWeight::Regular,
+            weight_variation: None,
+            hint_style: TerminalHintStyle::Slight,
+            antialias: TerminalAntialias::Gray,
+            hint_metrics: true,
+            contrast: TerminalContrast::Crisp,
+            cursor_shape: TerminalCursorShape::Block,
+            cursor_blink: TerminalCursorBlink::System,
+            padding_px: default_terminal_padding_px(),
+            cell_height_scale: default_cell_scale(),
+            cell_width_scale: default_cell_scale(),
+            enable_shaping: true,
+            bold_is_bright: false,
+        }
+    }
+}
+
+impl TerminalFontConfig {
+    pub fn normalized(&self) -> Self {
+        let clamp_finite = |value: f64, min: f64, max: f64, fallback: f64| -> f64 {
+            if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                fallback
+            }
+        };
+        Self {
+            font_family: self
+                .font_family
+                .as_deref()
+                .and_then(crate::theme::sanitize_font_family),
+            fallback_font_family: self
+                .fallback_font_family
+                .as_deref()
+                .and_then(crate::theme::sanitize_font_family),
+            font_size: (clamp_finite(self.font_size, 6.0, 32.0, 10.0) * 10.0).round() / 10.0,
+            expanded_font_size: self
+                .expanded_font_size
+                .filter(|v| v.is_finite())
+                .map(|v| (v.clamp(6.0, 32.0) * 10.0).round() / 10.0),
+            font_weight: self.font_weight,
+            weight_variation: self.weight_variation.map(|w| w.clamp(300, 700)),
+            hint_style: self.hint_style,
+            antialias: self.antialias,
+            hint_metrics: self.hint_metrics,
+            contrast: self.contrast,
+            cursor_shape: self.cursor_shape,
+            cursor_blink: self.cursor_blink,
+            padding_px: self.padding_px.min(24),
+            cell_height_scale: (clamp_finite(self.cell_height_scale, 1.0, 1.5, 1.0) * 100.0).round() / 100.0,
+            cell_width_scale: (clamp_finite(self.cell_width_scale, 0.85, 1.3, 1.0) * 100.0).round() / 100.0,
+            enable_shaping: self.enable_shaping,
+            bold_is_bright: self.bold_is_bright,
+        }
+    }
+
+    pub fn is_system_rendering(&self) -> bool {
+        matches!(self.hint_style, TerminalHintStyle::System)
+            && matches!(self.antialias, TerminalAntialias::System)
+    }
+
+    pub fn crisp_4k(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::Slight,
+            antialias: TerminalAntialias::Gray,
+            hint_metrics: true,
+            enable_shaping: true,
+            ..self.clone()
+        }
+    }
+
+    pub fn qd_oled(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::Slight,
+            antialias: TerminalAntialias::Gray,
+            hint_metrics: true,
+            enable_shaping: true,
+            contrast: TerminalContrast::SoftOled,
+            font_weight: TerminalFontWeight::Medium,
+            cursor_blink: TerminalCursorBlink::Off,
+            ..self.clone()
+        }
+    }
+
+    pub fn ips_lcd(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::Slight,
+            antialias: TerminalAntialias::SubpixelRgb,
+            hint_metrics: true,
+            enable_shaping: true,
+            contrast: TerminalContrast::Crisp,
+            ..self.clone()
+        }
+    }
+
+    pub fn retina_4k(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::None,
+            antialias: TerminalAntialias::Gray,
+            hint_metrics: false,
+            enable_shaping: true,
+            contrast: TerminalContrast::Crisp,
+            ..self.clone()
+        }
+    }
+
+    pub fn sharp_grid(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::Full,
+            antialias: TerminalAntialias::Gray,
+            hint_metrics: true,
+            enable_shaping: true,
+            ..self.clone()
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn lcd_subpixel(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::Slight,
+            antialias: TerminalAntialias::SubpixelRgb,
+            hint_metrics: true,
+            enable_shaping: true,
+            ..self.clone()
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn smooth_retina(&self) -> Self {
+        self.retina_4k()
+    }
+
+    pub fn system_default(&self) -> Self {
+        Self {
+            hint_style: TerminalHintStyle::System,
+            antialias: TerminalAntialias::System,
+            hint_metrics: true,
+            enable_shaping: true,
+            ..self.clone()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NoteData {
     pub id: String,
@@ -242,6 +578,12 @@ pub struct AppState {
     /// tour existed loads as `true`, so people upgrading never get it.
     #[serde(default = "tour_already_seen")]
     pub welcome_tour_seen: bool,
+    #[serde(default)]
+    pub terminal_font: TerminalFontConfig,
+    #[serde(default)]
+    pub terminal_font_per_monitor: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub monitor_terminal_fonts: std::collections::BTreeMap<String, TerminalFontConfig>,
 }
 
 fn tour_already_seen() -> bool {
@@ -291,6 +633,9 @@ impl Default for AppState {
             launcher_order: Vec::new(),
             toolbar_item_order: Vec::new(),
             welcome_tour_seen: true,
+            terminal_font: TerminalFontConfig::default(),
+            terminal_font_per_monitor: false,
+            monitor_terminal_fonts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -1038,5 +1383,57 @@ mod tests {
         // A folder that merely starts with the same characters is left alone.
         assert_eq!(display_dir("/tmp"), "/tmp");
         assert_eq!(display_dir(&format!("{home}suffix")), format!("{home}suffix"));
+    }
+
+    #[test]
+    fn test_terminal_font_config_defaults_and_normalization() {
+        let legacy: AppState = serde_json::from_str(r#"{"notes": [], "terminals": []}"#).unwrap();
+        assert_eq!(legacy.terminal_font, TerminalFontConfig::default());
+        assert_eq!(legacy.terminal_font.font_size, 10.0);
+        assert!(legacy.terminal_font.hint_metrics);
+        assert!(legacy.terminal_font.enable_shaping);
+
+        let dirty = TerminalFontConfig {
+            font_family: Some("Bad\"; } * { color: red;".to_string()),
+            fallback_font_family: Some("Bad\"; }".to_string()),
+            font_size: f64::NAN,
+            expanded_font_size: Some(f64::INFINITY),
+            weight_variation: Some(900),
+            padding_px: 99,
+            cell_height_scale: 4.0,
+            cell_width_scale: 0.1,
+            ..TerminalFontConfig::default()
+        };
+        let clean = dirty.normalized();
+        assert_eq!(clean.font_family, None);
+        assert_eq!(clean.fallback_font_family, None);
+        assert_eq!(clean.font_size, 10.0);
+        assert_eq!(clean.expanded_font_size, None);
+        assert_eq!(clean.weight_variation, Some(700));
+        assert_eq!(clean.padding_px, 24);
+        assert_eq!(clean.cell_height_scale, 1.5);
+        assert_eq!(clean.cell_width_scale, 0.85);
+
+        let high = TerminalFontConfig {
+            font_family: Some("  JetBrainsMono Nerd Font  ".to_string()),
+            fallback_font_family: Some("  Adwaita Mono ".to_string()),
+            font_size: 99.0,
+            expanded_font_size: Some(15.26),
+            weight_variation: Some(120),
+            cell_height_scale: f64::INFINITY,
+            cell_width_scale: f64::NEG_INFINITY,
+            ..TerminalFontConfig::default()
+        }
+        .normalized();
+        assert_eq!(high.font_family.as_deref(), Some("JetBrainsMono Nerd Font"));
+        assert_eq!(high.fallback_font_family.as_deref(), Some("Adwaita Mono"));
+        assert_eq!(high.font_size, 32.0);
+        assert_eq!(high.expanded_font_size, Some(15.3));
+        assert_eq!(high.weight_variation, Some(300));
+        assert_eq!(high.cell_height_scale, 1.0);
+        assert_eq!(high.cell_width_scale, 1.0);
+
+        assert!(!legacy.terminal_font_per_monitor);
+        assert!(legacy.monitor_terminal_fonts.is_empty());
     }
 }

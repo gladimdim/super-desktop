@@ -296,6 +296,8 @@ impl SuperDesktopWindow {
         // The settings panel is built before the dock. This holder lets its
         // size buttons repaint the live dock once construction has finished.
         let edge_change: Rc<RefCell<Option<Rc<dyn Fn(ToolbarEdge)>>>> = Rc::new(RefCell::new(None));
+        let terminal_font_change: Rc<RefCell<Option<Rc<dyn Fn(crate::state::TerminalFontConfig)>>>> =
+            Rc::new(RefCell::new(None));
         let hud_for_settings: Rc<RefCell<Option<gtk4::Box>>> = Rc::new(RefCell::new(None));
         // The harness bar is built with the dock, after this panel; its size
         // buttons and its harness toggles reach it through this holder.
@@ -403,6 +405,14 @@ impl SuperDesktopWindow {
                 move |edge| {
                     if let Some(change) = edge_change.borrow().as_ref() {
                         change(edge);
+                    }
+                }
+            }),
+            Rc::new({
+                let terminal_font_change = Rc::clone(&terminal_font_change);
+                move |cfg| {
+                    if let Some(change) = terminal_font_change.borrow().as_ref() {
+                        change(cfg);
                     }
                 }
             }),
@@ -986,6 +996,16 @@ impl SuperDesktopWindow {
             }
         });
         *edge_change.borrow_mut() = Some(Rc::clone(&change_edge));
+        *terminal_font_change.borrow_mut() = Some(Rc::new({
+            let owner = Rc::downgrade(&win_rc);
+            move |cfg: crate::state::TerminalFontConfig| {
+                let Some(owner) = owner.upgrade() else { return };
+                let normalized = cfg.normalized();
+                persist(&owner.state, |state| state.terminal_font = normalized.clone());
+                owner.record_monitor_terminal_font(&normalized);
+                owner.apply_terminal_font();
+            }
+        }));
         toolbar_drag.attach(&hud, &root_overlay, Rc::clone(&change_edge));
         win_rc.machine_view.attach_toolbar_drag(&toolbar_drag, &root_overlay, change_edge);
 
@@ -1204,6 +1224,42 @@ impl SuperDesktopWindow {
                 }
                 w.cycle_local_cards(key == gdk::Key::bracketright);
                 return glib::Propagation::Stop;
+            }
+            if ctrl
+                && !alt
+                && !state.intersects(gdk::ModifierType::SUPER_MASK | gdk::ModifierType::META_MASK)
+                && !w.machine_view.is_remote()
+            {
+                let vte_focused = gtk4::prelude::RootExt::focus(&w.window).is_some_and(|focused| {
+                    let type_name = focused.type_().name();
+                    type_name.contains("Terminal") || focused.has_css_class("term-vte")
+                });
+                if vte_focused {
+                    let delta = match key {
+                        gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => Some(crate::terminal_font::FONT_SIZE_STEP),
+                        gdk::Key::minus | gdk::Key::KP_Subtract if !shift => Some(-crate::terminal_font::FONT_SIZE_STEP),
+                        gdk::Key::_0 | gdk::Key::KP_0 if !shift => Some(0.0),
+                        _ => None,
+                    };
+                    if let Some(step) = delta {
+                        let next_size = if step == 0.0 {
+                            crate::terminal_font::DEFAULT_FONT_SIZE
+                        } else {
+                            let cur = w.state.borrow().terminal_font.font_size;
+                            ((cur + step).clamp(
+                                crate::terminal_font::MIN_FONT_SIZE,
+                                crate::terminal_font::MAX_FONT_SIZE,
+                            ) * 10.0)
+                                .round()
+                                / 10.0
+                        };
+                        persist(&w.state, |s| s.terminal_font.font_size = next_size);
+                        let updated = w.state.borrow().terminal_font.clone();
+                        w.record_monitor_terminal_font(&updated);
+                        w.apply_terminal_font();
+                        return glib::Propagation::Stop;
+                    }
+                }
             }
             if ctrl && shift && !alt {
                 if let Some(card) = w.focused_local_card() {

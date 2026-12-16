@@ -311,8 +311,13 @@ struct FitInputs {
     /// The host's grid, as the emulator is sized to it.
     grid: (i64, i64),
     scale: f64,
-    /// The theme's font family: another family measures differently.
+    /// The effective font family: another family measures differently.
     family: String,
+    weight: crate::state::TerminalFontWeight,
+    weight_variation: Option<u16>,
+    padding_px: u8,
+    cell_height_milli: u32,
+    cell_width_milli: u32,
 }
 
 /// What an emulator shows: its font's family and size (in Pango units) and
@@ -381,12 +386,18 @@ pub fn fit_font(
     if width < 1.0 || height < 1.0 {
         return;
     }
+    let font_cfg = crate::terminal_font::current();
     let inputs = FitInputs {
         width,
         height,
         grid: (i64::from(grid.columns.max(1)), i64::from(grid.rows.max(1))),
         scale,
-        family: crate::theme::current_theme().font_family,
+        family: crate::terminal_font::effective_family(&crate::theme::current_theme()),
+        weight: font_cfg.font_weight,
+        weight_variation: font_cfg.weight_variation,
+        padding_px: font_cfg.padding_px,
+        cell_height_milli: (font_cfg.cell_height_scale * 1000.0).round() as u32,
+        cell_width_milli: (font_cfg.cell_width_scale * 1000.0).round() as u32,
     };
     let shown = Shown::of(terminal);
     if last
@@ -615,6 +626,11 @@ mod tests {
             grid: (80, 24),
             scale: 1.0,
             family: "Mono".into(),
+            weight: crate::state::TerminalFontWeight::Regular,
+            weight_variation: None,
+            padding_px: 2,
+            cell_height_milli: 1000,
+            cell_width_milli: 1000,
         };
         let shown = Shown {
             family: Some("Mono".into()),
@@ -633,6 +649,11 @@ mod tests {
             FitInputs { grid: (80, 25), ..inputs.clone() },
             FitInputs { scale: 0.5, ..inputs.clone() },
             FitInputs { family: "Other Mono".into(), ..inputs.clone() },
+            FitInputs { weight: crate::state::TerminalFontWeight::Medium, ..inputs.clone() },
+            FitInputs { weight_variation: Some(475), ..inputs.clone() },
+            FitInputs { padding_px: 8, ..inputs.clone() },
+            FitInputs { cell_height_milli: 1150, ..inputs.clone() },
+            FitInputs { cell_width_milli: 1050, ..inputs.clone() },
         ] {
             assert!(!fit.covers(&changed, &shown), "{changed:?}");
         }

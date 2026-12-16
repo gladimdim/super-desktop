@@ -97,6 +97,7 @@ mod launcher_settings;
 mod mini_terminal;
 mod terminal_picker;
 mod terminal_clipboard;
+mod terminal_font;
 mod terminal_links;
 mod overlap_ghost;
 mod shortcut;
@@ -735,6 +736,7 @@ fn run_daemon(start_visible: bool) {
     sleep_lock::set_enabled(initial_state.sleep_lock_on_ac);
     // Before any card is restored: restores resolve through these too.
     launch_args::install(&initial_state.harness_args);
+    terminal_font::install(&initial_state.terminal_font);
     startup::mark("GTK initialized");
 
     let app = Application::builder()

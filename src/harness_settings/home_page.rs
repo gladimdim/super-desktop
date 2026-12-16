@@ -74,6 +74,7 @@ pub(in crate::harness_settings) struct HomePage {
     pub(in crate::harness_settings) btn_shortcut: Button,
     pub(in crate::harness_settings) btn_harnesses: Button,
     pub(in crate::harness_settings) btn_top_bar: Button,
+    pub(in crate::harness_settings) btn_terminal_font: Button,
     pub(in crate::harness_settings) btn_editor: Button,
     pub(in crate::harness_settings) btn_local_ai: Button,
     pub(in crate::harness_settings) btn_mcp: Button,
@@ -149,6 +150,15 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
     );
     btn_top_bar.set_tooltip_text(Some("Change the toolbar size and position"));
     root.append(&btn_top_bar);
+
+    let (btn_terminal_font, _) = settings_entry(
+        "Aa",
+        "Terminal font",
+        "Font family, size, hinting, antialiasing and crispness for 4K displays.",
+        "settings-terminal-font-entry",
+    );
+    btn_terminal_font.set_tooltip_text(Some("Tune terminal font rendering and crispness"));
+    root.append(&btn_terminal_font);
 
     let (btn_editor, _) = settings_entry(
         "✎",
@@ -300,6 +310,7 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
         btn_shortcut,
         btn_harnesses,
         btn_top_bar,
+        btn_terminal_font,
         btn_editor,
         btn_local_ai,
         btn_mcp,

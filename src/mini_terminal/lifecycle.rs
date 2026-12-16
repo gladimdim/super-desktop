@@ -846,17 +846,27 @@ impl MiniTerminalCard {
         let Some(term) = self.vte.borrow().as_ref().cloned() else {
             return;
         };
+        crate::terminal_font::apply_to_vte(&term, self.is_expanded(), self.source.is_remote(), theme);
+        apply_vte_colors(&term, theme);
         if self.source.is_remote() {
             // A remote emulator's font follows the host's grid, not a fixed
             // size: refit it, in the new theme's family if that changed.
-            apply_vte_colors(&term, theme);
             self.refit();
-            return;
         }
-        let font_size = if self.is_expanded() { 11 } else { 10 };
-        let font = gtk4::pango::FontDescription::from_string(&format!("{} {}", theme.font_family, font_size));
-        term.set_font(Some(&font));
-        apply_vte_colors(&term, theme);
+    }
+
+    pub fn apply_terminal_font(&self) {
+        // A still image would keep the old font and crispness settings.
+        self.thaw_after_slide();
+        let Some(term) = self.vte.borrow().as_ref().cloned() else {
+            return;
+        };
+        let theme = crate::theme::current_theme();
+        crate::terminal_font::apply_to_vte(&term, self.is_expanded(), self.source.is_remote(), &theme);
+        apply_vte_colors(&term, &theme);
+        if self.source.is_remote() {
+            self.refit();
+        }
     }
 
 }

@@ -45,6 +45,8 @@ mod local_ai_page;
 mod openclaw;
 mod shortcut_page;
 mod system_pages;
+mod terminal_font_page;
+mod terminal_font_wizard;
 mod updates_page;
 #[cfg(test)]
 mod tests;
@@ -75,6 +77,7 @@ pub(in crate::harness_settings) enum SettingsPage {
     CustomHarness,
     HarnessArgs,
     TopBar,
+    TerminalFont,
     Editor,
     LocalAi,
     Mcp,
@@ -101,6 +104,7 @@ impl SettingsPage {
             Self::CustomHarness => ("＋", "Add a harness", "Icon · name · executable · arguments"),
             Self::HarnessArgs => ("⌘", "Harness parameters", "What new cards start with"),
             Self::TopBar => ("▤", "Toolbar", "Choose the toolbar size and position"),
+            Self::TerminalFont => ("Aa", "Terminal font", "Font family, size, hinting and crispness for 4K displays"),
             Self::Editor => ("✎", "SD Editor", "The built-in text editor"),
             Self::LocalAi => ("◈", "Local AI", "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio"),
             Self::Mcp => ("⚙", "MCP", "Local agent access and connection setup"),
@@ -145,6 +149,7 @@ pub struct HarnessSettingsPanel {
 /// persists a newly selected dock scale.
 /// The overlay only needs a placeholder until Settings is actually opened.
 /// Keep the constructed panel afterwards so navigation and controls survive.
+#[allow(clippy::too_many_arguments)]
 pub fn build_lazy_harness_settings_panel(
     state: Rc<RefCell<AppState>>,
     on_change: Rc<dyn Fn(Vec<String>)>,
@@ -152,6 +157,7 @@ pub fn build_lazy_harness_settings_panel(
     on_shortcut_change: Rc<dyn Fn(String)>,
     on_top_bar_size_change: Rc<dyn Fn(TopBarSize)>,
     on_toolbar_edge_change: Rc<dyn Fn(ToolbarEdge)>,
+    on_terminal_font_change: Rc<dyn Fn(crate::state::TerminalFontConfig)>,
     connections: ConnectionHooks,
 ) -> HarnessSettingsPanel {
     let host = Box::new(Orientation::Vertical, 0);
@@ -173,7 +179,8 @@ pub fn build_lazy_harness_settings_panel(
             Rc::clone(&state), Rc::clone(&on_change),
             Rc::clone(&on_detected),
             Rc::clone(&on_shortcut_change), Rc::clone(&on_top_bar_size_change),
-            Rc::clone(&on_toolbar_edge_change), connections.clone(),
+            Rc::clone(&on_toolbar_edge_change), Rc::clone(&on_terminal_font_change),
+            connections.clone(),
         );
         // The panel's close button hides its root; mirror that on the host so
         // the next gear click opens it instead of requiring two clicks.
@@ -246,6 +253,7 @@ pub(in crate::harness_settings) fn panel_shell() -> PanelShell {
     PanelShell { outer, badge, title, subtitle, btn_back }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_harness_settings_panel(
     state: Rc<RefCell<AppState>>,
     on_change: Rc<dyn Fn(Vec<String>)>,
@@ -253,6 +261,7 @@ pub fn build_harness_settings_panel(
     on_shortcut_change: Rc<dyn Fn(String)>,
     on_top_bar_size_change: Rc<dyn Fn(TopBarSize)>,
     on_toolbar_edge_change: Rc<dyn Fn(ToolbarEdge)>,
+    on_terminal_font_change: Rc<dyn Fn(crate::state::TerminalFontConfig)>,
     connections: ConnectionHooks,
 ) -> HarnessSettingsPanel {
     let PanelShell { outer, badge, title, subtitle, btn_back } = panel_shell();
@@ -262,6 +271,8 @@ pub fn build_harness_settings_panel(
     let custom = custom_page(&subtitle);
     let args = args_page(&subtitle);
     let (top_bar_root, paint_size) = top_bar_page(&state, &on_top_bar_size_change, &on_toolbar_edge_change);
+    let (terminal_font_root, refresh_terminal_font) =
+        terminal_font_page::terminal_font_page(&state, &on_terminal_font_change);
     let editor_root = editor_page(&state);
     let (local_ai_root, refresh_local_ai) = local_ai_page::build(&state);
     let sleep_root = sleep_lock_page(&state);
@@ -336,6 +347,7 @@ pub fn build_harness_settings_panel(
         (SettingsPage::SystemLaunch, page_scroll(&system_launch_root).upcast()),
         (SettingsPage::Updates, page_scroll(&updates_root).upcast()),
         (SettingsPage::Telegram, page_scroll(&telegram_root).upcast()),
+        (SettingsPage::TerminalFont, terminal_font_root.upcast()),
         (SettingsPage::HarnessArgs, page_scroll(&args.root).upcast()),
         (SettingsPage::PluginDetail, page_scroll(&plugin_detail_root).upcast()),
     ]);
@@ -351,6 +363,7 @@ pub fn build_harness_settings_panel(
     let current_page = Rc::new(Cell::new(SettingsPage::Home));
     let nav: Rc<dyn Fn(SettingsPage)> = {
         let refresh_local_ai = refresh_local_ai.clone();
+        let refresh_terminal_font = refresh_terminal_font.clone();
         let refresh_mcp = refresh_mcp.clone();
         let refresh_telegram = refresh_telegram.clone();
         let connection_pages = Rc::clone(&connection_pages);
@@ -396,6 +409,7 @@ pub fn build_harness_settings_panel(
             }
             subtitle.set_label(summary);
             match page {
+                SettingsPage::TerminalFont => refresh_terminal_font(),
                 SettingsPage::LocalAi => refresh_local_ai(),
                 SettingsPage::Mcp => refresh_mcp(),
                 SettingsPage::Telegram => refresh_telegram(),
@@ -410,6 +424,7 @@ pub fn build_harness_settings_panel(
         (&home.btn_shortcut, SettingsPage::Shortcut),
         (&home.btn_harnesses, SettingsPage::Harnesses),
         (&home.btn_top_bar, SettingsPage::TopBar),
+        (&home.btn_terminal_font, SettingsPage::TerminalFont),
         (&home.btn_editor, SettingsPage::Editor),
         (&home.btn_local_ai, SettingsPage::LocalAi),
         (&home.btn_mcp, SettingsPage::Mcp),
@@ -479,10 +494,12 @@ pub fn build_harness_settings_panel(
         // recording armed with the keyboard held.
         reset: Rc::new({
             let refresh_local_ai = Rc::clone(&refresh_local_ai);
+            let refresh_terminal_font = Rc::clone(&refresh_terminal_font);
             move || {
                 stop_recording(None);
                 paint_recorder();
                 paint_size();
+                refresh_terminal_font();
                 firewall_notice_refresh();
                 refresh_local_ai();
             }
@@ -512,6 +529,7 @@ pub fn build_harness_settings_panel(
 pub(crate) fn inert_panel(state: Rc<RefCell<AppState>>) -> HarnessSettingsPanel {
     build_harness_settings_panel(
         state,
+        Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),

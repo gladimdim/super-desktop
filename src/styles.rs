@@ -15,6 +15,7 @@ fn match_gtk_variant(theme: &OmarchyTheme) {
     if let Some(settings) = gtk4::Settings::default() {
         settings.set_gtk_application_prefer_dark_theme(theme.mode != "light");
     }
+    crate::terminal_font::apply_gtk_font_settings(&crate::terminal_font::current());
 }
 
 pub fn generate_css(theme: &OmarchyTheme) -> String {
@@ -1173,6 +1174,10 @@ button.local-ai-footer-btn:hover {{
     background-color: {darker_background};
 }}
 
+.mini-terminal .term-vte {{
+    padding: {term_padding}px;
+}}
+
 /* Agent Card Themed Accents */
 .agent-card-antigravity {{ border: 1.5px solid {agent_blue}; }}
 .agent-card-claude {{ border: 1.5px solid {agent_orange}; }}
@@ -1819,6 +1824,14 @@ separator.launcher-sep {{
     border-color: {accent};
 }}
 
+.launcher-btn:disabled,
+.launcher-btn-primary:disabled {{
+    background-color: {btn_bg};
+    color: {dark_foreground};
+    border-color: {btn_border};
+    opacity: 0.45;
+}}
+
 .launcher-btn-danger {{
     background-color: {danger_bg};
     color: {danger_text};
@@ -1955,6 +1968,39 @@ separator.launcher-sep {{
     background-color: {status_active_bg};
     color: {bright_green};
     border: 1px solid {status_active_border};
+}}
+
+.terminal-setting-diff {{
+    color: {accent};
+    font-size: 10.5px;
+    font-weight: 700;
+}}
+
+.terminal-preview-pane-title {{
+    color: {dark_foreground};
+    font-size: 10px;
+    font-weight: 700;
+}}
+
+.terminal-preview-pane-after .terminal-preview-pane-title {{
+    color: {accent};
+}}
+
+.terminal-preview-pane-after .term-preview-box {{
+    border-color: {accent};
+}}
+
+.terminal-pending-bar {{
+    margin-top: 4px;
+}}
+
+.terminal-font-sticky-top {{
+    padding: 10px 14px 8px 14px;
+    border-bottom: 1px solid {term_hdr_divider};
+}}
+
+.terminal-font-controls-body {{
+    padding-top: 8px;
 }}
 
 .harness-toggle-off {{
@@ -2095,6 +2141,7 @@ separator.launcher-sep {{
         usage_warn = theme.bright_yellow,
         usage_crit = theme.bright_red,
         usage_trough = theme.rgba_muted(0.25),
+        term_padding = crate::terminal_font::current().padding_px.min(24),
     )
 }
 
@@ -2260,6 +2307,8 @@ mod tests {
         let css = generate_css(&current_theme());
         for class in [
             "harness-panel",
+            "launcher-btn:disabled",
+            "launcher-btn-primary:disabled",
             "settings-entry",
             "settings-firewall-warning",
             "harness-rows",

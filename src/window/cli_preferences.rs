@@ -13,6 +13,24 @@ fn settings(state: &AppState, launchers: Option<Vec<String>>, toolbar: Option<Ve
         {"key":"localAiEndpoints","value":state.local_ai_endpoints,"default":[],"type":"string-list","writable":true,"restartRequired":false},
         {"key":"toolbarSize","value":state.top_bar_size,"default":"large","type":"enum","choices":["small","medium","large"],"writable":true,"restartRequired":false},
         {"key":"toolbarPosition","value":state.toolbar_edge,"default":ToolbarEdge::default(),"type":"enum","choices":ToolbarEdge::ALL,"writable":true,"restartRequired":false},
+        {"key":"terminalFontFamily","value":state.terminal_font.font_family,"effective":crate::terminal_font::effective_family(&crate::theme::current_theme()),"default":Value::Null,"type":"string-or-null","writable":true,"restartRequired":false},
+        {"key":"terminalFallbackFontFamily","value":state.terminal_font.fallback_font_family,"default":Value::Null,"type":"string-or-null","writable":true,"restartRequired":false},
+        {"key":"terminalFontSize","value":state.terminal_font.font_size,"default":10.0,"minimum":6.0,"maximum":32.0,"type":"number","writable":true,"restartRequired":false},
+        {"key":"terminalExpandedFontSize","value":state.terminal_font.expanded_font_size,"default":Value::Null,"minimum":6.0,"maximum":32.0,"type":"number-or-null","writable":true,"restartRequired":false},
+        {"key":"terminalFontWeight","value":state.terminal_font.font_weight,"default":"regular","type":"enum","choices":["regular","medium","semibold","bold"],"writable":true,"restartRequired":false},
+        {"key":"terminalFontWeightVariation","value":state.terminal_font.weight_variation,"default":Value::Null,"minimum":300,"maximum":700,"type":"integer-or-null","writable":true,"restartRequired":false},
+        {"key":"terminalHintStyle","value":state.terminal_font.hint_style,"default":"slight","type":"enum","choices":["slight","medium","full","none","system"],"writable":true,"restartRequired":false},
+        {"key":"terminalAntialias","value":state.terminal_font.antialias,"default":"gray","type":"enum","choices":["gray","subpixel-rgb","subpixel-bgr","subpixel-vrgb","subpixel-vbgr","system"],"writable":true,"restartRequired":false},
+        {"key":"terminalContrast","value":state.terminal_font.contrast,"default":"crisp","type":"enum","choices":["crisp","soft-oled","low-glare-warm"],"writable":true,"restartRequired":false},
+        {"key":"terminalCursorShape","value":state.terminal_font.cursor_shape,"default":"block","type":"enum","choices":["block","ibeam","underline"],"writable":true,"restartRequired":false},
+        {"key":"terminalCursorBlink","value":state.terminal_font.cursor_blink,"default":"system","type":"enum","choices":["system","off","on"],"writable":true,"restartRequired":false},
+        {"key":"terminalPaddingPx","value":state.terminal_font.padding_px,"default":2,"minimum":0,"maximum":24,"type":"integer","writable":true,"restartRequired":false},
+        {"key":"terminalHintMetrics","value":state.terminal_font.hint_metrics,"default":true,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"terminalCellHeightScale","value":state.terminal_font.cell_height_scale,"default":1.0,"minimum":1.0,"maximum":1.5,"type":"number","writable":true,"restartRequired":false},
+        {"key":"terminalCellWidthScale","value":state.terminal_font.cell_width_scale,"default":1.0,"minimum":0.85,"maximum":1.3,"type":"number","writable":true,"restartRequired":false},
+        {"key":"terminalShaping","value":state.terminal_font.enable_shaping,"default":true,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"terminalBoldIsBright","value":state.terminal_font.bold_is_bright,"default":false,"type":"boolean","writable":true,"restartRequired":false},
+        {"key":"terminalFontPerMonitor","value":state.terminal_font_per_monitor,"default":false,"type":"boolean","writable":true,"restartRequired":false},
         {"key":"sleepLockOnAc","value":state.sleep_lock_on_ac,"default":false,"type":"boolean","writable":cfg!(target_os="linux"),"restartRequired":false},
         {"key":"bootAutostart","value":state.boot_autostart,"default":false,"type":"boolean","writable":cfg!(target_os="linux"),"restartRequired":false},
         {"key":"workspaceDefault","value":state.workspace_dir,"effective":crate::state::effective_workspace_dir(state),"default":Value::Null,"type":"absolute-directory-or-null","writable":true,"restartRequired":false},
@@ -217,6 +235,180 @@ impl SuperDesktopWindow {
                             }
                         };
                     }
+                    "terminalFontFamily" => {
+                        next.terminal_font.font_family = if v.is_null() {
+                            None
+                        } else {
+                            let Some(raw) = v.as_str() else {
+                                return fail("invalid_arguments", "terminalFontFamily requires a font family string or null.");
+                            };
+                            let Some(clean) = crate::theme::sanitize_font_family(raw) else {
+                                return fail("invalid_arguments", "terminalFontFamily must be 1..96 safe characters (letters, digits, spaces, - _ .).");
+                            };
+                            Some(clean)
+                        };
+                    }
+                    "terminalFallbackFontFamily" => {
+                        next.terminal_font.fallback_font_family = if v.is_null() {
+                            None
+                        } else {
+                            let Some(raw) = v.as_str() else {
+                                return fail("invalid_arguments", "terminalFallbackFontFamily requires a font family string or null.");
+                            };
+                            let Some(clean) = crate::theme::sanitize_font_family(raw) else {
+                                return fail("invalid_arguments", "terminalFallbackFontFamily must be 1..96 safe characters (letters, digits, spaces, - _ .).");
+                            };
+                            Some(clean)
+                        };
+                    }
+                    "terminalFontSize" => {
+                        next.terminal_font.font_size = if v.is_null() {
+                            crate::terminal_font::DEFAULT_FONT_SIZE
+                        } else {
+                            let Some(size) = v.as_f64().filter(|s| s.is_finite() && (6.0..=32.0).contains(s)) else {
+                                return fail("invalid_arguments", "terminalFontSize must be a number in 6.0..=32.0.");
+                            };
+                            (size * 10.0).round() / 10.0
+                        };
+                    }
+                    "terminalExpandedFontSize" => {
+                        next.terminal_font.expanded_font_size = if v.is_null() {
+                            None
+                        } else {
+                            let Some(size) = v.as_f64().filter(|s| s.is_finite() && (6.0..=32.0).contains(s)) else {
+                                return fail("invalid_arguments", "terminalExpandedFontSize must be null or a number in 6.0..=32.0.");
+                            };
+                            Some((size * 10.0).round() / 10.0)
+                        };
+                    }
+                    "terminalFontWeight" => {
+                        next.terminal_font.font_weight = if v.is_null() {
+                            crate::state::TerminalFontWeight::Regular
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(weight) => weight,
+                                Err(_) => return fail("invalid_arguments", "terminalFontWeight is regular, medium, semibold or bold."),
+                            }
+                        };
+                    }
+                    "terminalFontWeightVariation" => {
+                        next.terminal_font.weight_variation = if v.is_null() {
+                            None
+                        } else {
+                            let Some(wght) = v.as_u64().filter(|w| (300..=700).contains(w)) else {
+                                return fail("invalid_arguments", "terminalFontWeightVariation must be null or an integer in 300..=700.");
+                            };
+                            Some(wght as u16)
+                        };
+                    }
+                    "terminalHintStyle" => {
+                        next.terminal_font.hint_style = if v.is_null() {
+                            crate::state::TerminalHintStyle::Slight
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(hint) => hint,
+                                Err(_) => return fail("invalid_arguments", "terminalHintStyle is slight, medium, full, none or system."),
+                            }
+                        };
+                    }
+                    "terminalAntialias" => {
+                        next.terminal_font.antialias = if v.is_null() {
+                            crate::state::TerminalAntialias::Gray
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(aa) => aa,
+                                Err(_) => return fail("invalid_arguments", "terminalAntialias is gray, subpixel-rgb, subpixel-bgr, subpixel-vrgb, subpixel-vbgr or system."),
+                            }
+                        };
+                    }
+                    "terminalContrast" => {
+                        next.terminal_font.contrast = if v.is_null() {
+                            crate::state::TerminalContrast::Crisp
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(contrast) => contrast,
+                                Err(_) => return fail("invalid_arguments", "terminalContrast is crisp, soft-oled or low-glare-warm."),
+                            }
+                        };
+                    }
+                    "terminalCursorShape" => {
+                        next.terminal_font.cursor_shape = if v.is_null() {
+                            crate::state::TerminalCursorShape::Block
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(shape) => shape,
+                                Err(_) => return fail("invalid_arguments", "terminalCursorShape is block, ibeam or underline."),
+                            }
+                        };
+                    }
+                    "terminalCursorBlink" => {
+                        next.terminal_font.cursor_blink = if v.is_null() {
+                            crate::state::TerminalCursorBlink::System
+                        } else {
+                            match serde_json::from_value(v.clone()) {
+                                Ok(blink) => blink,
+                                Err(_) => return fail("invalid_arguments", "terminalCursorBlink is system, off or on."),
+                            }
+                        };
+                    }
+                    "terminalPaddingPx" => {
+                        next.terminal_font.padding_px = if v.is_null() {
+                            crate::terminal_font::DEFAULT_PADDING_PX
+                        } else {
+                            let Some(px) = v.as_u64().filter(|p| *p <= 24) else {
+                                return fail("invalid_arguments", "terminalPaddingPx must be an integer in 0..=24.");
+                            };
+                            px as u8
+                        };
+                    }
+                    "terminalFontPerMonitor" => {
+                        next.terminal_font_per_monitor = match v {
+                            Value::Null => false,
+                            Value::Bool(enabled) => *enabled,
+                            _ => return fail("invalid_arguments", "terminalFontPerMonitor requires a boolean."),
+                        };
+                    }
+                    "terminalHintMetrics" => {
+                        next.terminal_font.hint_metrics = match v {
+                            Value::Null => true,
+                            Value::Bool(enabled) => *enabled,
+                            _ => return fail("invalid_arguments", "terminalHintMetrics requires a boolean."),
+                        };
+                    }
+                    "terminalCellHeightScale" => {
+                        next.terminal_font.cell_height_scale = if v.is_null() {
+                            1.0
+                        } else {
+                            let Some(scale) = v.as_f64().filter(|s| s.is_finite() && (1.0..=1.5).contains(s)) else {
+                                return fail("invalid_arguments", "terminalCellHeightScale must be a number in 1.0..=1.5.");
+                            };
+                            (scale * 100.0).round() / 100.0
+                        };
+                    }
+                    "terminalCellWidthScale" => {
+                        next.terminal_font.cell_width_scale = if v.is_null() {
+                            1.0
+                        } else {
+                            let Some(scale) = v.as_f64().filter(|s| s.is_finite() && (0.85..=1.3).contains(s)) else {
+                                return fail("invalid_arguments", "terminalCellWidthScale must be a number in 0.85..=1.3.");
+                            };
+                            (scale * 100.0).round() / 100.0
+                        };
+                    }
+                    "terminalShaping" => {
+                        next.terminal_font.enable_shaping = match v {
+                            Value::Null => true,
+                            Value::Bool(enabled) => *enabled,
+                            _ => return fail("invalid_arguments", "terminalShaping requires a boolean."),
+                        };
+                    }
+                    "terminalBoldIsBright" => {
+                        next.terminal_font.bold_is_bright = match v {
+                            Value::Null => false,
+                            Value::Bool(enabled) => *enabled,
+                            _ => return fail("invalid_arguments", "terminalBoldIsBright requires a boolean."),
+                        };
+                    }
                     "sleepLockOnAc" => {
                         if !cfg!(target_os = "linux") {
                             return fail(
@@ -413,6 +605,27 @@ impl SuperDesktopWindow {
                     crate::plugin_ui::slots::place_toolbar(next.toolbar_edge, top_bar_height(next.top_bar_size));
                 }
                 "toolbarPosition" => self.apply_toolbar_position(),
+                "terminalFontFamily"
+                | "terminalFallbackFontFamily"
+                | "terminalFontSize"
+                | "terminalExpandedFontSize"
+                | "terminalFontWeight"
+                | "terminalFontWeightVariation"
+                | "terminalHintStyle"
+                | "terminalAntialias"
+                | "terminalContrast"
+                | "terminalCursorShape"
+                | "terminalCursorBlink"
+                | "terminalPaddingPx"
+                | "terminalHintMetrics"
+                | "terminalCellHeightScale"
+                | "terminalCellWidthScale"
+                | "terminalShaping"
+                | "terminalBoldIsBright"
+                | "terminalFontPerMonitor" => {
+                    self.record_monitor_terminal_font(&next.terminal_font);
+                    self.apply_terminal_font();
+                }
                 "launcherOrder" => {
                     if let Some(bar) = self.cli_harness_bar.borrow().as_ref() { bar.set_order(&next.launcher_order); }
                 }

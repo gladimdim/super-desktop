@@ -232,6 +232,26 @@ fn cli_notes_inner() {
     assert_eq!(window.settings_layout.borrow().as_ref().unwrap().geometry(),(Some((30,100)),(700,650)));
     assert!(apply(&pref_request(PE::Setting {key:"settingsPanelPosition".into(),value:None},"position-reset")).ok);
     assert_eq!(window.settings_layout.borrow().as_ref().unwrap().geometry().0,None);
+    assert_eq!(apply(&pref_request(PE::Setting {key:"terminalFontSize".into(),value:Some(serde_json::json!(99.0))},"invalid-term-font-size")).exit_code(), 2);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalFontSize".into(),value:Some(serde_json::json!(12.5))},"set-term-font-size")).ok);
+    assert_eq!(pref_read(PQ::Settings {key:Some("terminalFontSize".into())}).data.unwrap()["setting"]["value"], 12.5);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalHintStyle".into(),value:Some(serde_json::json!("full"))},"set-term-hint")).ok);
+    assert_eq!(crate::state::load_state().terminal_font.hint_style, crate::state::TerminalHintStyle::Full);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalFontSize".into(),value:None},"reset-term-font-size")).ok);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalHintStyle".into(),value:None},"reset-term-hint")).ok);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalContrast".into(),value:Some(serde_json::json!("soft-oled"))},"set-term-contrast")).ok);
+    assert_eq!(crate::state::load_state().terminal_font.contrast, crate::state::TerminalContrast::SoftOled);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalCursorShape".into(),value:Some(serde_json::json!("ibeam"))},"set-term-cursor")).ok);
+    assert_eq!(crate::state::load_state().terminal_font.cursor_shape, crate::state::TerminalCursorShape::Ibeam);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalExpandedFontSize".into(),value:Some(serde_json::json!(15.5))},"set-term-exp-size")).ok);
+    assert_eq!(crate::state::load_state().terminal_font.expanded_font_size, Some(15.5));
+    assert!(apply(&pref_request(PE::Setting {key:"terminalPaddingPx".into(),value:Some(serde_json::json!(6))},"set-term-pad")).ok);
+    assert_eq!(crate::state::load_state().terminal_font.padding_px, 6);
+    assert!(apply(&pref_request(PE::Setting {key:"terminalFontPerMonitor".into(),value:Some(serde_json::json!(true))},"set-term-per-mon")).ok);
+    assert!(crate::state::load_state().terminal_font_per_monitor);
+    for key in ["terminalContrast","terminalCursorShape","terminalExpandedFontSize","terminalPaddingPx","terminalFontPerMonitor"] {
+        assert!(apply(&pref_request(PE::Setting {key:key.into(),value:None}, &format!("reset-{key}"))).ok);
+    }
     let custom=LauncherSpec {id:"custom-cli".into(),name:"CLI test".into(),icon:"🤖".into(),executable:"/bin/true".into(),arguments:vec![secret.into()]};
     assert!(apply(&pref_request(PE::CustomPut {launcher:custom,create:true},"custom-add")).ok);
     assert_eq!(pref_read(PQ::Custom {id:"custom-cli".into()}).data.unwrap()["launcher"]["arguments"][0],secret);

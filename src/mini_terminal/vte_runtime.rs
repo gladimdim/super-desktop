@@ -80,42 +80,44 @@ impl VteDrawing {
 /// view must paint the host's bytes identically.
 pub fn apply_vte_theme(term: &VteTerminal, font_size: f64) {
     let theme = crate::theme::current_theme();
-    term.set_font(Some(&vte_font(&theme.font_family, font_size)));
+    crate::terminal_font::apply_options_to_vte(term);
+    let family = crate::terminal_font::effective_family(&theme);
+    term.set_font(Some(&vte_font(&family, font_size)));
     apply_vte_colors(term, &theme);
 }
 
-/// A terminal font: the theme's family at a size in points. Fractional sizes
-/// are supported because a remote card fits the host's grid into the viewer's
-/// own screen.
+/// A terminal font: the family at a size in points with active font weight.
+/// Fractional sizes are supported because a remote card fits the host's grid
+/// into the viewer's own screen.
 pub fn vte_font(family: &str, font_size: f64) -> gtk4::pango::FontDescription {
-    let mut font = gtk4::pango::FontDescription::from_string(family);
-    font.set_size((font_size * f64::from(gtk4::pango::SCALE)).round() as i32);
-    font
+    crate::terminal_font::build_pango_font(family, font_size)
 }
 
 /// A card's terminal font size: one point larger while it is expanded.
 pub(in crate::mini_terminal) fn card_font_size(expanded: bool) -> f64 {
-    if expanded { 11.0 } else { 10.0 }
+    crate::terminal_font::card_size(expanded)
 }
 
-/// Put the theme's font back on a card's terminal at its form's size.
+/// Put the configured font and rendering options back on a card's terminal at its form's size.
 pub(in crate::mini_terminal) fn set_card_font(term: &VteTerminal, expanded: bool) {
     let theme = crate::theme::current_theme();
-    term.set_font(Some(&vte_font(&theme.font_family, card_font_size(expanded))));
+    crate::terminal_font::apply_to_vte(term, expanded, false, &theme);
 }
 
-/// A theme's colors on a VTE terminal: foreground, background, palette and
-/// cursor.
+/// A theme's colors on a VTE terminal: foreground (with anti-halation contrast),
+/// background, palette, cursor and high-contrast cursor foreground.
 pub fn apply_vte_colors(term: &VteTerminal, theme: &crate::theme::OmarchyTheme) {
-    let fg = gdk::RGBA::parse(&theme.foreground).ok();
-    let bg = gdk::RGBA::parse(&theme.darker_background).ok();
-    let palette = theme.get_ansi_palette();
-    let palette_refs: Vec<&gdk::RGBA> = palette.iter().collect();
-    term.set_colors(fg.as_ref(), bg.as_ref(), &palette_refs);
+    let cfg = crate::terminal_font::current();
+    crate::terminal_font::apply_vte_colors_for_config(term, theme, &cfg);
+}
 
-    if let Ok(cursor) = gdk::RGBA::parse(&theme.accent) {
-        term.set_color_cursor(Some(&cursor));
-    }
+/// Fractional Wayland surface scale when available, falling back to integer widget scale.
+fn surface_scale(term: &VteTerminal) -> f32 {
+    term.native()
+        .and_then(|native| native.surface())
+        .map(|surface| surface.scale() as f32)
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or_else(|| term.scale_factor().max(1) as f32)
 }
 
 /// Show `frame`, a texture of `term`'s screen rendered here once, in place of
@@ -148,7 +150,7 @@ pub(in crate::mini_terminal) fn freeze_terminal(term: Option<&VteTerminal>, draw
         return false;
     };
     let (width, height) = (bounds.width(), bounds.height());
-    let scale = term.scale_factor() as f32;
+    let scale = surface_scale(term);
     let snapshot = gtk4::Snapshot::new();
     snapshot.scale(scale, scale);
     snapshot.translate(&gtk4::graphene::Point::new(-origin.x(), -origin.y()));

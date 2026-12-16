@@ -309,6 +309,55 @@ impl SuperDesktopWindow {
         (self.settings_refresh)();
     }
 
+    pub fn apply_terminal_font(&self) {
+        let cfg = self.state.borrow().terminal_font.clone();
+        crate::terminal_font::install(&cfg);
+        crate::styles::apply_styles();
+        // Snapshot before touching GTK/VTE widgets: setting fonts can emit
+        // signals back into our handlers.
+        let cards: Vec<Rc<MiniTerminalCard>> = self.terminal_cards.borrow().clone();
+        for card in cards.iter() {
+            card.apply_terminal_font();
+        }
+        self.machine_view.apply_theme(&crate::theme::current_theme());
+    }
+
+    pub fn record_monitor_terminal_font(&self, cfg: &crate::state::TerminalFontConfig) {
+        if !self.state.borrow().terminal_font_per_monitor {
+            return;
+        }
+        let key = crate::terminal_font::active_monitor_key(&self.window);
+        let normalized = cfg.normalized();
+        persist(&self.state, |state| {
+            state.monitor_terminal_fonts.insert(key, normalized);
+        });
+    }
+
+    pub fn sync_monitor_terminal_font(&self) {
+        let enabled = self.state.borrow().terminal_font_per_monitor;
+        if !enabled {
+            return;
+        }
+        let key = crate::terminal_font::active_monitor_key(&self.window);
+        let (saved, current_cfg) = {
+            let state = self.state.borrow();
+            (
+                state.monitor_terminal_fonts.get(&key).cloned(),
+                state.terminal_font.normalized(),
+            )
+        };
+        let Some(saved) = saved else {
+            return;
+        };
+        let saved = saved.normalized();
+        if saved == current_cfg {
+            return;
+        }
+        persist(&self.state, |state| state.terminal_font = saved);
+        self.apply_terminal_font();
+        (self.settings_refresh)();
+    }
+
     /// A window opened somewhere on the desktop (Hyprland's `openwindow`).
     /// If it took the keyboard from the overlay, or is about to, the overlay
     /// takes it back (see `focus_guard`).
@@ -349,6 +398,7 @@ impl SuperDesktopWindow {
         crate::desktop_shell::before_present(&self.window);
         self.window.present();
         self.window.set_visible(true);
+        self.sync_monitor_terminal_font();
         // Re-assert keyboard interactivity: typing in a card flips it to
         // Exclusive (see `apply_terminal_expand`), and a re-mapped layer surface
         // must not come back without it.

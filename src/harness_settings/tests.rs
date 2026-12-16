@@ -82,7 +82,7 @@ fn lazy_panel_builds_only_on_open_and_reopens_after_close() {
     let panel = build_lazy_harness_settings_panel(
         Rc::new(RefCell::new(AppState::default())),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
-        Rc::new(|_| {}),
+        Rc::new(|_| {}), Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     assert!(panel.widget.first_child().is_none());
@@ -158,7 +158,7 @@ fn rescan_discovers_a_later_install_and_updates_launchers_without_saving_visibil
         Rc::new(|_| panic!("rescan must not persist the visibility preference")),
         Rc::new(move |keys| *captured.borrow_mut() = keys),
         Rc::new(|_| {}), Rc::new(|_| {}),
-        Rc::new(|_| {}),
+        Rc::new(|_| {}), Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     assert!(!detected.borrow().contains(&"kiro".to_string()));
@@ -401,7 +401,7 @@ fn custom_launcher_form_saves_and_removes() {
             crate::state::save_state_async(saved.borrow().clone());
         }),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
-        Rc::new(|_| {}),
+        Rc::new(|_| {}), Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     find_all::<Button>(&panel.widget, "settings-harnesses-entry")[0].emit_clicked();
@@ -510,7 +510,7 @@ fn clone_button_duplicates_a_launcher_as_a_custom_copy() {
             crate::state::save_state_async(saved.borrow().clone());
         }),
         Rc::new(|_| {}), Rc::new(|_| {}), Rc::new(|_| {}),
-        Rc::new(|_| {}),
+        Rc::new(|_| {}), Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     find_all::<Button>(&panel.widget, "settings-harnesses-entry")[0].emit_clicked();
@@ -761,6 +761,7 @@ fn settings_editor_button_switch_inner() {
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     (panel.refresh)();
@@ -822,6 +823,7 @@ fn settings_plugin_row_opens_its_page_inner() {
     let _ = gtk4::init();
     let panel = build_harness_settings_panel(
         Rc::new(RefCell::new(AppState::default())),
+        Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
@@ -890,6 +892,7 @@ fn panel_gtk_structure_child() {
         Rc::new(move |combo: String| shortcut_cb.borrow_mut().push(combo)),
         Rc::new(move |size| size_cb.borrow_mut().push(size)),
         Rc::new(move |edge| edge_state.borrow_mut().toolbar_edge = edge),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     (panel.refresh)();
@@ -900,8 +903,8 @@ fn panel_gtk_structure_child() {
     let pages = find_all::<gtk4::Widget>(&panel.widget, "harness-page");
     assert_eq!(
         pages.len(),
-        22,
-        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram"
+        23,
+        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram + Terminal font"
     );
     let sections: Vec<usize> = pages
         .iter()
@@ -909,10 +912,10 @@ fn panel_gtk_structure_child() {
         .collect();
     // hub, shortcut, harnesses, custom, top bar, SD Editor, Local AI, MCP, plugins,
     // overview, add, invitation, PCs, phones, rejected, network, sleep,
-    // system launch, updates, Telegram, harness parameters, a plugin's page
-    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 1, 0]);
+    // system launch, updates, Telegram, terminal font, harness parameters, a plugin's page
+    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 6, 1, 0]);
     assert_eq!(count_class(&panel.widget, "launcher-section-num"), 0);
-    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 30);
+    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 36);
     assert_eq!(count_class(&panel.widget, "settings-firewall-warning"), 1);
 
     // The card opens on the hub, and ← appears on every destination page.
@@ -938,6 +941,7 @@ fn panel_gtk_structure_child() {
         ("settings-system-launch-entry", 17, "System launch"),
         ("settings-updates-entry", 18, "Updates"),
         ("settings-telegram-entry", 19, "Telegram"),
+        ("settings-terminal-font-entry", 20, "Terminal font"),
     ] {
         let button = find_all::<Button>(&panel.widget, class)
             .into_iter()
@@ -1192,6 +1196,7 @@ fn settings_local_ai_inner() {
         Rc::new(|_| {}),
         Rc::new(|_| {}),
         Rc::new(|_| {}),
+        Rc::new(|_| {}),
         ConnectionHooks::inert(),
     );
     (panel.refresh)();
@@ -1245,4 +1250,294 @@ fn settings_local_ai_inner() {
     }
 
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn settings_terminal_font_page_updates_state_and_fits_min_panel() {
+    crate::gtk_test::run_in_child_process(
+        "harness_settings::tests::settings_terminal_font_page_inner",
+    );
+}
+
+#[test]
+fn settings_terminal_font_page_inner() {
+    if !crate::gtk_test::is_child() {
+        return;
+    }
+    let _ = gtk4::init();
+    crate::styles::apply_styles();
+
+    let app_state = Rc::new(RefCell::new(AppState::default()));
+    let changes: Rc<RefCell<Vec<crate::state::TerminalFontConfig>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let changes_cb = Rc::clone(&changes);
+    let panel = build_harness_settings_panel(
+        Rc::clone(&app_state),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(|_| {}),
+        Rc::new(move |cfg| changes_cb.borrow_mut().push(cfg)),
+        ConnectionHooks::inert(),
+    );
+    (panel.refresh)();
+
+    find_all::<Button>(&panel.widget, "settings-terminal-font-entry")
+        .pop()
+        .expect("Terminal font entry")
+        .emit_clicked();
+    assert_eq!(title_text(&panel.widget), "Terminal font");
+
+    let (_, nat_width, _, _) = panel.widget.measure(gtk4::Orientation::Horizontal, -1);
+    assert!(
+        nat_width <= SETTINGS_PANEL_MIN_SIZE.0,
+        "Terminal font page natural width {nat_width} must fit inside {}",
+        SETTINGS_PANEL_MIN_SIZE.0
+    );
+
+    let btn_apply = find_all::<Button>(&panel.widget, "terminal-font-apply-btn")
+        .pop()
+        .expect("Apply button");
+    let btn_discard = find_all::<Button>(&panel.widget, "terminal-font-discard-btn")
+        .pop()
+        .expect("Discard button");
+    let current_vte = find_all::<vte4::Terminal>(&panel.widget, "terminal-preview-vte-current")
+        .pop()
+        .expect("current preview VTE");
+    let after_vte = find_all::<vte4::Terminal>(&panel.widget, "terminal-preview-vte-after")
+        .pop()
+        .expect("after preview VTE");
+    let diff_size = find_all::<Label>(&panel.widget, "diff-font-size")
+        .pop()
+        .expect("diff-font-size label");
+    let diff_hint = find_all::<Label>(&panel.widget, "diff-hint-style")
+        .pop()
+        .expect("diff-hint-style label");
+    let diff_shaping = find_all::<Label>(&panel.widget, "diff-shaping")
+        .pop()
+        .expect("diff-shaping label");
+
+    let has_ancestor_class = |widget: &gtk4::Widget, class: &str| -> bool {
+        let mut cur = widget.parent();
+        while let Some(parent) = cur {
+            if parent.has_css_class(class) {
+                return true;
+            }
+            cur = parent.parent();
+        }
+        false
+    };
+    let sticky_top = find_all::<gtk4::Box>(&panel.widget, "terminal-font-sticky-top");
+    assert_eq!(sticky_top.len(), 1, "Live preview must have one pinned header");
+    let controls_scroll =
+        find_all::<gtk4::ScrolledWindow>(&panel.widget, "terminal-font-controls-scroll");
+    assert_eq!(
+        controls_scroll.len(),
+        1,
+        "Settings controls must live inside their own ScrolledWindow"
+    );
+    for widget in [
+        current_vte.upcast_ref::<gtk4::Widget>(),
+        after_vte.upcast_ref::<gtk4::Widget>(),
+        btn_apply.upcast_ref::<gtk4::Widget>(),
+    ] {
+        assert!(has_ancestor_class(widget, "terminal-font-sticky-top"));
+        assert!(!has_ancestor_class(widget, "terminal-font-controls-scroll"));
+    }
+    let qd_oled_btn = find_all::<Button>(&panel.widget, "terminal-preset-qd-oled")
+        .pop()
+        .expect("QD-OLED preset");
+    assert!(has_ancestor_class(
+        qd_oled_btn.upcast_ref::<gtk4::Widget>(),
+        "terminal-font-controls-scroll"
+    ));
+
+    assert!(!btn_apply.is_sensitive());
+    assert!(!btn_apply.has_css_class("launcher-btn-primary"));
+    assert!(!btn_discard.is_sensitive());
+    assert!(changes.borrow().is_empty());
+    assert!(!diff_size.get_visible());
+    // Clicking Apply when nothing changed must be a no-op.
+    btn_apply.emit_clicked();
+    assert!(changes.borrow().is_empty());
+
+    // Stage multiple changes without committing until Apply is pressed.
+    find_all::<Button>(&panel.widget, "terminal-font-size-up")
+        .pop()
+        .expect("size up")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-preset-sharp-grid")
+        .pop()
+        .expect("Sharp Grid preset")
+        .emit_clicked();
+    let sw_shaping = find_all::<gtk4::Switch>(&panel.widget, "terminal-shaping-toggle")
+        .pop()
+        .expect("shaping switch");
+    assert!(sw_shaping.is_active());
+    sw_shaping.set_active(false);
+
+    // Active state and callback are still untouched while draft diffs & After VTE update.
+    assert!((app_state.borrow().terminal_font.font_size - 10.0).abs() < 1e-6);
+    assert!(changes.borrow().is_empty());
+    assert!(btn_apply.is_sensitive());
+    assert!(btn_apply.has_css_class("launcher-btn-primary"));
+    assert!(btn_discard.is_sensitive());
+    assert!(diff_size.get_visible() && diff_size.text().contains("→"));
+    assert!(diff_hint.get_visible() && diff_hint.text().contains("→"));
+    assert!(diff_shaping.get_visible() && diff_shaping.text().contains("→"));
+
+    use vte4::prelude::*;
+    assert_eq!(
+        current_vte.font().unwrap().size(),
+        (10.0 * f64::from(pango::SCALE)).round() as i32
+    );
+    assert_eq!(
+        after_vte.font().unwrap().size(),
+        (10.5 * f64::from(pango::SCALE)).round() as i32
+    );
+    assert!(current_vte.enables_shaping());
+    assert!(!after_vte.enables_shaping());
+
+    // Discard reverts staged edits and disables Apply/Discard.
+    btn_discard.emit_clicked();
+    assert!(!btn_apply.is_sensitive());
+    assert!(!btn_apply.has_css_class("launcher-btn-primary"));
+    assert!(!btn_discard.is_sensitive());
+    assert!(!diff_size.get_visible());
+    assert!(!diff_hint.get_visible());
+    assert!(!diff_shaping.get_visible());
+    assert!(sw_shaping.is_active());
+    assert!(changes.borrow().is_empty());
+
+    // Stage changes again and commit all at once with Apply.
+    find_all::<Button>(&panel.widget, "terminal-font-size-up")
+        .pop()
+        .expect("size up")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-preset-lcd-subpixel")
+        .pop()
+        .expect("LCD Subpixel preset")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-preset-sharp-grid")
+        .pop()
+        .expect("Sharp Grid preset")
+        .emit_clicked();
+    sw_shaping.set_active(false);
+    assert!(changes.borrow().is_empty());
+
+    btn_apply.emit_clicked();
+    assert_eq!(changes.borrow().len(), 1);
+    assert!((app_state.borrow().terminal_font.font_size - 10.5).abs() < 1e-6);
+    assert_eq!(
+        app_state.borrow().terminal_font.hint_style,
+        crate::state::TerminalHintStyle::Full
+    );
+    assert_eq!(
+        app_state.borrow().terminal_font.antialias,
+        crate::state::TerminalAntialias::Gray
+    );
+    assert!(!app_state.borrow().terminal_font.enable_shaping);
+    assert!(!btn_apply.is_sensitive());
+    assert!(!btn_apply.has_css_class("launcher-btn-primary"));
+    assert!(!btn_discard.is_sensitive());
+    assert!(!diff_size.get_visible());
+    assert_eq!(
+        current_vte.font().unwrap().size(),
+        (10.5 * f64::from(pango::SCALE)).round() as i32
+    );
+    assert!(!current_vte.enables_shaping());
+
+    // QD-OLED preset, independent expanded size, fine weight, padding, A/B Eye Test, and per-monitor switch.
+    find_all::<Button>(&panel.widget, "terminal-preset-qd-oled")
+        .pop()
+        .expect("QD-OLED preset")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-expanded-size-up")
+        .pop()
+        .expect("expanded size up")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-wght-up")
+        .pop()
+        .expect("wght up")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-padding-up")
+        .pop()
+        .expect("padding up")
+        .emit_clicked();
+    assert!(btn_apply.is_sensitive());
+
+    btn_apply.emit_clicked();
+    assert_eq!(changes.borrow().len(), 2);
+    assert_eq!(
+        app_state.borrow().terminal_font.contrast,
+        crate::state::TerminalContrast::SoftOled
+    );
+    assert_eq!(
+        app_state.borrow().terminal_font.cursor_blink,
+        crate::state::TerminalCursorBlink::Off
+    );
+    assert_eq!(app_state.borrow().terminal_font.expanded_font_size, Some(12.0));
+    assert_eq!(app_state.borrow().terminal_font.weight_variation, Some(450));
+    assert_eq!(app_state.borrow().terminal_font.padding_px, 4);
+
+    // 3-step A/B Eye Test stages result into draft without mutating active state until Apply.
+    let preview_pair = find_all::<gtk4::Box>(&panel.widget, "terminal-preview-pair")
+        .pop()
+        .expect("preview pair container");
+    let wizard_root = find_all::<gtk4::Box>(&panel.widget, "terminal-eye-test-wizard")
+        .pop()
+        .expect("eye test wizard");
+    assert!(preview_pair.is_visible());
+    assert!(!wizard_root.is_visible());
+
+    find_all::<Button>(&panel.widget, "terminal-eye-test-open-btn")
+        .pop()
+        .expect("eye test button")
+        .emit_clicked();
+    assert!(wizard_root.is_visible());
+    assert!(
+        !preview_pair.is_visible(),
+        "preview pair collapses while A/B Eye Test is open"
+    );
+    find_all::<Button>(&panel.widget, "terminal-eye-test-pick-b")
+        .pop()
+        .expect("step 1 pick B")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-eye-test-pick-b")
+        .pop()
+        .expect("step 2 pick B")
+        .emit_clicked();
+    find_all::<Button>(&panel.widget, "terminal-eye-test-pick-a")
+        .pop()
+        .expect("step 3 pick A")
+        .emit_clicked();
+    assert!(!wizard_root.is_visible());
+    assert!(
+        preview_pair.is_visible(),
+        "preview pair returns when A/B Eye Test finishes"
+    );
+    assert!(btn_apply.is_sensitive());
+    assert_eq!(changes.borrow().len(), 2);
+    btn_apply.emit_clicked();
+    assert_eq!(changes.borrow().len(), 3);
+    assert_eq!(
+        app_state.borrow().terminal_font.antialias,
+        crate::state::TerminalAntialias::SubpixelRgb
+    );
+    assert_eq!(
+        app_state.borrow().terminal_font.contrast,
+        crate::state::TerminalContrast::Crisp
+    );
+
+    let sw_mon = find_all::<gtk4::Switch>(&panel.widget, "terminal-per-monitor-toggle")
+        .pop()
+        .expect("per-monitor toggle");
+    assert!(has_ancestor_class(
+        sw_mon.upcast_ref::<gtk4::Widget>(),
+        "terminal-font-controls-scroll"
+    ));
+    assert!(!sw_mon.is_active());
+    sw_mon.set_active(true);
+    assert!(app_state.borrow().terminal_font_per_monitor);
 }
