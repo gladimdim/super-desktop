@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; media-src 'self'">
+<title>4K Terminal Typography &amp; Crispness — SUPER DESKTOP</title>
+<meta name="description" content="Explore SUPER DESKTOP's 4K and HiDPI terminal font crispness controls: manual Pango/Cairo hinting, QD-OLED and IPS LCD presets, staged Current vs After previews, physical-pixel Snap size, 3-step A/B Eye Test, and all 18 CLI preferences.">
+<link rel="canonical" href="https://superdesktop.dmytrogladkyi.com/typography/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SUPER DESKTOP">
+<meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/typography/">
+<meta property="og:title" content="4K Terminal Typography &amp; Crispness — SUPER DESKTOP">
+<meta property="og:description" content="Compare real Cairo renders, test all 18 terminal font and OLED/LCD crispness controls interactively, or run the 3-step A/B Eye Test.">
+<meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/screenshots/typography/panel-crisp4k.png">
+<meta name="theme-color" content="#0c0e11">
+<link rel="icon" href="../favicon.ico">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("sd-site-mode");
+      var mode = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.dataset.mode = mode;
+    } catch (e) {
+      document.documentElement.dataset.mode = "dark";
+    }
+  })();
+</script>
+<link rel="stylesheet" href="typography.css?v=1">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">← SUPER DESKTOP <span class="ver">2.6</span></a>
+    <nav class="nav" aria-label="Typography navigation">
+      <a href="#typography">Split Compare</a>
+      <a href="#workbench" class="hide-sm">Workbench</a>
+      <a href="#eyetest" class="hide-sm">Eye Test</a>
+      <a href="../#install">Install</a>
+      <button type="button" class="mode-btn" id="mode-toggle" aria-label="Switch color theme" title="Switch light / dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section id="typography">
+    <span id="workbench"></span>
+    <span id="eyetest"></span>
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">4K &amp; HiDPI typography lab</p>
+        <h1>Terminal fonts rendered for sharp eyes, not GTK4’s default blur.</h1>
+        <p>GTK4 normally disables font hinting and metric grid snapping under fractional Wayland scaling. SUPER DESKTOP switches terminals to manual Pango/Cairo rendering, adds QD-OLED and IPS LCD panel presets, stages live previews with per-setting diffs, and exposes all 18 options in Settings and the CLI.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="4K typography lab">
+        <button type="button" role="tab" aria-selected="true" aria-controls="typo-split" id="tab-typo-split">Before / After Split</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="typo-workbench" id="tab-typo-workbench">Interactive Workbench</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="typo-eyetest" id="tab-typo-eyetest">A/B Eye Test</button>
+      </div>
+
+      <div class="typo-card">
+        <!-- Tab 1: Draggable split comparison on real Cairo/Pango renders -->
+        <div id="typo-split" role="tabpanel" aria-labelledby="tab-typo-split">
+          <div class="typo-toolbar">
+            <div class="typo-picker-group" role="group" aria-label="Left comparison preset">
+              <span class="typo-picker-label">Left</span>
+              <button type="button" class="typo-chip" data-split-side="left" data-preset="legacy" aria-pressed="true">Legacy GTK4 Auto</button>
+              <button type="button" class="typo-chip" data-split-side="left" data-preset="crisp4k" aria-pressed="false">Crisp 4K</button>
+              <button type="button" class="typo-chip" data-split-side="left" data-preset="qd_oled" aria-pressed="false">QD-OLED</button>
+              <button type="button" class="typo-chip" data-split-side="left" data-preset="subpixel" aria-pressed="false">IPS RGB</button>
+              <button type="button" class="typo-chip" data-split-side="left" data-preset="sharp_bold" aria-pressed="false">Sharp Grid</button>
+            </div>
+            <div class="typo-picker-group" role="group" aria-label="Right comparison preset">
+              <span class="typo-picker-label">Right</span>
+              <button type="button" class="typo-chip" data-split-side="right" data-preset="legacy" aria-pressed="false">Legacy GTK4 Auto</button>
+              <button type="button" class="typo-chip" data-split-side="right" data-preset="crisp4k" aria-pressed="true">Crisp 4K</button>
+              <button type="button" class="typo-chip" data-split-side="right" data-preset="qd_oled" aria-pressed="false">QD-OLED</button>
+              <button type="button" class="typo-chip" data-split-side="right" data-preset="subpixel" aria-pressed="false">IPS RGB</button>
+              <button type="button" class="typo-chip" data-split-side="right" data-preset="sharp_bold" aria-pressed="false">Sharp Grid</button>
+            </div>
+            <button type="button" class="typo-chip" id="typo-loupe-toggle" aria-pressed="false">2× Pixel Loupe</button>
+          </div>
+
+          <div class="typo-compare-frame">
+            <div class="typo-compare-chrome">
+              <span class="typo-compare-pill left" id="typo-label-left">Legacy GTK4 Auto</span>
+              <span class="typo-compare-hint">Drag slider · hover for 2× pixel loupe</span>
+              <span class="typo-compare-pill right" id="typo-label-right">Crisp 4K (Default)</span>
+            </div>
+            <div class="typo-compare-stage" id="typo-compare-stage" role="slider" tabindex="0" aria-label="Before and after font rendering split slider" aria-valuemin="5" aria-valuemax="95" aria-valuenow="50">
+              <img id="typo-img-right" src="../screenshots/typography/panel-crisp4k.png?v=3" width="920" height="408" alt="Crisp 4K Cairo terminal font render" draggable="false">
+              <div class="typo-compare-before" id="typo-compare-before">
+                <img id="typo-img-left" src="../screenshots/typography/panel-legacy.png?v=3" width="920" height="408" alt="Legacy unhinted GTK4 automatic terminal font render" draggable="false">
+              </div>
+              <div class="typo-compare-divider" id="typo-compare-divider"></div>
+              <div class="typo-compare-handle" id="typo-compare-handle" aria-hidden="true">↔</div>
+            </div>
+          </div>
+
+          <div class="typo-loupe-grid" id="typo-loupe-grid" hidden>
+            <div class="typo-loupe-box">
+              <div class="typo-loupe-head"><span>2× Pixel Loupe — Left</span><span id="typo-loupe-left-name">Legacy GTK4 Auto</span></div>
+              <div class="typo-loupe-view" id="typo-loupe-left"></div>
+            </div>
+            <div class="typo-loupe-box">
+              <div class="typo-loupe-head"><span>2× Pixel Loupe — Right</span><span id="typo-loupe-right-name">Crisp 4K (Default)</span></div>
+              <div class="typo-loupe-view" id="typo-loupe-right"></div>
+            </div>
+          </div>
+
+          <div class="typo-spec-bar">
+            <div class="typo-spec-box" id="typo-spec-left">
+              <strong>Legacy GTK4 Auto</strong>
+              Hinting: None · Antialias: Grayscale · Hint Metrics: Off · Weight: Regular
+            </div>
+            <div class="typo-spec-box is-right" id="typo-spec-right">
+              <strong>Crisp 4K (Default)</strong>
+              Hinting: Slight · Antialias: Grayscale · Hint Metrics: On · Weight: Regular
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Interactive Settings Workbench mirroring Settings → Terminal font -->
+        <div id="typo-workbench" role="tabpanel" aria-labelledby="tab-typo-workbench" hidden>
+          <div class="typo-wb-preview">
+            <div class="typo-wb-head">
+              <span class="typo-wb-title">Live preview — Current (active) vs After changes</span>
+              <div class="typo-picker-group">
+                <span class="typo-picker-label">View</span>
+                <button type="button" class="typo-chip" data-wb-view="card" aria-pressed="true">Card</button>
+                <button type="button" class="typo-chip" data-wb-view="expanded" aria-pressed="false">Expanded</button>
+              </div>
+            </div>
+
+            <div class="typo-wb-panes">
+              <div class="typo-term-wrap">
+                <div class="typo-term-label">
+                  <span>Current (active)</span>
+                  <span id="wb-meta-current">10.0 pt · Crisp 4K</span>
+                </div>
+                <div class="typo-term-card" id="wb-card-current">
+                  <pre class="typo-term-body" id="wb-body-current"></pre>
+                </div>
+              </div>
+              <div class="typo-term-wrap" id="wb-wrap-after">
+                <div class="typo-term-label">
+                  <span id="wb-title-after">After changes (unchanged)</span>
+                  <span id="wb-meta-after">10.0 pt · Crisp 4K</span>
+                </div>
+                <div class="typo-term-card" id="wb-card-after">
+                  <pre class="typo-term-body" id="wb-body-after"></pre>
+                </div>
+              </div>
+            </div>
+
+            <div class="typo-snap-row">
+              <div class="typo-picker-group" role="group" aria-label="Display scale">
+                <span class="typo-picker-label">Scale</span>
+                <button type="button" class="typo-chip" data-wb-scale="1.0" aria-pressed="false">1.0×</button>
+                <button type="button" class="typo-chip" data-wb-scale="1.25" aria-pressed="true">1.25×</button>
+                <button type="button" class="typo-chip" data-wb-scale="1.5" aria-pressed="false">1.5×</button>
+                <button type="button" class="typo-chip" data-wb-scale="1.75" aria-pressed="false">1.75×</button>
+                <button type="button" class="typo-chip" data-wb-scale="2.0" aria-pressed="false">2.0×</button>
+              </div>
+              <div class="typo-snap-text" id="wb-snap-readout">Scale 1.25× · cell ~16.25 px</div>
+              <div class="typo-pixel-viz" id="wb-pixel-viz" aria-hidden="true"></div>
+              <button type="button" class="typo-btn" id="wb-snap-btn">Snap size</button>
+            </div>
+
+            <div class="typo-pending-row">
+              <div class="typo-pending-text" id="wb-pending-summary">No pending changes — edit any control below to preview diffs before applying.</div>
+              <div class="typo-btn-row">
+                <button type="button" class="typo-btn" id="wb-discard-btn" disabled>Discard</button>
+                <button type="button" class="typo-btn" id="wb-apply-btn" disabled>Apply</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="typo-controls-grid">
+            <div class="typo-ctrl-card">
+              <h3>1. Panel &amp; crispness presets</h3>
+              <div class="typo-btn-row">
+                <button type="button" class="typo-chip" data-wb-preset="crisp_4k">Crisp 4K</button>
+                <button type="button" class="typo-chip" data-wb-preset="qd_oled">QD-OLED</button>
+                <button type="button" class="typo-chip" data-wb-preset="ips_lcd">IPS LCD</button>
+                <button type="button" class="typo-chip" data-wb-preset="retina_4k">4K Retina</button>
+                <button type="button" class="typo-chip" data-wb-preset="sharp_grid">Sharp Grid</button>
+                <button type="button" class="typo-chip" data-wb-preset="system_default">System</button>
+              </div>
+              <div class="typo-field-head" style="margin-top:4px;"><span>QD-OLED reduces color fringing &amp; halation; IPS LCD uses RGB subpixel stems.</span></div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Primary monospace font</span>
+                  <span class="typo-diff-chip" id="diff-wb-family" hidden></span>
+                </div>
+                <select class="typo-select" id="wb-family" aria-label="Primary monospace font">
+                  <option value="">System default (JetBrainsMono Nerd Font)</option>
+                  <option value="JetBrains Mono">JetBrains Mono</option>
+                  <option value="Cascadia Code">Cascadia Code</option>
+                  <option value="Fira Code">Fira Code</option>
+                  <option value="Iosevka">Iosevka</option>
+                </select>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Icon / fallback font</span>
+                  <span class="typo-diff-chip" id="diff-wb-fallback" hidden></span>
+                </div>
+                <select class="typo-select" id="wb-fallback" aria-label="Icon or fallback font">
+                  <option value="">None (fontconfig fallback)</option>
+                  <option value="Symbols Nerd Font Mono">Symbols Nerd Font Mono</option>
+                  <option value="Noto Sans Mono">Noto Sans Mono</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="typo-ctrl-card">
+              <h3>2. Font size &amp; variable weight</h3>
+              <div>
+                <div class="typo-field-head">
+                  <span>Card font size</span>
+                  <span class="typo-diff-chip" id="diff-wb-size" hidden></span>
+                </div>
+                <div class="typo-stepper">
+                  <button type="button" class="typo-btn" data-step="fontSize:-0.5">−</button>
+                  <span class="typo-stepper-val" id="wb-val-size">10.0 pt</span>
+                  <button type="button" class="typo-btn" data-step="fontSize:0.5">+</button>
+                  <button type="button" class="typo-btn" data-reset="fontSize">Reset</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Expanded font size</span>
+                  <span class="typo-diff-chip" id="diff-wb-expanded" hidden></span>
+                </div>
+                <div class="typo-stepper">
+                  <button type="button" class="typo-btn" data-step="expandedSize:-0.5">−</button>
+                  <span class="typo-stepper-val" id="wb-val-expanded">Auto (11.0 pt)</span>
+                  <button type="button" class="typo-btn" data-step="expandedSize:0.5">+</button>
+                  <button type="button" class="typo-btn" data-reset="expandedSize">Auto (+1 pt)</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Pango font weight</span>
+                  <span class="typo-diff-chip" id="diff-wb-weight" hidden></span>
+                </div>
+                <div class="typo-btn-row">
+                  <button type="button" class="typo-chip" data-wb-set="fontWeight:regular">Regular</button>
+                  <button type="button" class="typo-chip" data-wb-set="fontWeight:medium">Medium</button>
+                  <button type="button" class="typo-chip" data-wb-set="fontWeight:semibold">Semibold</button>
+                  <button type="button" class="typo-chip" data-wb-set="fontWeight:bold">Bold</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Variable font weight (wght axis)</span>
+                  <span class="typo-diff-chip" id="diff-wb-wght" hidden></span>
+                </div>
+                <div class="typo-stepper">
+                  <button type="button" class="typo-btn" data-step="wght:-25">−</button>
+                  <span class="typo-stepper-val" id="wb-val-wght">Off</span>
+                  <button type="button" class="typo-btn" data-step="wght:25">+</button>
+                  <button type="button" class="typo-btn" data-reset="wght">Off</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="typo-ctrl-card">
+              <h3>3. Rendering, subpixel &amp; OLED contrast</h3>
+              <div>
+                <div class="typo-field-head">
+                  <span>Hinting style</span>
+                  <span class="typo-diff-chip" id="diff-wb-hint" hidden></span>
+                </div>
+                <div class="typo-btn-row">
+                  <button type="button" class="typo-chip" data-wb-set="hintStyle:slight">Slight</button>
+                  <button type="button" class="typo-chip" data-wb-set="hintStyle:medium">Medium</button>
+                  <button type="button" class="typo-chip" data-wb-set="hintStyle:full">Full</button>
+                  <button type="button" class="typo-chip" data-wb-set="hintStyle:none">None</button>
+                  <button type="button" class="typo-chip" data-wb-set="hintStyle:system">System</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Antialiasing &amp; subpixel layout</span>
+                  <span class="typo-diff-chip" id="diff-wb-aa" hidden></span>
+                </div>
+                <div class="typo-btn-row">
+                  <button type="button" class="typo-chip" data-wb-set="antialias:gray">Grayscale</button>
+                  <button type="button" class="typo-chip" data-wb-set="antialias:subpixel-rgb">Subpixel RGB</button>
+                  <button type="button" class="typo-chip" data-wb-set="antialias:subpixel-bgr">Subpixel BGR</button>
+                  <button type="button" class="typo-chip" data-wb-set="antialias:subpixel-vrgb">Subpixel VRGB</button>
+                  <button type="button" class="typo-chip" data-wb-set="antialias:subpixel-vbgr">Subpixel VBGR</button>
+                  <button type="button" class="typo-chip" data-wb-set="antialias:system">System</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Anti-halation text contrast</span>
+                  <span class="typo-diff-chip" id="diff-wb-contrast" hidden></span>
+                </div>
+                <div class="typo-btn-row">
+                  <button type="button" class="typo-chip" data-wb-set="contrast:crisp">Crisp 100%</button>
+                  <button type="button" class="typo-chip" data-wb-set="contrast:soft-oled">Soft OLED</button>
+                  <button type="button" class="typo-chip" data-wb-set="contrast:low-glare-warm">Low-Glare Warm</button>
+                </div>
+              </div>
+
+              <div class="typo-switch-row">
+                <span>Snap metrics to pixel grid <span class="typo-diff-chip" id="diff-wb-metrics" hidden></span></span>
+                <button type="button" class="typo-switch" role="switch" aria-checked="true" data-wb-toggle="hintMetrics" aria-label="Snap metrics to pixel grid"></button>
+              </div>
+            </div>
+
+            <div class="typo-ctrl-card">
+              <h3>4. Cursor, spacing &amp; per-monitor</h3>
+              <div>
+                <div class="typo-field-head">
+                  <span>Cursor shape &amp; blink</span>
+                  <span class="typo-diff-chip" id="diff-wb-cursor" hidden></span>
+                </div>
+                <div class="typo-btn-row">
+                  <button type="button" class="typo-chip" data-wb-set="cursorShape:block">Block</button>
+                  <button type="button" class="typo-chip" data-wb-set="cursorShape:ibeam">I-Beam</button>
+                  <button type="button" class="typo-chip" data-wb-set="cursorShape:underline">Underline</button>
+                  <button type="button" class="typo-chip" data-wb-set="cursorBlink:system">Blink: System</button>
+                  <button type="button" class="typo-chip" data-wb-set="cursorBlink:off">Off</button>
+                  <button type="button" class="typo-chip" data-wb-set="cursorBlink:on">On</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="typo-field-head">
+                  <span>Inner padding</span>
+                  <span class="typo-diff-chip" id="diff-wb-padding" hidden></span>
+                </div>
+                <div class="typo-stepper">
+                  <button type="button" class="typo-btn" data-step="paddingPx:-2">−</button>
+                  <span class="typo-stepper-val" id="wb-val-padding">2 px</span>
+                  <button type="button" class="typo-btn" data-step="paddingPx:2">+</button>
+                  <button type="button" class="typo-btn" data-reset="paddingPx">Default</button>
+                </div>
+              </div>
+
+              <div class="typo-wb-panes" style="gap:10px;">
+                <div>
+                  <div class="typo-field-head">
+                    <span>Line spacing</span>
+                    <span class="typo-diff-chip" id="diff-wb-line" hidden></span>
+                  </div>
+                  <div class="typo-stepper">
+                    <button type="button" class="typo-btn" data-step="cellHeight:-0.05">−</button>
+                    <span class="typo-stepper-val" id="wb-val-line">1.00×</span>
+                    <button type="button" class="typo-btn" data-step="cellHeight:0.05">+</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="typo-field-head">
+                    <span>Char spacing</span>
+                    <span class="typo-diff-chip" id="diff-wb-width" hidden></span>
+                  </div>
+                  <div class="typo-stepper">
+                    <button type="button" class="typo-btn" data-step="cellWidth:-0.05">−</button>
+                    <span class="typo-stepper-val" id="wb-val-width">1.00×</span>
+                    <button type="button" class="typo-btn" data-step="cellWidth:0.05">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="typo-switch-row">
+                <span>HarfBuzz shaping <span class="typo-diff-chip" id="diff-wb-shaping" hidden></span></span>
+                <button type="button" class="typo-switch" role="switch" aria-checked="true" data-wb-toggle="shaping" aria-label="HarfBuzz shaping"></button>
+              </div>
+              <div class="typo-switch-row">
+                <span>Bold as bright color <span class="typo-diff-chip" id="diff-wb-bright" hidden></span></span>
+                <button type="button" class="typo-switch" role="switch" aria-checked="false" data-wb-toggle="boldBright" aria-label="Render bold text as bright colors"></button>
+              </div>
+              <div class="typo-switch-row">
+                <span>Per-monitor auto-profiles</span>
+                <button type="button" class="typo-switch" role="switch" aria-checked="false" id="wb-per-monitor-switch" aria-label="Per-monitor auto-profiles"></button>
+              </div>
+              <div class="typo-btn-row" id="wb-monitor-pills" hidden>
+                <button type="button" class="typo-chip" data-wb-monitor="oled_4k" aria-pressed="true">4K OLED · 1.25×</button>
+                <button type="button" class="typo-chip" data-wb-monitor="laptop_2x" aria-pressed="false">Laptop HiDPI · 2.0×</button>
+                <button type="button" class="typo-chip" data-wb-monitor="ips_1x" aria-pressed="false">1440p IPS · 1.0×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="typo-cli-box">
+            <code id="cmd-typo-cli">super-desktop settings list | rg terminal</code>
+            <button type="button" class="typo-btn" data-copy="cmd-typo-cli">Copy</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Interactive 3-Step A/B Eye Test -->
+        <div id="typo-eyetest" role="tabpanel" aria-labelledby="tab-typo-eyetest" hidden>
+          <div id="wiz-active-view">
+            <div class="typo-wiz-head">
+              <div>
+                <h3 id="wiz-step-title">A/B Eye Test · Step 1 of 3 — Hinting &amp; Pixel Grid</h3>
+                <div style="font-size:13px;color:var(--muted);" id="wiz-step-sub">Pick whichever text specimen looks cleaner and easier to read on your screen.</div>
+              </div>
+              <span class="typo-chip active" id="wiz-progress">Step 1 of 3</span>
+            </div>
+
+            <div class="typo-wiz-grid">
+              <div class="typo-wiz-option">
+                <div class="typo-term-label">
+                  <span>Option A</span>
+                  <span id="wiz-tag-a">Slight Hint · Pixel Grid On</span>
+                </div>
+                <div class="typo-term-card">
+                  <pre class="typo-term-body" id="wiz-body-a"></pre>
+                </div>
+                <button type="button" class="typo-btn primary" id="wiz-pick-a">Prefer A — Slight Hint (balanced)</button>
+              </div>
+
+              <div class="typo-wiz-option">
+                <div class="typo-term-label">
+                  <span>Option B</span>
+                  <span id="wiz-tag-b">Full Hint · Sharpest Grid</span>
+                </div>
+                <div class="typo-term-card">
+                  <pre class="typo-term-body" id="wiz-body-b"></pre>
+                </div>
+                <button type="button" class="typo-btn primary" id="wiz-pick-b">Prefer B — Full Hint (sharpest grid)</button>
+              </div>
+            </div>
+
+            <div class="typo-wiz-actions">
+              <div class="typo-btn-row">
+                <button type="button" class="typo-btn" id="wiz-back" disabled>← Back</button>
+                <button type="button" class="typo-btn" id="wiz-reset">Restart</button>
+              </div>
+              <button type="button" class="typo-btn" id="wiz-pick-c">Use Unhinted (2× Retina)</button>
+            </div>
+          </div>
+
+          <div class="typo-wiz-summary" id="wiz-done-view" hidden>
+            <h3 style="margin-bottom:6px;">Calibration complete</h3>
+            <p style="margin:0 0 12px;color:var(--muted);font-size:14px;" id="wiz-result-text"></p>
+            <div class="typo-btn-row">
+              <button type="button" class="typo-btn primary" id="wiz-load-wb">Load into Workbench →</button>
+              <button type="button" class="typo-btn" id="wiz-restart-done">Run Eye Test again</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Staged preview &amp; Eye Test</h3>
+          <p>Pinned live Current vs After VTE previews, per-setting <code>current → after</code> diff badges, single-click Apply, and an inline 3-step A/B Eye Test inside Settings.</p>
+        </div>
+        <div class="pillar">
+          <h3>OLED, IPS &amp; 4K fractional scales</h3>
+          <p>Switch cleanly between grayscale crispness, RGB/BGR/VRGB/VBGR subpixel order, variable <code>wght</code> fine-tuning, anti-halation OLED contrast, and physical-pixel snapping.</p>
+        </div>
+        <div class="pillar">
+          <h3>Per-monitor profiles &amp; CLI</h3>
+          <p>Zoom live with <code>Ctrl+=</code> / <code>Ctrl+-</code> / <code>Ctrl+0</code>, save separate profiles per display scale, or script all 18 <code>terminal*</code> settings from CLI &amp; MCP.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-row">
+      <span>SUPER DESKTOP · GPL-3.0 · By <a href="https://github.com/gladimdim">Dmytro Gladkyi</a></span>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="../">Home</a>
+        <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
+        <a href="../cli.html">CLI &amp; MCP</a>
+        <a href="../connect.html">Pairing</a>
+        <a href="../launcher/">Launcher</a>
+        <a href="../telegram/">Telegram</a>
+        <a href="../esp32/">ESP32</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script src="typography-demo.js?v=1" defer></script>
+</body>
+</html>

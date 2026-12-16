@@ -79,6 +79,7 @@
         "100% CLI and local stdio MCP support (88 tools, idempotent --request-id receipts)",
         "Plugins written by your own AI agent in QML",
         "SD Editor for files your agents write",
+        "4K and HiDPI terminal typography engine with manual pixel-grid hinting, panel presets (Crisp 4K, QD-OLED, IPS LCD, 4K Retina, Sharp Grid), Current vs After live VTE preview, 3-step A/B Eye Test, variable weight, subpixel layouts, anti-halation OLED contrast, per-monitor profiles, live Ctrl+=/−/0 zoom, and CLI preferences",
         "Remote file editor on Android (SD Editor Mobile): browse workspace folders, search files and contents, edit with syntax highlighting, and create, rename, or delete files directly on your PC",
         "Local AI server monitor in the top bar for Strata, llama.cpp, Ollama, vLLM, SGLang, and LM Studio with live VRAM, token speed, total tokens, 60-second charts, and cross-section drag-and-drop"
       ]
@@ -835,6 +836,67 @@
     border-radius: 8px;
   }
 
+  /* 4K & HiDPI Typography summary gallery (#typography) */
+  .typo-gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .typo-shot-card {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    margin: 0;
+  }
+  .typo-shot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .typo-shot-head strong {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .typo-shot-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .typo-shot-card img {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #0b0d12;
+  }
+  .typo-shot-note {
+    padding: 9px 14px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .typo-cta-row {
+    margin-top: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 18px;
+  }
+  @media (max-width: 780px) {
+    .typo-gallery { grid-template-columns: 1fr; }
+  }
+
   @media (max-width: 720px) {
     section { padding: 64px 0; }
     .hero { padding: 48px 0 64px; }
@@ -848,6 +910,7 @@
     <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.6</span></a>
     <nav class="nav" aria-label="Primary">
       <a href="#desktop">Desktop</a>
+      <a href="#typography">Typography</a>
       <a href="#mobile">On the go</a>
       <a href="#install">Install</a>
       <a class="hide-sm" href="https://github.com/gladimdim/super-desktop">GitHub</a>
@@ -957,6 +1020,75 @@
           <p>Structured JSON CLI and local stdio MCP server so your own agents can inspect and launch cards with no network listener.</p>
           <a class="inline-link" href="cli.html">CLI &amp; MCP reference →</a>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="typography">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">4K &amp; HiDPI typography</p>
+        <h2>Terminal fonts rendered for sharp eyes, not GTK4’s default blur.</h2>
+        <p>GTK4 normally turns off hinting and metric grid snapping under fractional Wayland scaling. SUPER DESKTOP switches every terminal card to manual Pango/Cairo rendering with presets for <strong>QD-OLED</strong>, <strong>IPS LCD</strong>, and mixed <strong>4K 1.25×</strong> displays — staged with live <strong>Current vs After</strong> VTE previews and an inline <strong>A/B Eye Test</strong>.</p>
+      </div>
+
+      <div class="typo-gallery">
+        <figure class="typo-shot-card">
+          <div class="typo-shot-head">
+            <strong>Crisp 4K (Default)</strong>
+            <span class="typo-shot-badge">Slight · Grayscale · Snapped</span>
+          </div>
+          <img src="screenshots/typography/panel-crisp4k.png?v=3" width="920" height="408" loading="lazy" alt="Crisp 4K default terminal font preset rendered with Slight hinting and pixel-grid metrics">
+          <figcaption class="typo-shot-note">Manual Pango/Cairo metrics lock stems cleanly onto fractional 1.25× / 1.50× Wayland displays.</figcaption>
+        </figure>
+
+        <figure class="typo-shot-card">
+          <div class="typo-shot-head">
+            <strong>QD-OLED (Anti-Halation)</strong>
+            <span class="typo-shot-badge">Soft OLED · Medium · No Blink</span>
+          </div>
+          <img src="screenshots/typography/panel-qd_oled.png?v=3" width="920" height="408" loading="lazy" alt="QD-OLED terminal preset using Soft OLED anti-halation contrast, Medium stroke weight, and grayscale antialiasing">
+          <figcaption class="typo-shot-note">Medium stroke weight + eased highlight contrast prevent triangular OLED color fringing and bloom.</figcaption>
+        </figure>
+
+        <figure class="typo-shot-card">
+          <div class="typo-shot-head">
+            <strong>IPS LCD (Subpixel RGB)</strong>
+            <span class="typo-shot-badge">RGB / BGR / VRGB / VBGR</span>
+          </div>
+          <img src="screenshots/typography/panel-subpixel.png?v=3" width="920" height="408" loading="lazy" alt="IPS LCD terminal preset using Subpixel RGB antialiasing and Slight hinting">
+          <figcaption class="typo-shot-note">Matches RGB, BGR, or rotated vertical VRGB/VBGR subpixel stripes on standard and pivoted IPS monitors.</figcaption>
+        </figure>
+
+        <figure class="typo-shot-card">
+          <div class="typo-shot-head">
+            <strong>Sharp Grid + Medium</strong>
+            <span class="typo-shot-badge">Full Hint · High Contrast</span>
+          </div>
+          <img src="screenshots/typography/panel-sharp_bold.png?v=3" width="920" height="408" loading="lazy" alt="Sharp Grid preset with Full hinting, Medium weight, and crisp pixel-snapped edges">
+          <figcaption class="typo-shot-note">Maximum horizontal and vertical pixel snapping with optional variable-font <code>wght</code> fine-tuning.</figcaption>
+        </figure>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Staged preview &amp; Eye Test</h3>
+          <p>Pinned Current vs After VTE preview with per-setting <code>current → after</code> diffs, physical-pixel <code>Snap size</code>, and an interactive 3-step A/B Eye Test.</p>
+        </div>
+        <div class="pillar">
+          <h3>18 panel &amp; eye-comfort knobs</h3>
+          <p>Primary + icon fallback font pairing, separate card/expanded sizes, variable <code>wght</code>, cursor shape &amp; blink, padding, cell scaling, and <code>Ctrl+=</code>/<code>-</code>/<code>0</code> live zoom.</p>
+        </div>
+        <div class="pillar">
+          <h3>Per-monitor profiles &amp; CLI</h3>
+          <p>Automatically save and switch profiles per monitor &amp; scale factor, or script every setting via CLI and MCP.</p>
+        </div>
+      </div>
+
+      <div class="typo-cta-row">
+        <a class="btn primary" href="typography/">Open Interactive Typography Lab →</a>
+        <a class="btn-link" href="typography/#eyetest">Try the 3-step A/B Eye Test →</a>
+        <a class="btn-link" href="typography/#workbench">Open 18-setting Workbench →</a>
       </div>
     </div>
   </section>
@@ -1151,6 +1283,7 @@
         <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
         <a href="https://github.com/gladimdim/super-desktop/releases">Releases</a>
         <a href="cli.html">CLI &amp; MCP</a>
+        <a href="typography/">Typography</a>
         <a href="connect.html">Pairing</a>
         <a href="launcher/">Launcher</a>
         <a href="telegram/">Telegram</a>
