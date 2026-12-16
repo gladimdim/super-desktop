@@ -1,6 +1,6 @@
 [package]
 name = "super-desktop"
-version = "2.6.3"
+version = "2.7.0"
 edition = "2021"
 default-run = "super-desktop"
 authors = ["gladimdim"]
