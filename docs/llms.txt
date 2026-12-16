@@ -8,7 +8,7 @@ Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.6.3
+Current desktop release: 2.7.0
 
 Android GitHub APK 2.6.1 (28) updates Agent Handoff to use Create & send (creating a new agent session and waiting up to 60s for startup readiness before delivering handoff.md) and accepts newly created Codex sessions (UNKNOWN status) while skipping wrapper shells.
 
