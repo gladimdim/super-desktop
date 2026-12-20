@@ -2,12 +2,27 @@
 
 use serde_json::{json, Value};
 use std::{
+    collections::{HashMap, HashSet, VecDeque},
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 const INLINE_SETTINGS: &str = r#"{"altScreenMode":"never","clearScrollbackOnResize":false}"#;
+const TRANSCRIPT_TAIL: u64 = 16 * 1024 * 1024;
+const PID_CACHE_HIT_TTL: Duration = Duration::from_secs(2);
+const PID_CACHE_MISS_TTL: Duration = Duration::from_secs(1);
+const MAX_CACHE_ENTRIES: usize = 128;
+
+type FileStamp = (u64, u64, u64, i64, i64);
+type PidCache = HashMap<u32, (Instant, Option<String>, Option<String>)>;
+type PromptMemo = HashMap<PathBuf, (FileStamp, Option<String>)>;
+
+static PID_CONV_CACHE: OnceLock<Mutex<PidCache>> = OnceLock::new();
+static LATEST_PROMPT_CACHE: OnceLock<Mutex<PromptMemo>> = OnceLock::new();
 
 pub fn is_launcher(agent: &str) -> bool {
     matches!(agent, "agy" | "antigravity")
@@ -91,11 +106,251 @@ pub enum HookStatus {
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gemini/antigravity-cli"))
+    std::env::var_os("AGY_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gemini/antigravity-cli")))
 }
 
 pub fn gemini_config_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gemini/config"))
+}
+
+enum FdLookup {
+    Unique(String),
+    Ambiguous,
+    None,
+}
+
+fn is_under_agy_root(path: &Path, home: Option<&Path>) -> bool {
+    if let Some(h) = home {
+        if path.starts_with(h) {
+            return true;
+        }
+    }
+    path.parent()
+        .and_then(|parent| parent.parent())
+        .and_then(|grandparent| grandparent.file_name())
+        .is_some_and(|name| name == "antigravity-cli")
+}
+
+fn strip_conversation_suffix(name: &str) -> Option<&str> {
+    name.strip_suffix(".db-wal")
+        .or_else(|| name.strip_suffix(".db-shm"))
+        .or_else(|| name.strip_suffix(".db"))
+        .or_else(|| name.strip_suffix(".pb"))
+}
+
+fn lookup_conversation_id_from_fd_paths<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+    home: Option<&Path>,
+) -> FdLookup {
+    let mut presence_ids = HashSet::new();
+    let mut conversation_ids = HashSet::new();
+    for path in paths {
+        if !is_under_agy_root(path, home) {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if name.ends_with(" (deleted)") {
+            continue;
+        }
+        let Some(parent_name) = path
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|s| s.to_str())
+        else {
+            continue;
+        };
+        match parent_name {
+            "presence" => {
+                if let Some(id) = name.strip_suffix(".lock") {
+                    if crate::tmux::is_resumable_id(id) {
+                        presence_ids.insert(id.to_owned());
+                    }
+                }
+            }
+            "conversations" => {
+                if let Some(id) = strip_conversation_suffix(name) {
+                    if crate::tmux::is_resumable_id(id) {
+                        conversation_ids.insert(id.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !presence_ids.is_empty() {
+        return if presence_ids.len() == 1 {
+            FdLookup::Unique(presence_ids.into_iter().next().unwrap())
+        } else {
+            FdLookup::Ambiguous
+        };
+    }
+    if !conversation_ids.is_empty() {
+        return if conversation_ids.len() == 1 {
+            FdLookup::Unique(conversation_ids.into_iter().next().unwrap())
+        } else {
+            FdLookup::Ambiguous
+        };
+    }
+    FdLookup::None
+}
+
+#[cfg(test)]
+pub fn extract_conversation_id_from_fd_paths<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+    home: Option<&Path>,
+) -> Option<String> {
+    match lookup_conversation_id_from_fd_paths(paths, home) {
+        FdLookup::Unique(id) => Some(id),
+        FdLookup::Ambiguous | FdLookup::None => None,
+    }
+}
+
+pub fn extract_conversation_id_from_args(args: &[String]) -> Option<String> {
+    let mut iter = args.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        if let Some(val) = arg
+            .strip_prefix("--conversation=")
+            .or_else(|| arg.strip_prefix("--resume="))
+            .or_else(|| arg.strip_prefix("-r="))
+        {
+            if crate::tmux::is_resumable_id(val) {
+                return Some(val.to_owned());
+            }
+        } else if matches!(arg.as_str(), "--conversation" | "--resume" | "-r") {
+            if let Some(val) = iter.next() {
+                if crate::tmux::is_resumable_id(val) {
+                    return Some(val.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_antigravity_process(pid: u32) -> bool {
+    if let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) {
+        if is_launcher(comm.trim()) {
+            return true;
+        }
+    }
+    if let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) {
+        if let Some(name) = exe.file_name().and_then(|s| s.to_str()) {
+            if is_launcher(name) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn find_antigravity_pid(pane_pid: u32) -> Option<u32> {
+    if pane_pid == 0 {
+        return None;
+    }
+    let mut queue = VecDeque::from([(pane_pid, 0usize)]);
+    let mut visited = HashSet::new();
+    while let Some((pid, depth)) = queue.pop_front() {
+        if !visited.insert(pid) || visited.len() > 32 {
+            return None;
+        }
+        if is_antigravity_process(pid) {
+            return Some(pid);
+        }
+        if depth < 4 {
+            let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+                .unwrap_or_default();
+            for child in children
+                .split_whitespace()
+                .take(32)
+                .filter_map(|s| s.parse().ok())
+            {
+                queue.push_back((child, depth + 1));
+            }
+        }
+    }
+    None
+}
+
+pub fn has_live_process_for_pid(pane_pid: u32) -> bool {
+    find_antigravity_pid(pane_pid).is_some()
+}
+
+fn read_cmdline_args(pid: u32) -> Option<Vec<String>> {
+    let bytes = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let args: Vec<String> = bytes
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .collect();
+    (!args.is_empty()).then_some(args)
+}
+
+fn cache_pid_conversation(pane_pid: u32, start: Option<String>, result: Option<String>) {
+    let mut cache = PID_CONV_CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= MAX_CACHE_ENTRIES {
+        cache.clear();
+    }
+    cache.insert(pane_pid, (Instant::now(), start, result));
+}
+
+pub fn find_conversation_id_for_pid_live(pane_pid: u32) -> Option<String> {
+    if pane_pid == 0 {
+        return None;
+    }
+    let start = crate::harness_record::start_time(pane_pid);
+    let result = find_antigravity_pid(pane_pid).and_then(|agy_pid| {
+        let mut paths = Vec::new();
+        if let Ok(entries) = fs::read_dir(format!("/proc/{agy_pid}/fd")) {
+            for entry in entries.take(512).flatten() {
+                if let Ok(target) = fs::read_link(entry.path()) {
+                    paths.push(target);
+                }
+            }
+        }
+        let home = home_dir();
+        match lookup_conversation_id_from_fd_paths(paths.iter().map(PathBuf::as_path), home.as_deref()) {
+            FdLookup::Unique(id) => Some(id),
+            FdLookup::Ambiguous => None,
+            FdLookup::None => read_cmdline_args(agy_pid)
+                .and_then(|args| extract_conversation_id_from_args(&args)),
+        }
+    });
+    cache_pid_conversation(pane_pid, start, result.clone());
+    result
+}
+
+pub fn find_conversation_id_for_pid(pane_pid: u32) -> Option<String> {
+    if pane_pid == 0 {
+        return None;
+    }
+    let start = crate::harness_record::start_time(pane_pid);
+    {
+        let cache = PID_CONV_CACHE
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((at, cached_start, answer)) = cache.get(&pane_pid) {
+            if *cached_start == start {
+                let ttl = if answer.is_some() {
+                    PID_CACHE_HIT_TTL
+                } else {
+                    PID_CACHE_MISS_TTL
+                };
+                if at.elapsed() < ttl {
+                    return answer.clone();
+                }
+            }
+        }
+    }
+    find_conversation_id_for_pid_live(pane_pid)
 }
 
 pub fn transcript_for_conversation(id: &str) -> Option<PathBuf> {
@@ -123,6 +378,7 @@ pub fn conversation_exists_in(home: &Path, id: &str) -> bool {
         return false;
     }
     if transcript_for_conversation_in(home, id).is_some()
+        || home.join("conversations").join(format!("{id}.db")).is_file()
         || home.join("conversations").join(format!("{id}.pb")).is_file()
     {
         return true;
@@ -157,11 +413,16 @@ pub fn summary_title_in(db: &Path, id: &str) -> Option<String> {
         .then(|| title.to_string())
 }
 
-pub fn prompt_history(id: &str, limit: usize) -> Vec<(String, Option<u64>)> {
-    let Some(path) = transcript_for_conversation(id) else {
+#[cfg(test)]
+pub fn prompt_history_in(home: &Path, id: &str, limit: usize) -> Vec<(String, Option<u64>)> {
+    let Some(path) = transcript_for_conversation_in(home, id) else {
         return Vec::new();
     };
-    let Some((records, _)) = crate::harness_record::antigravity_prompts(&path, 256 * 1024) else {
+    prompt_history_at(&path, limit)
+}
+
+fn prompt_history_at(path: &Path, limit: usize) -> Vec<(String, Option<u64>)> {
+    let Some((records, _)) = crate::harness_record::antigravity_prompts(path, TRANSCRIPT_TAIL) else {
         return Vec::new();
     };
     let mut out: Vec<(String, Option<u64>)> = records
@@ -181,8 +442,35 @@ pub fn prompt_history(id: &str, limit: usize) -> Vec<(String, Option<u64>)> {
     out
 }
 
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.dev(), meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec()))
+}
+
 pub fn latest_prompt(id: &str) -> Option<String> {
-    prompt_history(id, 1).pop().map(|(p, _)| p)
+    let path = transcript_for_conversation(id)?;
+    let stamp = file_stamp(&path)?;
+    {
+        let cache = LATEST_PROMPT_CACHE
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_stamp, prompt)) = cache.get(&path) {
+            if *cached_stamp == stamp {
+                return prompt.clone();
+            }
+        }
+    }
+    let prompt = prompt_history_at(&path, 1).pop().map(|(p, _)| p);
+    let mut cache = LATEST_PROMPT_CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= MAX_CACHE_ENTRIES {
+        cache.clear();
+    }
+    cache.insert(path, (stamp, prompt.clone()));
+    prompt
 }
 
 pub fn hook_status() -> HookStatus {
@@ -360,6 +648,182 @@ mod tests {
             summary_title_in(&db, "conv-42").as_deref(),
             Some("Refactor terminal layout")
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_conversation_id_from_fd_paths_prefers_unique_presence_then_db() {
+        let home = Path::new("/home/u/.gemini/antigravity-cli");
+        let p = |s: &str| PathBuf::from(s);
+
+        // Unique presence lock wins alongside other files and conversation_summaries.db.
+        let paths = [
+            p("/home/u/.gemini/antigravity-cli/conversation_summaries.db"),
+            p("/home/u/.gemini/antigravity-cli/media_cas/cas"),
+            p("/home/u/.gemini/antigravity-cli/presence/574231aa-fc13-4e63-b736-5728021f8b0e.lock"),
+        ];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(paths.iter().map(PathBuf::as_path), Some(home))
+                .as_deref(),
+            Some("574231aa-fc13-4e63-b736-5728021f8b0e")
+        );
+
+        // Multiple presence locks fail closed.
+        let multi_presence = [
+            p("/home/u/.gemini/antigravity-cli/presence/conv-1.lock"),
+            p("/home/u/.gemini/antigravity-cli/presence/conv-2.lock"),
+        ];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(
+                multi_presence.iter().map(PathBuf::as_path),
+                Some(home)
+            ),
+            None
+        );
+
+        // Multiple presence locks fail closed even when one conversation db is open.
+        let ambiguous_presence_with_db = [
+            p("/home/u/.gemini/antigravity-cli/presence/conv-1.lock"),
+            p("/home/u/.gemini/antigravity-cli/presence/conv-2.lock"),
+            p("/home/u/.gemini/antigravity-cli/conversations/conv-1.db"),
+        ];
+        assert!(matches!(
+            lookup_conversation_id_from_fd_paths(
+                ambiguous_presence_with_db.iter().map(PathBuf::as_path),
+                Some(home)
+            ),
+            FdLookup::Ambiguous
+        ));
+
+        // Single conversation db with wal/shm resolves cleanly.
+        let single_db = [
+            p("/home/u/.gemini/antigravity-cli/conversations/c1306329-783f-482e-97a9-4729ed9979d9.db"),
+            p("/home/u/.gemini/antigravity-cli/conversations/c1306329-783f-482e-97a9-4729ed9979d9.db-wal"),
+            p("/home/u/.gemini/antigravity-cli/conversations/c1306329-783f-482e-97a9-4729ed9979d9.db-shm"),
+        ];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(single_db.iter().map(PathBuf::as_path), Some(home))
+                .as_deref(),
+            Some("c1306329-783f-482e-97a9-4729ed9979d9")
+        );
+
+        // Multiple conversation dbs fail closed.
+        let multi_db = [
+            p("/home/u/.gemini/antigravity-cli/conversations/conv-a.db"),
+            p("/home/u/.gemini/antigravity-cli/conversations/conv-b.db-wal"),
+        ];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(multi_db.iter().map(PathBuf::as_path), Some(home)),
+            None
+        );
+
+        // Deleted locks and invalid/traversal IDs are ignored.
+        let ignored = [
+            p("/home/u/.gemini/antigravity-cli/presence/conv-old.lock (deleted)"),
+            p("/home/u/.gemini/antigravity-cli/presence/..lock"),
+            p("/home/u/.gemini/antigravity-cli/presence/-bad.lock"),
+            p("/tmp/other/presence/conv-foreign.lock"),
+        ];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(ignored.iter().map(PathBuf::as_path), Some(home)),
+            None
+        );
+
+        // Falls back to antigravity-cli grandparent name when home is absent.
+        let alt = [p("/custom/root/antigravity-cli/presence/conv-alt.lock")];
+        assert_eq!(
+            extract_conversation_id_from_fd_paths(alt.iter().map(PathBuf::as_path), None).as_deref(),
+            Some("conv-alt")
+        );
+    }
+
+    #[test]
+    fn extract_conversation_id_from_args_parses_resume_flags() {
+        let args = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--conversation", "conv-1"]))
+                .as_deref(),
+            Some("conv-1")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--conversation=conv-2"]))
+                .as_deref(),
+            Some("conv-2")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--resume", "conv-3"])).as_deref(),
+            Some("conv-3")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--resume=conv-4"])).as_deref(),
+            Some("conv-4")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "-r", "conv-5"])).as_deref(),
+            Some("conv-5")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "-r=conv-6"])).as_deref(),
+            Some("conv-6")
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--conversation", "../escape"])),
+            None
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--conversation", "-flag"])),
+            None
+        );
+        assert_eq!(
+            extract_conversation_id_from_args(&args(&["agy", "--model", "gemini"])),
+            None
+        );
+    }
+
+    #[test]
+    fn conversation_exists_and_prompt_history_cover_db_and_large_transcripts() {
+        let root = std::env::temp_dir().join(format!(
+            "agy-large-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let conv_dir = root.join("conversations");
+        fs::create_dir_all(&conv_dir).unwrap();
+        fs::write(conv_dir.join("db-only-1.db"), b"").unwrap();
+        assert!(conversation_exists_in(&root, "db-only-1"));
+        assert!(!conversation_exists_in(&root, "missing-1"));
+
+        let id = "large-conv-1";
+        let log_dir = root.join("brain").join(id).join(".system_generated/logs");
+        fs::create_dir_all(&log_dir).unwrap();
+        let mut content = format!(
+            "{}\n",
+            json!({
+                "type": "USER_INPUT",
+                "source": "USER_EXPLICIT",
+                "created_at": "2026-12-20T08:00:00Z",
+                "content": "<USER_REQUEST>\nInitial prompt well past 256 KiB\n</USER_REQUEST>"
+            })
+        );
+        let filler = format!(
+            "{}\n",
+            json!({"type": "GENERIC", "source": "MODEL", "content": "x".repeat(4000)})
+        );
+        for _ in 0..80 {
+            content.push_str(&filler);
+        }
+        assert!(content.len() > 256 * 1024);
+        fs::write(log_dir.join("transcript.jsonl"), content.as_bytes()).unwrap();
+
+        let history = prompt_history_in(&root, id, 10);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].0, "Initial prompt well past 256 KiB");
+        assert!(history[0].1.is_some());
 
         let _ = fs::remove_dir_all(&root);
     }

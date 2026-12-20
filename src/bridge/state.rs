@@ -61,6 +61,15 @@ pub(crate) fn last_user_text(
             }
         }
     }
+    if matches!(agent_type, "antigravity" | "agy") {
+        if let Some(pid) = crate::completion::pane_pid(session) {
+            if let Some(id) = crate::antigravity::find_conversation_id_for_pid(pid) {
+                if let Some(p) = crate::antigravity::latest_prompt(&id) {
+                    return Some(crate::tmux::truncate_prompt_title(&p));
+                }
+            }
+        }
+    }
     // Exact opencode DB text is resolved to the session OWNED by this pane
     // (own `--session` flag, else a claims-aware match), so a closed console's
     // prompt never leaks here. Composer drafts stay in their separate field.
@@ -82,9 +91,16 @@ pub(crate) fn session_title(session: &str, agent_type: &str, pane_pid: &str) -> 
     match agent_type {
         "codex" => crate::completion::session_title(pane_pid.parse().ok()?),
         "grok" => crate::grok_session::title_for_pid(pane_pid.parse().ok()?, None),
-        "antigravity" | "agy" => crate::harness_metadata::inspect(session, agent_type)
-            .filter(|m| !m.native_session.is_empty())
-            .and_then(|m| crate::antigravity::summary_title(&m.native_session)),
+        "antigravity" | "agy" => pane_pid
+            .parse()
+            .ok()
+            .and_then(crate::antigravity::find_conversation_id_for_pid)
+            .or_else(|| {
+                crate::harness_metadata::inspect(session, agent_type)
+                    .filter(|m| !m.native_session.is_empty())
+                    .map(|m| m.native_session)
+            })
+            .and_then(|id| crate::antigravity::summary_title(&id)),
         "hermes" => crate::harness_metadata::inspect(session, agent_type)
             .filter(|m| !m.native_session.is_empty())
             .and_then(|m| crate::hermes::session_title(&m.native_session)),

@@ -253,10 +253,31 @@ fn native(session: &str, agent: &str, persisted: Option<&str>) -> Option<(Vec<(S
         }
         "antigravity" | "agy" => {
             let metadata = crate::harness_metadata::inspect(session, "antigravity")
-                .or_else(|| crate::harness_metadata::inspect(session, agent))?;
-            let path = (!metadata.transcript.is_empty())
-                .then(|| std::path::PathBuf::from(&metadata.transcript))
-                .or_else(|| crate::antigravity::transcript_for_conversation(&metadata.native_session))?;
+                .or_else(|| crate::harness_metadata::inspect(session, agent));
+            let pane_pid = crate::completion::pane_pid(session);
+            let live_id = pane_pid.and_then(crate::antigravity::find_conversation_id_for_pid_live);
+            let path = if let Some(id) = live_id.as_deref() {
+                metadata
+                    .as_ref()
+                    .filter(|m| m.native_session == id && !m.transcript.is_empty())
+                    .map(|m| std::path::PathBuf::from(&m.transcript))
+                    .or_else(|| crate::antigravity::transcript_for_conversation(id))
+            } else {
+                metadata
+                    .as_ref()
+                    .and_then(|m| {
+                        (!m.transcript.is_empty())
+                            .then(|| std::path::PathBuf::from(&m.transcript))
+                            .or_else(|| crate::antigravity::transcript_for_conversation(&m.native_session))
+                    })
+                    .or_else(|| {
+                        if !pane_pid.is_some_and(crate::antigravity::has_live_process_for_pid) {
+                            persisted.and_then(crate::antigravity::transcript_for_conversation)
+                        } else {
+                            None
+                        }
+                    })
+            }?;
             let (records, cut) = crate::harness_record::antigravity_prompts(&path, NATIVE_TAIL)?;
             Some((native_records(records), cut, "antigravity"))
         }

@@ -171,9 +171,17 @@ fn resolve_oc_id(request: &CardRequest) -> Option<String> {
 /// its CLI holds open. Never the latest conversation in the folder.
 fn own_session(agent: &str, metadata: Option<&Metadata>, row: Option<&PaneRow>) -> Option<String> {
     let id = match agent {
-        "claude" | "pi" | "antigravity" | "agy" | "hermes" => metadata
+        "claude" | "pi" | "hermes" => metadata
             .filter(|m| m.adapter_reported())
             .map(|m| m.native_session.clone()),
+        "antigravity" | "agy" => row
+            .and_then(|r| r.pid.parse().ok())
+            .and_then(crate::antigravity::find_conversation_id_for_pid)
+            .or_else(|| {
+                metadata
+                    .filter(|m| m.adapter_reported())
+                    .map(|m| m.native_session.clone())
+            }),
         "codex" => crate::completion::session_id(row?.pid.parse().ok()?),
         "grok" => crate::grok_session::find_session_id_for_pid(row?.pid.parse().ok()?),
         _ => None,
@@ -232,7 +240,11 @@ pub(crate) fn card_prompt(
         if let Some(m) = metadata.filter(|m| m.adapter_reported() && !m.native_session.is_empty()) {
             match agent {
                 "antigravity" | "agy" => {
-                    if let Some(p) = crate::antigravity::latest_prompt(&m.native_session) {
+                    let live_id = row
+                        .and_then(|r| r.pid.parse().ok())
+                        .and_then(crate::antigravity::find_conversation_id_for_pid);
+                    let id = live_id.as_deref().unwrap_or(&m.native_session);
+                    if let Some(p) = crate::antigravity::latest_prompt(id) {
                         return Some(crate::tmux::truncate_prompt_title(&p));
                     }
                     return recorded().filter(|p| crate::harness_record::is_user_prompt(p));
@@ -264,6 +276,11 @@ pub(crate) fn card_prompt(
         return crate::grok_session::latest_prompt_for_pid(row?.pid.parse().ok()?, None)
             .map(|p| crate::tmux::truncate_prompt_title(&p));
     }
+    if matches!(agent, "antigravity" | "agy") {
+        let id = crate::antigravity::find_conversation_id_for_pid(row?.pid.parse().ok()?)?;
+        return crate::antigravity::latest_prompt(&id)
+            .map(|p| crate::tmux::truncate_prompt_title(&p));
+    }
     if agent == "opencode" {
         return crate::tmux::get_opencode_user_text_by_id(oc_id?);
     }
@@ -290,9 +307,16 @@ pub(crate) fn card_title(
         "opencode" => crate::tmux::get_opencode_title_by_id(oc_id?),
         "codex" => crate::completion::session_title(pid.parse().ok()?),
         "grok" => crate::grok_session::title_for_pid(pid.parse().ok()?, None),
-        "antigravity" | "agy" => metadata
-            .filter(|m| m.adapter_reported() && !m.native_session.is_empty())
-            .and_then(|m| crate::antigravity::summary_title(&m.native_session)),
+        "antigravity" | "agy" => pid
+            .parse()
+            .ok()
+            .and_then(crate::antigravity::find_conversation_id_for_pid)
+            .or_else(|| {
+                metadata
+                    .filter(|m| m.adapter_reported() && !m.native_session.is_empty())
+                    .map(|m| m.native_session.clone())
+            })
+            .and_then(|id| crate::antigravity::summary_title(&id)),
         "hermes" => metadata
             .filter(|m| m.adapter_reported() && !m.native_session.is_empty())
             .and_then(|m| crate::hermes::session_title(&m.native_session)),

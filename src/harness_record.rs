@@ -426,17 +426,26 @@ pub fn apply_antigravity(data: &mut Metadata, input: &Value) {
     {
         data.transcript = tp.into();
     }
-    if !data.transcript.is_empty() {
-        if let Some((prompts, _)) = antigravity_prompts(Path::new(&data.transcript), 64 * 1024) {
+    let hook_prompt = input["lastUserInput"]
+        .as_str()
+        .or_else(|| input["prompt"].as_str())
+        .and_then(extract_antigravity_user_request)
+        .filter(|p| is_user_prompt(p));
+    if let Some(prompt) = hook_prompt {
+        data.prompt = clean(&prompt);
+    } else if !data.transcript.is_empty() {
+        if let Some((prompts, _)) = antigravity_prompts(Path::new(&data.transcript), 1024 * 1024) {
             if let Some(last) = prompts.into_iter().last() {
                 data.prompt = clean(&last.text);
             }
         }
     }
-    if let Some(prompt) = input["prompt"].as_str().filter(|p| is_user_prompt(p)) {
-        data.prompt = clean(prompt);
-    }
-    if let Some(model) = input["model"].as_str().map(clean).filter(|s| !s.is_empty()) {
+    if let Some(model) = input["modelName"]
+        .as_str()
+        .or_else(|| input["model"].as_str())
+        .map(clean)
+        .filter(|s| !s.is_empty())
+    {
         data.model = model;
     }
     sync_attention_id(data, &prev_status);
@@ -1286,6 +1295,29 @@ mod tests {
         assert_eq!(agy.native_session, "conv-1");
         assert_eq!(agy.status, "unknown");
         assert_eq!(agy.prompt, "Inspect hooks");
+
+        apply_antigravity(
+            &mut agy,
+            &json!({
+                "conversationId": "conv-1",
+                "lastUserInput": "wrapper\n<USER_REQUEST>\nFix prompt history\n</USER_REQUEST>",
+                "modelName": "gemini-4-neon-high"
+            }),
+        );
+        assert_eq!(agy.prompt, "Fix prompt history");
+        assert_eq!(agy.model, "gemini-4-neon-high");
+
+        for injected in [
+            TASK_NOTIFICATION,
+            "<CONTEXT_SUMMARY>summary</CONTEXT_SUMMARY>",
+            "<system-reminder>reminder</system-reminder>",
+        ] {
+            apply_antigravity(
+                &mut agy,
+                &json!({"conversationId": "conv-1", "lastUserInput": injected}),
+            );
+            assert_eq!(agy.prompt, "Fix prompt history", "{injected:?} replaced agy prompt");
+        }
     }
 
     #[test]

@@ -104,6 +104,32 @@ pub fn record_typed_session(session: &str, text: &str) {
     }
 }
 
+fn sgr_mouse_event(seq: &[u8]) -> Option<(u32, bool)> {
+    let body = seq.strip_prefix(b"\x1b[<")?;
+    let (&last, params) = body.split_last()?;
+    let is_press = match last {
+        b'M' => true,
+        b'm' => false,
+        _ => return None,
+    };
+    let mut parts = params.split(|&b| b == b';');
+    let btn_bytes = parts.next()?;
+    let col_bytes = parts.next()?;
+    let row_bytes = parts.next()?;
+    if parts.next().is_some()
+        || btn_bytes.is_empty()
+        || col_bytes.is_empty()
+        || row_bytes.is_empty()
+        || !btn_bytes.iter().all(u8::is_ascii_digit)
+        || !col_bytes.iter().all(u8::is_ascii_digit)
+        || !row_bytes.iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let btn = std::str::from_utf8(btn_bytes).ok()?.parse::<u32>().ok()?;
+    Some((btn, is_press))
+}
+
 #[derive(Default)]
 pub struct InputTracker {
     text: Vec<char>,
@@ -197,11 +223,12 @@ impl InputTracker {
                 match self.escape.as_slice() {
                     b"\x1b[200~" => self.paste = true,
                     b"\x1b[201~" => self.paste = false,
-                    b"\x1b[13u" => self.submit(&mut submitted),
+                    b"\x1b[I" | b"\x1b[O" => {}
+                    b"\x1b[13u" | b"\x1b[13;1u" => self.submit(&mut submitted),
                     b"\x1b[13;2u" | b"\x1b[13;5u" | b"\x1b[27;2;13~" | b"\x1b\r" | b"\x1b\n" => {
                         self.insert_char('\n');
                     }
-                    b"\x1b[127u" => self.backspace(),
+                    b"\x1b[127u" | b"\x1b[127;1u" => self.backspace(),
                     b"\x1b[127;3u" | b"\x1b[127;5u" | b"\x1b\x7f" | b"\x1b\x08" => {
                         self.delete_word_backward();
                     }
@@ -217,9 +244,14 @@ impl InputTracker {
                             self.text.remove(self.cursor);
                         }
                     }
-                    // History, completion, terminal replies and unknown editor modes
-                    // cannot be reconstructed from bytes alone.
-                    _ => self.invalid = true,
+                    seq => match sgr_mouse_event(seq) {
+                        Some((btn, _)) if btn & 64 != 0 => {}
+                        Some((btn, is_press))
+                            if (!is_press || (btn & 3) == 0) && self.text.is_empty() => {}
+                        // History, completion, terminal replies and unknown editor modes
+                        // cannot be reconstructed from bytes alone.
+                        _ => self.invalid = true,
+                    },
                 }
                 self.escape.clear();
                 continue;
@@ -395,5 +427,26 @@ mod tests {
         }
         assert!(is_substantive_harness_prompt("Fix the parser"));
         assert!(is_substantive_harness_prompt("Explain /etc/hosts routing"));
+    }
+
+    #[test]
+    fn focus_wheel_empty_click_and_kitty_sequences_preserve_typed_prompts() {
+        let mut input = InputTracker::default();
+        // Focus in/out, wheel scroll, and left-click on an empty draft are harmless.
+        assert!(input.feed(b"\x1b[I\x1b[O\x1b[<64;10;20M\x1b[<0;12;30M\x1b[<0;12;30m").is_empty());
+        assert_eq!(input.feed(b"helloX\x1b[127;1u\x1b[13;1u"), vec!["hello"]);
+
+        // Wheel scroll mid-draft also keeps the prompt intact.
+        assert!(input.feed(b"keep \x1b[<65;5;5Mgoing\x1b[I\x1b[O").is_empty());
+        assert_eq!(input.feed(b"\r"), vec!["keep going"]);
+
+        // Non-wheel click mid-draft still fails closed.
+        assert!(input.feed(b"partial\x1b[<0;10;10M\x1b[<0;10;10m more\r").is_empty());
+
+        // Middle-click press even on an empty draft fails closed.
+        assert!(input.feed(b"\x1b[<1;10;10Mafter\r").is_empty());
+
+        // Next clean prompt records normally.
+        assert_eq!(input.feed(b"clean\r"), vec!["clean"]);
     }
 }
