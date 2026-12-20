@@ -4,13 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.6.2/SUPER-DESKTOP-2.6.1.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.7.1/SUPER-DESKTOP-2.7.0.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.7.0
+Current desktop release: 2.7.1
 
-Android GitHub APK 2.6.1 (28) updates Agent Handoff to use Create & send (creating a new agent session and waiting up to 60s for startup readiness before delivering handoff.md) and accepts newly created Codex sessions (UNKNOWN status) while skipping wrapper shells.
+Android GitHub APK 2.7.0 (29) adds Codex-only Shift+Left (⇧←) and Shift+Right (⇧→) keys to the Codex Keys panel row, Codex quick-key strip, and Codex WAITING approval bar for answering queued questions.
 
 Android GitHub APK 2.6.0 (27) adds Agent Dashboard, Ambient mode, Inbox, live tracking and Agent Handoff within a project on the same PC. Protocol 3. Prompt Queue requires PC 2.6.0+ and Android 2.6.0 (27) or later.
 
