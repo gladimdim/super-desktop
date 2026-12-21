@@ -86,6 +86,7 @@ pub(super) struct Frame<'a> {
     pub updated_at: &'a str,
     pub editor: Option<&'a crate::editor_actions::Detected>,
     pub viewport: Option<&'a crate::phone_viewport::Info>,
+    pub soft_wraps: &'a [(u32, u16)],
 }
 
 /// One serialized stream frame. Without `ansi_only` the frame is unchanged
@@ -107,12 +108,21 @@ pub(super) fn frame_json<'out>(frame: &Frame, output: &'out mut Vec<u8>) -> &'ou
         updated_at: frame.updated_at,
         editor: frame.editor,
         viewport: frame.viewport,
+        soft_wraps: frame.soft_wraps,
     }
     .write_json(output)
 }
 
-/// Content of the last frame sent: status, label, title, styled tail, grid, editor.
-type SentFrame = (&'static str, &'static str, Option<String>, Option<String>, Option<TerminalSize>, Option<Detected>);
+/// Content of the last frame sent: status, label, title, styled tail, grid, editor, soft wraps.
+type SentFrame = (
+    &'static str,
+    &'static str,
+    Option<String>,
+    Option<String>,
+    Option<TerminalSize>,
+    Option<Detected>,
+    Vec<(u32, u16)>,
+);
 
 use crate::editor_actions::Detected;
 
@@ -227,7 +237,7 @@ pub(super) fn stream(stream: &mut Connection, id: &str, ansi_only: bool, fit_vie
         }
         let current_status = status.as_ref().expect("status is set above");
         let changed = match &sent {
-            Some((s, l, t, a, g, e)) => {
+            Some((s, l, t, a, g, e, _)) => {
                 *s != current_status.status
                     || *l != current_status.label
                     || *t != title
@@ -240,9 +250,36 @@ pub(super) fn stream(stream: &mut Connection, id: &str, ansi_only: bool, fit_vie
         let viewport_info = viewport.as_ref().map(|v| &v.info);
         if changed || viewport_info != sent_viewport.as_ref() || sent_at.elapsed() >= HEARTBEAT {
             if changed {
-                sent = Some((current_status.status, current_status.label, title.clone(), captured, grid, editor.clone()));
+                let tail_changed = sent.as_ref().is_none_or(|prev| prev.3 != captured);
+                let soft_wraps = if tail_changed {
+                    match captured.as_deref() {
+                        Some(ansi) => control
+                            .capture_joined()
+                            .ok()
+                            .map(|joined| {
+                                crate::terminal_text::compute_soft_wraps(
+                                    &strip_terminal_escapes(ansi),
+                                    &joined,
+                                )
+                            })
+                            .unwrap_or_default(),
+                        None => Vec::new(),
+                    }
+                } else {
+                    sent.as_ref().map(|prev| prev.6.clone()).unwrap_or_default()
+                };
+                sent = Some((
+                    current_status.status,
+                    current_status.label,
+                    title.clone(),
+                    captured,
+                    grid,
+                    editor.clone(),
+                    soft_wraps,
+                ));
             }
             let ansi = sent.as_ref().and_then(|s| s.3.as_deref());
+            let soft_wraps = sent.as_ref().map(|s| s.6.as_slice()).unwrap_or(&[]);
             let text = frame_json(&Frame {
                 id,
                 agent_type: &agent_type,
@@ -255,6 +292,7 @@ pub(super) fn stream(stream: &mut Connection, id: &str, ansi_only: bool, fit_vie
                 updated_at: &utc_now_iso(),
                 editor: sent.as_ref().and_then(|s| s.5.as_ref()),
                 viewport: viewport_info,
+                soft_wraps,
             }, &mut output);
             // serde_json produces valid UTF-8: send its bytes as a text frame
             // without allocating a String or validating that output again.
@@ -326,6 +364,7 @@ mod tests {
             updated_at: "2026-09-24T00:00:00.000Z",
             editor: None,
             viewport: None,
+            soft_wraps: &[],
         }, &mut Vec::new()))
         .unwrap()
     }
@@ -472,5 +511,54 @@ mod tests {
         let far = probe + Duration::from_secs(60);
         wait_for_change(&activity, seen, probe, counted, far);
         assert!(probe.elapsed() < MIN_FRAME / 2, "waited {:?}", probe.elapsed());
+    }
+
+    #[test]
+    fn control_capture_and_joined_detect_soft_wraps_in_narrow_tmux_pane() {
+        let id = format!("sd_term_softwrap_{}", std::process::id());
+        let _session = crate::test_isolation::TmuxSession::start(&id, &["-x", "20", "-y", "12"], &["sh"]);
+        std::thread::sleep(Duration::from_millis(150));
+        crate::test_isolation::tmux(&[
+            "send-keys",
+            "-t",
+            &id,
+            "printf 'hello world foo bar baz\\nhttps://example.com/1234567890\\n'",
+            "Enter",
+        ]);
+        let mut control = crate::tmux_control::Control::open(&id).expect("control client");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let (visual, joined, wraps) = loop {
+            let ansi = control.capture().expect("visual capture");
+            let plain = strip_terminal_escapes(&ansi);
+            let joined = control.capture_joined().expect("joined capture");
+            if plain.contains("1234567890") && plain.contains("baz") {
+                let wraps = crate::terminal_text::compute_soft_wraps(&plain, &joined);
+                if !wraps.is_empty() {
+                    break (plain, joined, wraps);
+                }
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for wrapped output: {plain:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(wraps.iter().any(|&(_, extra)| extra == 0), "expected 0-space URL wrap in {wraps:?}");
+        assert!(wraps.iter().any(|&(_, extra)| extra == 1), "expected 1-space prose wrap in {wraps:?}");
+        let lines: Vec<&str> = visual.split('\n').collect();
+        let wrap_map: std::collections::HashMap<usize, u16> =
+            wraps.into_iter().map(|(i, s)| (i as usize, s)).collect();
+        let mut rebuilt = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            rebuilt.push_str(line);
+            if i + 1 < lines.len() {
+                if let Some(&spaces) = wrap_map.get(&i) {
+                    for _ in 0..spaces {
+                        rebuilt.push(' ');
+                    }
+                } else {
+                    rebuilt.push('\n');
+                }
+            }
+        }
+        assert!(rebuilt.contains("https://example.com/1234567890"), "rebuilt={rebuilt:?} joined={joined:?}");
+        assert!(rebuilt.contains("hello world foo bar baz"), "rebuilt={rebuilt:?} joined={joined:?}");
     }
 }

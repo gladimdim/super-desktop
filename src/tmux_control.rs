@@ -320,6 +320,10 @@ impl Control {
         self.command(&format!("capture-pane -p -e -S -300 -t {}", self.pane))
     }
 
+    pub fn capture_joined(&mut self) -> Result<String, String> {
+        self.command(&format!("capture-pane -p -J -S -300 -t {}", self.pane))
+    }
+
     /// Session names this client can address safely inside a quoted target.
     fn safe_session(&self) -> Option<&str> {
         let session = self.session.as_str();

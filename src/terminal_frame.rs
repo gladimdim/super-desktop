@@ -18,6 +18,9 @@ pub struct Frame<'a> {
     pub editor: Option<&'a crate::editor_actions::Detected>,
     /// Present only on streams that explicitly requested phone viewport sizing.
     pub viewport: Option<&'a crate::phone_viewport::Info>,
+    /// Visual line breaks that tmux created by soft wrapping: `(line_index, extra_spaces)`.
+    /// Omitted when empty so frames without soft wraps are unchanged for older phones.
+    pub soft_wraps: &'a [(u32, u16)],
 }
 
 impl Frame<'_> {
@@ -36,6 +39,8 @@ impl Frame<'_> {
             label: &'a str,
             rows: Option<u16>,
             session_title: Option<&'a str>,
+            #[serde(skip_serializing_if = "<[(u32, u16)]>::is_empty")]
+            soft_wraps: &'a [(u32, u16)],
             status: &'a str,
             tag: u8,
             tag_color: Option<&'a str>,
@@ -61,6 +66,7 @@ impl Frame<'_> {
             label: self.label,
             rows: self.rows,
             session_title: self.title,
+            soft_wraps: self.soft_wraps,
             status: self.status,
             tag: self.tag,
             tag_color: self.tag_color,
@@ -136,6 +142,7 @@ mod tests {
                             updated_at: "2026-09-27T00:00:00.000Z",
                             editor: editor.as_ref(),
                             viewport: None,
+                            soft_wraps: &[],
                         };
                         assert_eq!(frame.write_json(&mut output), reference(&frame).as_bytes());
                         let allocation = output.as_ptr();
@@ -150,6 +157,7 @@ mod tests {
                             rows: None,
                             editor: None,
                             viewport: None,
+                            soft_wraps: &[],
                             ..frame
                         };
                         assert_eq!(gone.write_json(&mut output), reference(&gone).as_bytes());
@@ -159,5 +167,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn soft_wraps_serializes_when_non_empty_and_omits_when_empty() {
+        let mut output = Vec::new();
+        let empty = Frame {
+            id: "sd_term_test",
+            agent_type: "shell",
+            status: "IDLE",
+            label: "● IDLE",
+            title: None,
+            tag: 0,
+            tag_color: None,
+            ansi: Some("hi\n"),
+            columns: Some(20),
+            rows: Some(10),
+            ansi_only: true,
+            updated_at: "2026-12-21T00:00:00.000Z",
+            editor: None,
+            viewport: None,
+            soft_wraps: &[],
+        };
+        let empty_json: serde_json::Value = serde_json::from_slice(empty.write_json(&mut output)).unwrap();
+        assert!(empty_json.get("softWraps").is_none());
+
+        let wraps = [(0u32, 0u16), (5u32, 1u16)];
+        let with_wraps = Frame { soft_wraps: &wraps, ..empty };
+        let with_json: serde_json::Value = serde_json::from_slice(with_wraps.write_json(&mut output)).unwrap();
+        assert_eq!(with_json["softWraps"], serde_json::json!([[0, 0], [5, 1]]));
     }
 }
