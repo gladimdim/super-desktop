@@ -4,11 +4,13 @@
 
 Website: https://superdesktop.dmytrogladkyi.com/
 Source: https://github.com/gladimdim/super-desktop
-Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.7.1/SUPER-DESKTOP-2.7.0.apk
+Free Android APK: https://github.com/gladimdim/super-desktop/releases/download/v2.7.2/SUPER-DESKTOP-2.8.0.apk
 Google Play edition: https://play.google.com/store/apps/details?id=com.gladimdim.superdesktop
 iPhone and iPad (App Store, listed as SUPER DESKTOP: AI Agents): https://apps.apple.com/app/super-desktop-ai-agents/id6818722591
 Author: Dmytro Gladkyi (independent developer)
-Current desktop release: 2.7.1
+Current desktop release: 2.7.2
+
+Android GitHub APK 2.8.0 (30) adds the Mobile Sign-in Assistant (Chrome Custom Tabs, one-shot localhost OAuth callback relay on PC 1.9.0+, device-code approval with pre-filled code, and explicit one-tap Paste & send code) for Antigravity, Grok, Claude, Codex, and GitHub CLI, plus exact tmux soft-wrap unwrapping across copy, selection, Files & links, Terminal links, Sign-in Assistant, and handoff (with PC 2.7.2+).
 
 Android GitHub APK 2.7.0 (29) adds Codex-only Shift+Left (⇧←) and Shift+Right (⇧→) keys to the Codex Keys panel row, Codex quick-key strip, and Codex WAITING approval bar for answering queued questions.
 
