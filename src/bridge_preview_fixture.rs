@@ -101,6 +101,28 @@ fn preview_service(mut socket: TcpStream) {
         );
         return;
     }
+    if path.starts_with("/oauth-callback") {
+        if !first.starts_with("GET ")
+            || headers.contains_key("cookie")
+            || headers.contains_key("referer")
+            || headers.contains_key("authorization")
+            || headers.contains_key("proxy-authorization")
+        {
+            let _ = socket.write_all(
+                b"HTTP/1.1 500 Credential leak\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            return;
+        }
+        let body = format!("OAUTH_CALLBACK_OK:{path}");
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = socket
+            .write_all(header.as_bytes())
+            .and_then(|_| socket.write_all(body.as_bytes()));
+        return;
+    }
     if path == "/ws" {
         if crate::ws::handshake(&mut socket, headers.get("sec-websocket-key").unwrap()).is_err() {
             return;
