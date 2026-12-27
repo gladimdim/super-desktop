@@ -45,6 +45,7 @@ fn build_with_store(root: &Box, load: Load, save: Save) -> Rc<dyn Fn()> {
         ("mcp-history", "Read prompt history", "Allow agents to read earlier prompts for a supported terminal."),
         ("mcp-editor", "Control SD Editor", "Open local files, read and modify unsaved buffers, and save files as your user account."),
         ("mcp-plugins", "Run plugin commands", "Allow authoring, executing, installing, approving and removing plugins as your user account."),
+        ("mcp-code-graph", "Use Code Graph", "Allow agents to query the native Code Graph (explore, slice, impact, trace, status and token-savings stats)."),
         ("mcp-admin", "Administer this desktop", "Allow application start and stop, settings changes, Telegram administration, peer commands, device authorization and update installation. These actions have owner authority."),
     ] {
         let row = Box::new(Orientation::Horizontal, 12);
@@ -76,7 +77,7 @@ fn build_with_store(root: &Box, load: Load, save: Save) -> Rc<dyn Fn()> {
                 config.close,
                 config.read_notes,
                 config.edit_notes,
-                config.layout, config.files, config.history, config.editor, config.plugins, config.administration,
+                config.layout, config.files, config.history, config.editor, config.plugins, config.code_graph, config.administration,
             ]
             .into_iter()
             .enumerate()
@@ -130,7 +131,8 @@ fn build_with_store(root: &Box, load: Load, save: Save) -> Rc<dyn Fn()> {
                 10 => config.history = toggle.is_active(),
                 11 => config.editor = toggle.is_active(),
                 12 => config.plugins = toggle.is_active(),
-                13 => config.administration = toggle.is_active(),
+                13 => config.code_graph = toggle.is_active(),
+                14 => config.administration = toggle.is_active(),
                 _ => unreachable!(),
             }
             match save(config) {
@@ -224,8 +226,12 @@ mod tests {
         let close = find("mcp-close").unwrap();
         let read_notes = find("mcp-read-notes").unwrap();
         let edit_notes = find("mcp-edit-notes").unwrap();
+        let code_graph = find("mcp-code-graph").unwrap();
         assert!(!controls.is_active() && !close.is_active());
         assert!(!read_notes.is_active() && !edit_notes.is_active());
+        assert!(!code_graph.is_active());
+        code_graph.set_active(true);
+        assert!(stored.get().code_graph);
         read_notes.set_active(true);
         edit_notes.set_active(true);
         assert!(stored.get().read_notes && stored.get().edit_notes);
@@ -243,6 +249,7 @@ mod tests {
         assert!(!launch.is_sensitive());
         assert!(!controls.is_sensitive() && !close.is_sensitive());
         assert!(!read_notes.is_sensitive() && !edit_notes.is_sensitive());
+        assert!(!code_graph.is_sensitive());
         enabled.set_active(true);
         assert!(launch.is_sensitive());
         assert!(launch.is_active());

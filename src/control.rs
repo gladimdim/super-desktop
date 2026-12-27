@@ -87,7 +87,7 @@ pub enum ModeAction {
 
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag="kind",rename_all="camelCase",deny_unknown_fields)]
-pub enum CardAction { Focus, Raise, Tag { value:u8 } }
+pub enum CardAction { Focus, Raise, Tag { value:u8 }, CodeGraph { enabled: bool } }
 
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag="kind",rename_all="camelCase",deny_unknown_fields)]

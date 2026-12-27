@@ -661,7 +661,7 @@ pub(crate) fn card(args: &[String]) -> Option<Output> {
     if args.first().map(String::as_str) != Some("terminal")
         || !matches!(
             args.get(1).map(String::as_str),
-            Some("focus" | "raise" | "tag")
+            Some("focus" | "raise" | "tag" | "code-graph")
         )
     {
         return None;
@@ -682,7 +682,15 @@ pub(crate) fn card(args: &[String]) -> Option<Output> {
                         .ok_or("Tag must be 0..8.")?,
                 },
             ),
-            _ => return Err("Use terminal focus/raise ID, or terminal tag set ID VALUE."),
+            ["terminal", "code-graph", id, value] => {
+                let enabled = match value.to_ascii_lowercase().as_str() {
+                    "on" | "true" => true,
+                    "off" | "false" => false,
+                    _ => return Err("Use on or off for terminal code-graph."),
+                };
+                (*id, CardAction::CodeGraph { enabled })
+            }
+            _ => return Err("Use terminal focus/raise ID, terminal tag set ID VALUE, or terminal code-graph ID on|off."),
         };
         let epoch = options.required("--expect-epoch")?;
         let revision = options.required("--expect-revision")?;

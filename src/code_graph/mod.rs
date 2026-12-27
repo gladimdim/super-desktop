@@ -6,6 +6,7 @@ pub mod db;
 pub mod extractors;
 pub mod mcp;
 pub mod queries;
+pub mod redact;
 pub mod settings;
 pub mod telemetry;
 pub mod workspaces;

@@ -118,6 +118,23 @@ pub fn save(settings: &CodeGraphSettings) -> io::Result<()> {
 }
 
 pub fn load_at(path: &Path) -> io::Result<CodeGraphSettings> {
+    if let Some(parent) = path.parent() {
+        match fs::symlink_metadata(parent) {
+            Ok(metadata)
+                if !metadata.is_dir()
+                    || metadata.file_type().is_symlink()
+                    || metadata.uid() != unsafe { libc::getuid() }
+                    || metadata.mode() & 0o022 != 0 =>
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Unsafe Code Graph settings directory",
+                ));
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
@@ -144,6 +161,16 @@ pub fn save_at(path: &Path, settings: &CodeGraphSettings) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid settings path"))?;
+    if !parent.is_absolute()
+        || parent
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid settings path",
+        ));
+    }
     let mut cur = PathBuf::new();
     for comp in parent.components() {
         cur.push(comp.as_os_str());
@@ -159,6 +186,25 @@ pub fn save_at(path: &Path, settings: &CodeGraphSettings) -> io::Result<()> {
                 fs::DirBuilder::new().mode(0o700).create(&cur)?;
             }
             Err(e) => return Err(e),
+        }
+    }
+    let parent_meta = fs::symlink_metadata(parent)?;
+    if !parent_meta.is_dir()
+        || parent_meta.file_type().is_symlink()
+        || parent_meta.uid() != unsafe { libc::getuid() }
+        || parent_meta.mode() & 0o022 != 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Unsafe Code Graph settings directory",
+        ));
+    }
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Code Graph settings target must be a regular file",
+            ));
         }
     }
     let nonce = std::time::SystemTime::now()
@@ -228,6 +274,14 @@ pub struct HarnessWireResult {
 }
 
 fn atomic_write_text(path: &Path, content: &str, mode: u32) -> io::Result<()> {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Refusing to write to symlink or non-regular file",
+            ));
+        }
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -241,6 +295,7 @@ fn atomic_write_text(path: &Path, content: &str, mode: u32) -> io::Result<()> {
             .write(true)
             .create_new(true)
             .mode(mode)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&temp)?;
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
@@ -769,6 +824,43 @@ mod tests {
         let gm_txt = fs::read_to_string(&gm).unwrap();
         assert!(gm_txt.contains("code_explore"));
         assert!(!gm_txt.contains("\nold\n"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn settings_and_atomic_write_fail_closed_on_symlinks_and_loose_perms() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = std::env::temp_dir().join(format!("sd-cg-sec-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let file = tmp.join("code-graph.json");
+        let s = CodeGraphSettings { enabled: true, ..Default::default() };
+        save_at(&file, &s).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+
+        // Loose file permissions fail closed.
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(load_at(&file).is_err());
+
+        // World-writable parent dir fails closed on load and save.
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(load_at(&file).is_err());
+        assert!(save_at(&file, &s).is_err());
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // Symlink target fails closed on load, save, and atomic_write_text.
+        let target = tmp.join("victim.json");
+        fs::write(&target, "KEEP_ME").unwrap();
+        let link = tmp.join("link.json");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(load_at(&link).is_err());
+        assert!(save_at(&link, &s).is_err());
+        assert!(atomic_write_text(&link, "OVERWRITE", 0o600).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "KEEP_ME");
 
         let _ = fs::remove_dir_all(&tmp);
     }

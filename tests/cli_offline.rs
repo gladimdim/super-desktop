@@ -263,3 +263,322 @@ fn cli_structured_argument_errors_keep_their_codes_and_messages() {
     drop(listener);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn cli_code_graph_help_schema_and_negative_argument_checks() {
+    let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = std::env::temp_dir().join(format!("sd-cli-cg-neg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let subcommands = [
+        "serve",
+        "status",
+        "config",
+        "stats",
+        "sessions",
+        "enable",
+        "disable",
+        "wire",
+        "init-project",
+        "project-auto",
+        "session-opt-in",
+        "explore",
+        "slice",
+        "impact",
+        "trace",
+    ];
+    for executable in [
+        env!("CARGO_BIN_EXE_super-desktop-client"),
+        env!("CARGO_BIN_EXE_super-desktop"),
+    ] {
+        // Positive: help and schema for every code-graph subcommand + terminal code-graph.
+        for sub in subcommands {
+            let out = Command::new(executable)
+                .args(["code-graph", sub, "--help"])
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .env("XDG_STATE_HOME", &root)
+                .env("XDG_CACHE_HOME", &root)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "help failed for {sub}");
+            let sch = Command::new(executable)
+                .args(["schema", "code-graph", sub, "--format", "json"])
+                .env("HOME", &root)
+                .output()
+                .unwrap();
+            assert_eq!(sch.status.code(), Some(0), "schema failed for {sub}");
+            let val: serde_json::Value = serde_json::from_slice(&sch.stdout).unwrap();
+            assert_eq!(val["ok"], true);
+            assert_eq!(val["data"]["commands"][0]["name"], format!("code-graph {sub}"));
+        }
+        let tc = Command::new(executable)
+            .args(["schema", "terminal", "code-graph", "--format", "json"])
+            .env("HOME", &root)
+            .output()
+            .unwrap();
+        assert_eq!(tc.status.code(), Some(0));
+
+        // Negative cases: missing args, invalid toggles/formats/numbers, unknown flags, control chars.
+        let neg_cases: &[&[&str]] = &[
+            &["code-graph", "unknown-sub"],
+            &["code-graph", "explore"],
+            &["code-graph", "slice"],
+            &["code-graph", "impact"],
+            &["code-graph", "trace", "one"],
+            &["code-graph", "project-auto", "/tmp"],
+            &["code-graph", "project-auto", "/tmp", "maybe"],
+            &["code-graph", "session-opt-in", "s1"],
+            &["code-graph", "session-opt-in", "s1", "maybe"],
+            &["code-graph", "status", "--bogus"],
+            &["code-graph", "enable", "--bogus"],
+            &["code-graph", "serve", "--bogus"],
+            &["code-graph", "serve", "extra-pos"],
+            &["code-graph", "status", "--format", "yaml"],
+            &["code-graph", "explore", "q", "--budget"],
+            &["code-graph", "explore", "q", "--budget", "abc"],
+            &["code-graph", "status", "--workspace"],
+            &["code-graph", "slice", "a", "--max-lines"],
+            &["code-graph", "impact", "a", "--depth"],
+            &["code-graph", "impact", "a", "--depth", "xyz"],
+            &["code-graph", "impact", "a", "--limit"],
+            &["code-graph", "trace", "a", "b", "--max-hops"],
+            &["code-graph", "status", "--rebuild=1"],
+            &["code-graph", "enable", "--wire=1"],
+            &["code-graph", "bad\x1b]52;c;secret"],
+            &["code-graph", "explore", "q\x1b]52;c;secret"],
+            &["code-graph", "session-opt-in", "s\x1b[31m", "on"],
+            &["code-graph", "explore", "q\x1b]52;c;secret", "--json"],
+            &["terminal", "code-graph", "card-1", "maybe"],
+            &["terminal", "code-graph", "card-1", "on"],
+            &["terminal", "code-graph", "bad id", "on", "--expect-epoch", "e", "--expect-revision", &"a".repeat(64), "--request-id", "r"],
+        ];
+        for args in neg_cases {
+            let out = Command::new(executable)
+                .args(*args)
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .env("XDG_STATE_HOME", &root)
+                .env("XDG_CACHE_HOME", &root)
+                .output()
+                .unwrap();
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "{args:?}: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                !out.stdout.contains(&0x1b) && !out.stderr.contains(&0x1b),
+                "raw ESC leaked for {args:?}"
+            );
+            if args.contains(&"--json") {
+                let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert_eq!(v["ok"], false);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_mcp_policy_positive_negative_and_security_checks() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = std::env::temp_dir().join(format!("sd-cli-mcp-pol-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let cfg_dir = root.join("super-desktop");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&cfg_dir)
+        .unwrap();
+    let policy_path = cfg_dir.join("mcp.json");
+
+    for executable in [
+        env!("CARGO_BIN_EXE_super-desktop-client"),
+        env!("CARGO_BIN_EXE_super-desktop"),
+    ] {
+        let _ = std::fs::remove_file(&policy_path);
+        // Positive: show on fresh config returns all 15 boolean fields with codeGraph=false.
+        let show = Command::new(executable)
+            .args(["mcp", "policy", "show"])
+            .env("HOME", &root)
+            .env("XDG_CONFIG_HOME", &root)
+            .output()
+            .unwrap();
+        assert_eq!(show.status.code(), Some(0));
+        let mut policy: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
+        assert_eq!(policy.as_object().unwrap().len(), 15);
+        assert_eq!(policy["codeGraph"], false);
+
+        // Positive: replace via --file persists 0600 file.
+        policy["codeGraph"] = serde_json::json!(true);
+        let good_file = root.join("good-policy.json");
+        std::fs::write(&good_file, serde_json::to_string(&policy).unwrap()).unwrap();
+        let rep = Command::new(executable)
+            .args(["mcp", "policy", "replace", "--file", good_file.to_str().unwrap()])
+            .env("HOME", &root)
+            .env("XDG_CONFIG_HOME", &root)
+            .output()
+            .unwrap();
+        assert_eq!(rep.status.code(), Some(0));
+        assert_eq!(std::fs::metadata(&policy_path).unwrap().permissions().mode() & 0o777, 0o600);
+        let after = Command::new(executable)
+            .args(["mcp", "policy", "show"])
+            .env("HOME", &root)
+            .env("XDG_CONFIG_HOME", &root)
+            .output()
+            .unwrap();
+        let after_val: serde_json::Value = serde_json::from_slice(&after.stdout).unwrap();
+        assert_eq!(after_val["codeGraph"], true);
+
+        // Negative payloads: missing field, extra field, non-boolean, bad JSON, --request-id, --target remote.
+        let mut missing = policy.clone();
+        missing.as_object_mut().unwrap().remove("codeGraph");
+        let mut extra = policy.clone();
+        extra.as_object_mut().unwrap().insert("evil".into(), serde_json::json!(true));
+        let mut non_bool = policy.clone();
+        non_bool["codeGraph"] = serde_json::json!("yes");
+        for (idx, body) in [
+            missing.to_string(),
+            extra.to_string(),
+            non_bool.to_string(),
+            "not-json".to_string(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bad = root.join(format!("bad-{idx}.json"));
+            std::fs::write(&bad, body).unwrap();
+            let out = Command::new(executable)
+                .args(["mcp", "policy", "replace", "--file", bad.to_str().unwrap()])
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2), "case {idx} should fail");
+        }
+        for args in [
+            vec!["mcp", "policy", "show", "--request-id", "r1"],
+            vec!["mcp", "policy", "show", "--target", "remote"],
+        ] {
+            let out = Command::new(executable)
+                .args(args)
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2));
+        }
+
+        // Security: loose file mode, symlink, and world-writable parent dir fail closed.
+        std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_ne!(
+            Command::new(executable)
+                .args(["mcp", "policy", "show"])
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .output()
+                .unwrap()
+                .status
+                .code(),
+            Some(0)
+        );
+        std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(&cfg_dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert_ne!(
+            Command::new(executable)
+                .args(["mcp", "policy", "show"])
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .output()
+                .unwrap()
+                .status
+                .code(),
+            Some(0)
+        );
+        std::fs::set_permissions(&cfg_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let victim = root.join("victim.json");
+        std::fs::write(&victim, "KEEP").unwrap();
+        std::fs::remove_file(&policy_path).unwrap();
+        std::os::unix::fs::symlink(&victim, &policy_path).unwrap();
+        assert_ne!(
+            Command::new(executable)
+                .args(["mcp", "policy", "show"])
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .output()
+                .unwrap()
+                .status
+                .code(),
+            Some(0)
+        );
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "KEEP");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_remaining_command_families_reject_invalid_arguments_offline() {
+    let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = std::env::temp_dir().join(format!("sd-cli-fam-neg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let cases: &[&[&str]] = &[
+        // telegram
+        &["telegram", "bogus"],
+        &["telegram", "status", "--request-id", "r1"],
+        &["telegram", "setup-mini-app", "--request-id", "r1"],
+        &["telegram", "set", "botToken", "--request-id", "r1"],
+        // connection
+        &["connection", "bogus"],
+        &["connection", "invite", "--request-id", "r1"],
+        &["connection", "approve", "abc", "--request-id", "r1"],
+        &["connection", "reject", "abc", "--request-id", "r1"],
+        &["connection", "tv-code", "bogus"],
+        // peer
+        &["peer", "add", "--port", "0"],
+        &["peer", "add", "--port", "70000"],
+        &["peer", "list", "extra"],
+        // terminal files
+        &["terminal", "files", "read", "card-1", &"a".repeat(64), "--offset", "1", "--output", "/tmp/x"],
+        &["terminal", "files", "read", "card-1", "bad-asset"],
+        &["terminal", "files", "read", "card-1", &"a".repeat(64), "--offset", "abc"],
+        // audit / access / doctor / updates
+        &["access", "list", "--request-id", "r1"],
+        &["audit", "list", "--output", "/tmp/x"],
+        &["audit", "export", "--limit", "10", "--output", "/tmp/x"],
+        &["updates", "install", "--check", "c1", "--expect-version", "1.0.0", "--expect-commit", "short", "--request-id", "r1"],
+        &["doctor", "--request-id", "r1"],
+        // settings / note / workspace
+        &["settings", "shortcut", "preview", "--combo", "SUPER + F8", "--preview", "abc"],
+        &["settings", "shortcut", "apply", "--combo", "SUPER + F8", "--request-id", "r1"],
+        &["note", "create", "--request-id", "r1"],
+        &["workspace", "set", "/tmp"],
+    ];
+    for executable in [
+        env!("CARGO_BIN_EXE_super-desktop-client"),
+        env!("CARGO_BIN_EXE_super-desktop"),
+    ] {
+        for args in cases {
+            let out = Command::new(executable)
+                .args(*args)
+                .env("HOME", &root)
+                .env("XDG_CONFIG_HOME", &root)
+                .env("XDG_STATE_HOME", &root)
+                .env("XDG_RUNTIME_DIR", &root)
+                .output()
+                .unwrap();
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "{args:?}: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -107,10 +107,27 @@ fn now_epoch_secs() -> i64 {
 }
 
 pub fn open_telemetry_at(path: &Path) -> rusqlite::Result<Connection> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("Refusing non-regular telemetry path: {}", path.display())),
+            ));
+        }
+    }
     if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+        if !parent.as_os_str().is_empty() {
+            crate::platform::fs::ensure_private_dir(parent).map_err(|e| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(e.to_string()),
+                )
+            })?;
+        }
     }
     let conn = Connection::open(path)?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     conn.busy_timeout(Duration::from_secs(5))?;
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
@@ -251,7 +268,15 @@ pub fn record_query_at(
     let returned_tokens = (returned_bytes / 4) as u64;
     let avoided_tokens = (avoided_bytes / 4) as u64;
     let saved_tokens = avoided_tokens.saturating_sub(returned_tokens);
-    let err_str = error.unwrap_or("");
+    let raw_err = error.unwrap_or("");
+    let err_str: String = if raw_err.is_empty() {
+        String::new()
+    } else {
+        super::redact::sanitize_output(&super::redact::redact_tokens(raw_err))
+            .chars()
+            .take(512)
+            .collect()
+    };
     let ok_query = if error.is_none() { 1i64 } else { 0i64 };
 
     if !session_id.trim().is_empty() {
@@ -507,8 +532,10 @@ mod tests {
 
     #[test]
     fn badge_transitions_and_token_savings_accumulate() {
-        let tmp = std::env::temp_dir().join(format!("sd-cg-tel-{}.sqlite", std::process::id()));
-        let _ = fs::remove_file(&tmp);
+        let dir = std::env::temp_dir().join(format!("sd-cg-tel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let tmp = dir.join("telemetry.sqlite");
 
         let mut settings = CodeGraphSettings::default();
         // Global OFF -> Red
@@ -562,6 +589,6 @@ mod tests {
         assert_eq!(format_relative_time_from(200_000 - 7200, 200_000), "2h ago");
         assert_eq!(format_relative_time_from(200_000 - 172_800, 200_000), "2d ago");
 
-        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

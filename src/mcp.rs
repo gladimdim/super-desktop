@@ -8,6 +8,13 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 
 const MAX_LINE: usize = 64 * 1024;
+const CODE_GRAPH_TOOLS: &[&str] = &[
+    "code_explore",
+    "code_slice",
+    "code_impact",
+    "code_trace",
+    "code_graph_status",
+];
 const TOOLS: &[(&str, &str, &str)] = &[
     ("app_status", "Inspect daemon readiness, visibility and card counts.", ""),
     ("capabilities", "Inspect supported local control operations and limits.", ""),
@@ -146,12 +153,344 @@ fn schema(kind: &str) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
 
+fn code_graph_tool_def(name: &str) -> Value {
+    let (description, input_schema) = match name {
+        "code_explore" => (
+            "Search the native Rust SQLite FTS5 code graph and return ranked exact source slices in one call. Requires the Use Code Graph permission.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Feature keywords, symbol, HTTP route, or class name." },
+                    "budget_lines": { "type": "integer", "minimum": 20, "maximum": 600, "default": 160, "description": "Max output lines (20–600, default 160)." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                },
+                "required": ["query"]
+            }),
+        ),
+        "code_slice" => (
+            "Return exact numbered source slices for symbols, Type::method, Class.method, file:L1-L2, or routes. Requires the Use Code Graph permission.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "targets": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 512 }, "description": "One or more slice specs." },
+                    "max_lines": { "type": "integer", "minimum": 10, "maximum": 600, "default": 220, "description": "Max lines per target slice (10–600, default 220)." },
+                    "context_lines": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Extra lines around each slice (0–20, default 0)." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                },
+                "required": ["targets"]
+            }),
+        ),
+        "code_impact" => (
+            "Show multi-hop callers/consumers, scene script links, C++ includes, and HTTP routes for a symbol or file. Requires the Use Code Graph permission.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "symbol": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Symbol, file, class, or /api/v1/... route." },
+                    "depth": { "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Hop depth (1–4, default 2)." },
+                    "limit": { "type": "integer", "minimum": 5, "maximum": 100, "default": 25, "description": "Max hits per hop (5–100, default 25)." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                },
+                "required": ["symbol"]
+            }),
+        ),
+        "code_trace" => (
+            "Find the shortest call, import, include, or scene path between two files, classes, or routes. Requires the Use Code Graph permission.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Start symbol, file, or route." },
+                    "target": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "End symbol, file, or route." },
+                    "max_hops": { "type": "integer", "minimum": 1, "maximum": 6, "default": 5, "description": "Max BFS hops (1–6, default 5)." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                },
+                "required": ["source", "target"]
+            }),
+        ),
+        "code_graph_status" => (
+            "Inspect Code Graph index status, feature settings, harness wiring, and token-savings statistics. Requires the Use Code Graph permission.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." },
+                    "rebuild": { "type": "boolean", "default": false, "description": "Force a full index rebuild (default false)." }
+                }
+            }),
+        ),
+        _ => unreachable!(),
+    };
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": input_schema,
+        "outputSchema": schemars::schema_for!(control::Reply),
+        "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+        }
+    })
+}
+
+fn validate_code_graph_str(val: &Value, max: usize, field: &str) -> Result<String, &'static str> {
+    let s = val.as_str().ok_or("Expected a string argument")?;
+    if s.trim().is_empty() || s.len() > max || s.contains('\0') {
+        let _ = field;
+        return Err("String argument outside the tool limits");
+    }
+    Ok(s.to_owned())
+}
+
+fn validate_code_graph_u64(val: &Value, min: u64, max: u64) -> Result<usize, &'static str> {
+    let n = val.as_u64().ok_or("Integer argument outside the tool limits")?;
+    if n < min || n > max {
+        return Err("Integer argument outside the tool limits");
+    }
+    Ok(n as usize)
+}
+
+enum CodeGraphCall {
+    Explore { query: String, budget_lines: usize, workspace: Option<String> },
+    Slice { targets: Vec<String>, max_lines: usize, context_lines: usize, workspace: Option<String> },
+    Impact { symbol: String, depth: usize, limit: usize, workspace: Option<String> },
+    Trace { source: String, target: String, max_hops: usize, workspace: Option<String> },
+    Status { workspace: Option<String>, rebuild: bool },
+}
+
+fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'static str> {
+    let empty = json!({});
+    let map = if args.is_null() {
+        empty.as_object().unwrap()
+    } else {
+        args.as_object().ok_or("Arguments must be an object")?
+    };
+    let check_keys = |allowed: &[&str]| -> Result<(), &'static str> {
+        if map.keys().any(|k| !allowed.contains(&k.as_str())) {
+            return Err("Unknown tool argument");
+        }
+        Ok(())
+    };
+    let workspace = match map.get("workspace") {
+        Some(v) => Some(validate_code_graph_str(v, 4096, "workspace")?),
+        None => None,
+    };
+    match name {
+        "code_explore" => {
+            check_keys(&["query", "budget_lines", "workspace"])?;
+            let query = validate_code_graph_str(
+                map.get("query").ok_or("Required argument missing; inspect the tool schema")?,
+                4096,
+                "query",
+            )?;
+            let budget_lines = match map.get("budget_lines") {
+                Some(v) => validate_code_graph_u64(v, 20, 600)?,
+                None => 160,
+            };
+            Ok(CodeGraphCall::Explore { query, budget_lines, workspace })
+        }
+        "code_slice" => {
+            check_keys(&["targets", "max_lines", "context_lines", "workspace"])?;
+            let raw = map
+                .get("targets")
+                .ok_or("Required argument missing; inspect the tool schema")?
+                .as_array()
+                .ok_or("Expected an array")?;
+            if raw.is_empty() || raw.len() > 32 {
+                return Err("Use 1–32 slice targets");
+            }
+            let mut targets = Vec::with_capacity(raw.len());
+            for item in raw {
+                targets.push(validate_code_graph_str(item, 512, "targets")?);
+            }
+            let max_lines = match map.get("max_lines") {
+                Some(v) => validate_code_graph_u64(v, 10, 600)?,
+                None => 220,
+            };
+            let context_lines = match map.get("context_lines") {
+                Some(v) => validate_code_graph_u64(v, 0, 20)?,
+                None => 0,
+            };
+            Ok(CodeGraphCall::Slice { targets, max_lines, context_lines, workspace })
+        }
+        "code_impact" => {
+            check_keys(&["symbol", "depth", "limit", "workspace"])?;
+            let symbol = validate_code_graph_str(
+                map.get("symbol").ok_or("Required argument missing; inspect the tool schema")?,
+                4096,
+                "symbol",
+            )?;
+            let depth = match map.get("depth") {
+                Some(v) => validate_code_graph_u64(v, 1, 4)?,
+                None => 2,
+            };
+            let limit = match map.get("limit") {
+                Some(v) => validate_code_graph_u64(v, 5, 100)?,
+                None => 25,
+            };
+            Ok(CodeGraphCall::Impact { symbol, depth, limit, workspace })
+        }
+        "code_trace" => {
+            check_keys(&["source", "target", "max_hops", "workspace"])?;
+            let source = validate_code_graph_str(
+                map.get("source").ok_or("Required argument missing; inspect the tool schema")?,
+                4096,
+                "source",
+            )?;
+            let target = validate_code_graph_str(
+                map.get("target").ok_or("Required argument missing; inspect the tool schema")?,
+                4096,
+                "target",
+            )?;
+            let max_hops = match map.get("max_hops") {
+                Some(v) => validate_code_graph_u64(v, 1, 6)?,
+                None => 5,
+            };
+            Ok(CodeGraphCall::Trace { source, target, max_hops, workspace })
+        }
+        "code_graph_status" => {
+            check_keys(&["workspace", "rebuild"])?;
+            let rebuild = match map.get("rebuild") {
+                Some(v) => v.as_bool().ok_or("Expected a boolean argument")?,
+                None => false,
+            };
+            Ok(CodeGraphCall::Status { workspace, rebuild })
+        }
+        _ => Err("Unknown tool"),
+    }
+}
+
+fn execute_code_graph_call(call: CodeGraphCall) -> Value {
+    use crate::code_graph::{queries, settings as cg_settings, telemetry, SUPPORTED_LANGUAGES};
+    use std::path::PathBuf;
+
+    let ws_string = |ws: Option<String>| {
+        ws.or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| ".".into())
+    };
+    let finish_query = |ws_str: String, res: Result<queries::QueryResult, String>| match res {
+        Ok(qr) => {
+            telemetry::record_query("", "mcp", &ws_str, qr.returned_bytes, qr.avoided_bytes, None);
+            let saved = ((qr.avoided_bytes / 4) as u64).saturating_sub((qr.returned_bytes / 4) as u64);
+            json!(control::Reply::success(
+                "mcp",
+                json!({
+                    "text": qr.text,
+                    "returnedBytes": qr.returned_bytes,
+                    "avoidedBytes": qr.avoided_bytes,
+                    "tokensSaved": saved,
+                    "workspace": ws_str
+                })
+            ))
+        }
+        Err(err) => {
+            telemetry::record_query("", "mcp", &ws_str, 0, 0, Some(&err));
+            json!(control::Reply::failure("mcp", "code_graph_error", &err))
+        }
+    };
+
+    match call {
+        CodeGraphCall::Explore { query, budget_lines, workspace } => {
+            let ws_str = ws_string(workspace);
+            let res = queries::query_explore(&query, budget_lines, Some(PathBuf::from(&ws_str).as_path()));
+            finish_query(ws_str, res)
+        }
+        CodeGraphCall::Slice { targets, max_lines, context_lines, workspace } => {
+            let ws_str = ws_string(workspace);
+            let res = queries::query_slice(&targets, max_lines, context_lines, Some(PathBuf::from(&ws_str).as_path()));
+            finish_query(ws_str, res)
+        }
+        CodeGraphCall::Impact { symbol, depth, limit, workspace } => {
+            let ws_str = ws_string(workspace);
+            let res = queries::query_impact(&symbol, depth, limit, Some(PathBuf::from(&ws_str).as_path()));
+            finish_query(ws_str, res)
+        }
+        CodeGraphCall::Trace { source, target, max_hops, workspace } => {
+            let ws_str = ws_string(workspace);
+            let res = queries::query_trace(&source, &target, max_hops, Some(PathBuf::from(&ws_str).as_path()));
+            finish_query(ws_str, res)
+        }
+        CodeGraphCall::Status { workspace, rebuild } => {
+            let ws_str = ws_string(workspace);
+            let status = match queries::query_status_data(Some(PathBuf::from(&ws_str).as_path()), rebuild) {
+                Ok(s) => s,
+                Err(err) => return json!(control::Reply::failure("mcp", "code_graph_error", &err)),
+            };
+            let cfg = cg_settings::load().unwrap_or_default();
+            let exe = cg_settings::executable();
+            let harnesses: Vec<Value> = cg_settings::detect_harness_wiring(&exe)
+                .into_iter()
+                .map(|h| json!({
+                    "id": h.id,
+                    "label": h.label,
+                    "configExists": h.config_exists,
+                    "wiredToSd": h.wired_to_sd,
+                    "wiredOther": h.wired_other
+                }))
+                .collect();
+            let tot = telemetry::total_stats();
+            let total_pct = telemetry::reduction_pct(tot.tokens_saved, tot.avoided_tokens);
+            let sessions: Vec<Value> = telemetry::all_sessions()
+                .into_iter()
+                .map(|s| json!({
+                    "sessionId": s.session_id,
+                    "harness": s.harness,
+                    "projectDir": s.project_dir,
+                    "optedIn": s.opted_in,
+                    "badgeColor": match s.color(cfg.enabled) {
+                        telemetry::BadgeColor::Green => "green",
+                        telemetry::BadgeColor::Yellow => "yellow",
+                        telemetry::BadgeColor::Red => "red",
+                    },
+                    "queries": s.queries,
+                    "tokensSaved": s.tokens_saved,
+                    "lastQueryAt": s.last_query_at,
+                    "lastError": s.last_error
+                }))
+                .collect();
+            json!(control::Reply::success(
+                "mcp",
+                json!({
+                    "enabled": cfg.enabled,
+                    "workspace": status.workspace,
+                    "profile": status.profile,
+                    "gitRoot": status.git_root,
+                    "dbPath": status.db_path,
+                    "dbBytes": status.db_bytes,
+                    "sync": status.sync,
+                    "totals": status.totals,
+                    "repos": status.repos,
+                    "languages": SUPPORTED_LANGUAGES,
+                    "harnesses": harnesses,
+                    "telemetry": {
+                        "queries": tot.queries,
+                        "tokensSaved": tot.tokens_saved,
+                        "returnedTokens": tot.returned_tokens,
+                        "avoidedTokens": tot.avoided_tokens,
+                        "reductionPct": total_pct,
+                        "sessionsCount": sessions.len()
+                    },
+                    "sessions": sessions
+                })
+            ))
+        }
+    }
+}
+
 fn tools(config: Config) -> Value {
     Value::Array(TOOLS.iter().filter(|(name, _, _)| config.allows(name)).map(|(name, description, kind)| {
         let mutation = matches!(*kind, "attached_prompt" | "launch" | "prompt" | "launch_prompt" | "send" | "keys" | "interrupt" | "close" | "note_create" | "note_update" | "note_delete");
         json!({"name":name,"description":description,"inputSchema":schema(kind),"outputSchema":schemars::schema_for!(control::Reply),
             "annotations":{"readOnlyHint":!mutation,"destructiveHint":mutation && *kind != "note_create","idempotentHint":!mutation,"openWorldHint":mutation}})
-    }).chain(mcp_operations::OPS.iter().filter(|op| config.allows(op.name)).map(|op| op.tool())).chain(mcp_client_tools::NAMES.iter().filter(|n|config.allows(n)).map(|n|mcp_client_tools::tool(n))).collect())
+    }).chain(CODE_GRAPH_TOOLS.iter().filter(|n| config.allows(n)).map(|n| code_graph_tool_def(n))).chain(mcp_operations::OPS.iter().filter(|op| config.allows(op.name)).map(|op| op.tool())).chain(mcp_client_tools::NAMES.iter().filter(|n|config.allows(n)).map(|n|mcp_client_tools::tool(n))).collect())
 }
 
 struct ToolCall {
@@ -556,6 +895,23 @@ impl Session {
                 }
                 json!({"tools":tools(config)})
             }
+            "tools/call" if params["name"].as_str().is_some_and(|n| CODE_GRAPH_TOOLS.contains(&n)) => {
+                let name = params["name"].as_str().unwrap();
+                let parsed = match parse_code_graph_call(name, &params["arguments"]) {
+                    Ok(c) => c,
+                    Err(msg) => return Some(error(id, -32602, msg)),
+                };
+                let reply = if config.allows(name) {
+                    execute_code_graph_call(parsed)
+                } else {
+                    json!(control::Reply::failure(
+                        "mcp",
+                        "mcp_disabled",
+                        "This Code Graph MCP tool is disabled in Settings → MCP."
+                    ))
+                };
+                json!({"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply,"isError":reply["ok"] != true})
+            }
             "tools/call" if params["name"].as_str().is_some_and(|n| mcp_client_tools::NAMES.contains(&n)) => {
                 let name = params["name"].as_str().unwrap();
                 let reply = if config.allows(name) {
@@ -640,7 +996,7 @@ mod tests {
             close: true,
             read_notes: true,
             edit_notes: true,
-            layout: true, files: true, administration: true, history: true, plugins: true, editor: true,
+            layout: true, files: true, administration: true, history: true, plugins: true, editor: true, code_graph: true,
         }
     }
     fn initialized() -> Value {
@@ -680,7 +1036,7 @@ mod tests {
         assert_eq!(calls, 1);
         assert_eq!(
             replies[1]["result"]["tools"].as_array().unwrap().len(),
-            TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len()
+            TOOLS.len() + CODE_GRAPH_TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len()
         );
         assert_eq!(replies[2]["result"]["isError"], false);
     }
@@ -873,6 +1229,13 @@ mod tests {
         assert!(matches!(command(&json!({"name":"capture_terminal","arguments":{"id":"card","history":true,"lines":2000}})).unwrap().command,Command::Capture {history:true,lines:Some(2000),..}));
         for tool in tools(all_enabled()).as_array().unwrap() {
             if mcp_client_tools::NAMES.contains(&tool["name"].as_str().unwrap()) { continue; }
+            if CODE_GRAPH_TOOLS.contains(&tool["name"].as_str().unwrap()) {
+                assert_eq!(tool["annotations"]["readOnlyHint"], true);
+                assert_eq!(tool["annotations"]["destructiveHint"], false);
+                assert_eq!(tool["annotations"]["idempotentHint"], true);
+                assert_eq!(tool["annotations"]["openWorldHint"], false);
+                continue;
+            }
             if let Some(op) = mcp_operations::lookup(tool["name"].as_str().unwrap()) {
                 assert_eq!(tool["annotations"]["readOnlyHint"], !op.mutation);
                 assert_eq!(tool["inputSchema"]["required"].as_array().unwrap().contains(&json!("requestId")), op.mutation);
@@ -927,7 +1290,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len()
+            TOOLS.len() + CODE_GRAPH_TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len()
         );
         assert!(s
             .handle(list.clone(), &mut |_| panic!(), Config::disabled())
@@ -1036,5 +1399,68 @@ mod tests {
         };
         let r = s.handle(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_status"}}), &mut |_| json!({"ok":false,"error":{"code":"unavailable"}}), all_enabled()).unwrap();
         assert_eq!(r["result"]["isError"], true);
+    }
+
+    #[test]
+    fn mcp_code_graph_tools_validate_and_gate() {
+        let mut s = Session { initialized: true, ready: true };
+        // Default config omits all 5 direct code graph tools and blocks calls.
+        let list = s.handle(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), &mut |_| panic!(), Config::default()).unwrap();
+        let default_names: Vec<&str> = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        for tool in CODE_GRAPH_TOOLS {
+            assert!(!default_names.contains(tool), "{tool} should be hidden by default");
+        }
+        assert_eq!(default_names.len(), 14);
+        assert_eq!(
+            TOOLS.len() + CODE_GRAPH_TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len(),
+            99
+        );
+        let blocked = s
+            .handle(
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"hello"}}}),
+                &mut |_| panic!(),
+                Config::default(),
+            )
+            .unwrap();
+        assert_eq!(blocked["result"]["isError"], true);
+        assert_eq!(blocked["result"]["structuredContent"]["error"]["code"], "mcp_disabled");
+
+        // Invalid args return -32602 even before checking permissions.
+        for bad in [
+            json!({"name":"code_explore","arguments":{"query":""}}),
+            json!({"name":"code_explore","arguments":{"query":"ok","budget_lines":5}}),
+            json!({"name":"code_slice","arguments":{"targets":[]}}),
+            json!({"name":"code_impact","arguments":{"symbol":"a","depth":9}}),
+            json!({"name":"code_trace","arguments":{"source":"a"}}),
+            json!({"name":"code_graph_status","arguments":{"extra":true}}),
+        ] {
+            let resp = s
+                .handle(
+                    json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":bad}),
+                    &mut |_| panic!(),
+                    all_enabled(),
+                )
+                .unwrap();
+            assert_eq!(resp["error"]["code"], -32602, "{bad}");
+        }
+
+        // Enabling code_graph exposes all 5 tools.
+        let mut cg_cfg = Config::default();
+        cg_cfg.code_graph = true;
+        let list_cg = s.handle(json!({"jsonrpc":"2.0","id":4,"method":"tools/list"}), &mut |_| panic!(), cg_cfg).unwrap();
+        let cg_names: Vec<&str> = list_cg["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        for tool in CODE_GRAPH_TOOLS {
+            assert!(cg_names.contains(tool), "{tool} should be exposed when code_graph=true");
+        }
     }
 }

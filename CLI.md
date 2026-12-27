@@ -64,7 +64,7 @@ capabilities. Plugin tools also support offline workflows. Starting the
 application requires an explicit lifecycle action.
 
 Open **Settings → MCP** to control access. Fresh preferences expose 14 metadata
-tools. All 13 optional permissions together expose 88 tools. Inspect the policy
+tools. All 14 optional permissions together expose 99 tools. Inspect the policy
 with `super-desktop mcp policy show`. Edit the complete JSON document and pass
 it to `super-desktop mcp policy replace --stdin` from the local CLI. Disabled
 tools are omitted from discovery and calls return `mcp_disabled`. The controls
@@ -112,6 +112,7 @@ These controls govern MCP exposure, not the separate owner CLI or an OS sandbox.
 | Cards and workspace | `inspect_workspace`, `list_workspace_folders`, `set_workspace_folder`, `forget_recent_folder`, `navigate_cards`, `arrange_workspace`, `arrange_desktop`, `export_layout`, `export_desktop_layout`, `validate_layout`, `apply_layout`, `workspace_events`, `move_terminal`, `resize_terminal`, `set_terminal_mode`, `change_terminal_card`, `move_note`, `resize_note`, `tag_note` |
 | SD Editor and files | `list_editors`, `open_editor`, `read_editor_buffer`, `edit_editor_buffer`, `terminal_files`, `edit_terminal_files` |
 | Plugins | `plugin_command`, `open_plugin_surface` |
+| Code Graph | `code_explore`, `code_slice`, `code_impact`, `code_trace`, `code_graph_status`, `code_graph_command` |
 | Desktop administration | `app_action`, `desktop_doctor`, `read_preferences`, `edit_preferences`, `shortcut_preview`, `shortcut_apply`, `inspect_access`, `list_audit_records`, `audit_export`, `check_updates`, `inspect_update`, `install_update` |
 | Connections | `list_connections`, `invite_connection`, `decide_connection`, `revoke_connection`, `add_peer`, `inspect_peer_pairing`, `read_peers`, `send_peer_command`, `forget_peer`, `peer_events`, `peer_attach`, `inspect_telegram`, `manage_telegram` |
 
@@ -209,6 +210,7 @@ No global request ID option or remote target is accepted here.
 | `terminal move ID --x X --y Y --expect-epoch EPOCH --expect-revision REVISION --request-id ID [--clamp]` | Move and raise a normal card or minimized icon | `terminal.move` |
 | `terminal resize ID --width W --height H --expect-epoch EPOCH --expect-revision REVISION --request-id ID [--clamp]` | Change a normal card’s outer and restored size | `terminal.resize` |
 | `terminal close ID --expect-epoch EPOCH --expect-revision REVISION --expect-pane-identity IDENTITY --request-id ID` | Remove the exact card and close its guarded tmux session | `terminal.close` |
+| `terminal code-graph ID on\|off --expect-epoch EPOCH --expect-revision REVISION --request-id ID` | Enable or disable Code Graph MCP for a terminal card | `terminal.card` |
 | `terminal runtime ID` | Live pane identity, process status and cell grid | `terminal.runtime` |
 | `terminal capture ID [--screen \| --history [--lines N]]` | Plain screen text or bounded retained history plus screen | `terminal.capture` |
 | `harness list [--all]` | Available launcher types; include missing types with `--all` | `harness.list` |
@@ -1446,6 +1448,43 @@ request receipts describe the original stream, which may already have ended.
 The owner-only socket is removed after use. Detach stops this tmux client and
 preserves the harness. The host grid is followed; acquire a separate viewport
 lease when explicit sizing is needed.
+
+## Code Graph
+
+SUPER DESKTOP ships a built-in, GTK-free Rust SQLite FTS5 Code Graph engine for
+multi-language codebases. Two stdio MCP entry points expose it:
+
+- **`super-desktop code-graph serve [--session ID] [--workspace PATH]`** — the
+  standalone Code Graph MCP server wired into installed harnesses. Exposes 5
+  read-only tools (`code_explore`, `code_slice`, `code_impact`, `code_trace`,
+  `code_status`), supports both JSONL and `Content-Length` framing, and is
+  gated by **Settings → Code Graph** plus per-session opt-in.
+- **`super-desktop mcp serve`** — the main SUPER DESKTOP MCP server. Exposes
+  the 5 direct offline read-only tools (`code_explore`, `code_slice`,
+  `code_impact`, `code_trace`, `code_graph_status`) under **Settings → MCP →
+  Use Code Graph** (`codeGraph`), plus `code_graph_command` under
+  **Administer this desktop** (`administration`) for non-blocking `code-graph`
+  CLI workflows.
+
+All read and management subcommands accept `--json` or `--format text|json`:
+
+| Command | Purpose |
+| --- | --- |
+| `code-graph serve [--session ID] [--workspace PATH]` | Run the standalone Code Graph MCP stdio server |
+| `code-graph status [--workspace PATH] [--rebuild]` | Inspect index status, sync counts, totals, repos and languages |
+| `code-graph config` | Show settings, harness wiring status and copyable MCP JSON |
+| `code-graph stats` | Show token-savings totals, projects and harness sessions |
+| `code-graph sessions` | List tracked sessions with badge color (`green`/`yellow`/`red`) |
+| `code-graph enable [--wire]` | Enable Code Graph MCP globally (optionally wire harnesses) |
+| `code-graph disable` | Disable Code Graph MCP globally |
+| `code-graph wire` | Wire Code Graph MCP into installed harnesses and global rules |
+| `code-graph init-project [PATH]` | Inject Code Graph MCP instructions into project `AGENTS.md` |
+| `code-graph project-auto PATH on\|off` | Toggle per-project Auto-ON |
+| `code-graph session-opt-in SESSION on\|off [--workspace PATH] [--harness NAME]` | Toggle per-session opt-in override |
+| `code-graph explore QUERY [--workspace PATH] [--budget N] [--session ID]` | Search symbols and return ranked source slices |
+| `code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--session ID]` | Return exact numbered source slices |
+| `code-graph impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]` | Show multi-hop callers and consumers |
+| `code-graph trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]` | Find shortest call, import or scene path |
 
 ## Shell completion and updates
 

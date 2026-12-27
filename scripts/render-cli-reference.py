@@ -77,7 +77,7 @@ def render():
 </header>
 <div class="wrap doc">
   <section class="pane focus">
-    <div class="pane-bar"><span class="path">[00] ~/cli/reference</span><span class="badge">CLI · JSON · STDIO MCP (88 TOOLS)</span></div>
+    <div class="pane-bar"><span class="path">[00] ~/cli/reference</span><span class="badge">CLI · JSON · STDIO MCP (99 TOOLS)</span></div>
     <div class="pane-body">
 <details class="contents"><summary>On this page</summary><nav aria-label="Contents">''' + converter.toc + '''</nav></details>
 <main>''' + body + '''</main>

@@ -426,6 +426,12 @@ fn cli_mode_handler_inner() {
     let action=|action| {let snapshot=window.desktop_snapshot(&model).unwrap();Request {control_version:1,request_id:"card-action".into(),command:Command::CardAction {id:"sd_term_mode".into(),action,expect_epoch:snapshot.epoch.clone(),expect_revision:crate::control_geometry::revision(&snapshot,&snapshot.cards[0])}}};
     let tagged=window.cli_geometry(&model,&action(crate::control::CardAction::Tag {value:7}));assert!(tagged.ok,"{tagged:?}");
     assert_eq!(model.state().borrow().terminals[0].tag,7);
+    let cg_on=window.cli_geometry(&model,&action(crate::control::CardAction::CodeGraph {enabled:true}));assert!(cg_on.ok,"{cg_on:?}");
+    assert_eq!(cg_on.data.unwrap()["codeGraphOptIn"],true);
+    assert_eq!(model.state().borrow().terminals[0].code_graph_opt_in,Some(true));
+    let cg_off=window.cli_geometry(&model,&action(crate::control::CardAction::CodeGraph {enabled:false}));assert!(cg_off.ok,"{cg_off:?}");
+    assert_eq!(cg_off.data.unwrap()["codeGraphOptIn"],false);
+    assert_eq!(model.state().borrow().terminals[0].code_graph_opt_in,Some(false));
     assert!(window.cli_geometry(&model,&action(crate::control::CardAction::Raise)).ok);
     assert_eq!(window.cli_geometry(&model,&action(crate::control::CardAction::Focus)).exit_code(),6,"hidden workspace must not take focus");
     assert!(!window.window.is_visible());

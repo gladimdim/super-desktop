@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Code Graph MCP — Built-in Rust SQLite FTS5 Engine &amp; Live Token Savings | SUPER DESKTOP</title>
+<meta name="description" content="Built-in native Rust SQLite FTS5 Code Graph MCP for SUPER DESKTOP. Exact symbol slices, multi-hop impact, and cross-file traces across 18+ languages and game engines with up to 94% observed token savings.">
+<link rel="canonical" href="https://superdesktop.dmytrogladkyi.com/codegraph/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SUPER DESKTOP">
+<meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/codegraph/">
+<meta property="og:title" content="Code Graph MCP — Built-in Rust Code Graph &amp; Live Token Savings">
+<meta property="og:description" content="Observed ~1.4M tokens saved (87% reduction) across 82 real agent queries in Godot, Unity, and Rust repos. Zero Python/Node daemons, automatic secret redaction, 15 CLI commands and dual MCP servers.">
+<meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
+<meta name="theme-color" content="#0c0e11">
+<link rel="icon" href="../favicon.ico">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("sd-site-mode");
+      var mode = (saved === "light" || saved === "dark")
+        ? saved
+        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.dataset.mode = mode;
+    } catch (e) {
+      document.documentElement.dataset.mode = "dark";
+    }
+  })();
+</script>
+<link rel="stylesheet" href="codegraph.css?v=1">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">← SUPER DESKTOP <span class="ver">Code Graph</span></a>
+    <nav class="nav" aria-label="Code Graph navigation">
+      <a href="#savings">Live Savings</a>
+      <a href="#tools" class="hide-sm">Tools</a>
+      <a href="#features" class="hide-sm">Features</a>
+      <a href="#quickstart" class="hide-sm">CLI &amp; MCP</a>
+      <a href="../#install">Install</a>
+      <button type="button" class="mode-btn" id="mode-toggle" aria-label="Switch color theme" title="Switch light / dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero" id="overview">
+    <div class="wrap">
+      <p class="eyebrow">Built-in Rust SQLite FTS5 MCP</p>
+      <h1>Exact code slices.<br><span>87% fewer tokens burned.</span></h1>
+      <p class="lede">Stop letting coding agents read whole 1,000-line files just to find one method. SUPER DESKTOP ships a native Rust Code Graph engine with SQLite FTS5 indexing, multi-hop call/scene impact, per-terminal Green/Yellow/Red badges, live token-savings tracking, and automatic secret redaction.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="../#install">Install SUPER DESKTOP</a>
+        <a class="btn" href="#savings">View Live Observed Stats</a>
+        <a class="btn-link" href="../cli.html#code-graph">CLI &amp; MCP Reference →</a>
+      </div>
+
+      <div class="kpi-grid" aria-label="Real observed Code Graph totals">
+        <div class="kpi-card">
+          <div class="kpi-label">Tokens Saved</div>
+          <div class="kpi-value accent">~1.4M</div>
+          <div class="kpi-sub">1,397,329 tokens avoided net</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Reduction</div>
+          <div class="kpi-value accent">87%</div>
+          <div class="kpi-sub">Up to 94% on large game repos</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Real Queries</div>
+          <div class="kpi-value">82</div>
+          <div class="kpi-sub">Across 4 active repositories</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Avoided → Returned</div>
+          <div class="kpi-value" style="font-size: clamp(18px, 2.2vw, 24px);">~1.6M → ~194.4k</div>
+          <div class="kpi-sub">1,591,715 → 194,386 tokens</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="savings">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Real-time observed usage</p>
+        <h2>Measured directly from live agent sessions — not synthetic benchmarks.</h2>
+        <p>Every query records the exact bytes returned versus the full files avoided in a local owner-only SQLite WAL database. View the same table live inside <strong>Settings → Code Graph → Statistics Usage</strong> or via <code>super-desktop code-graph stats --json</code>.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span><strong>Observed savings by project</strong> · Snapshot from real sessions (Dec 27, 2026)</span>
+          <span class="pill green">● Live telemetry</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th class="num">Queries</th>
+                <th class="num">Avoided</th>
+                <th class="num">Returned</th>
+                <th class="num">Saved</th>
+                <th>Reduction</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span class="repo-name">SichWorld</span>
+                  <span class="repo-stack">Godot (.gd, .tscn, .gdshader) + Rust + Web</span>
+                </td>
+                <td class="num">20</td>
+                <td class="num">~663.4k</td>
+                <td class="num">~39.2k</td>
+                <td class="num saved">~624.2k</td>
+                <td>
+                  <div class="bar-wrap">
+                    <div class="bar-track"><div class="bar-fill" style="width:94%"></div></div>
+                    <span class="pill green">94%</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="repo-name">super-desktop</span>
+                  <span class="repo-stack">Rust + Kotlin + Swift + C++ constellation</span>
+                </td>
+                <td class="num">17</td>
+                <td class="num">~608.3k</td>
+                <td class="num">~60.5k</td>
+                <td class="num saved">~547.8k</td>
+                <td>
+                  <div class="bar-wrap">
+                    <div class="bar-track"><div class="bar-fill" style="width:90%"></div></div>
+                    <span class="pill green">90%</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="repo-name">DefendUSVR</span>
+                  <span class="repo-stack">Unity C# + Prefabs + Scenes + HLSL Shaders</span>
+                </td>
+                <td class="num">44</td>
+                <td class="num">~314.9k</td>
+                <td class="num">~93.6k</td>
+                <td class="num saved">~221.3k</td>
+                <td>
+                  <div class="bar-wrap">
+                    <div class="bar-track"><div class="bar-fill" style="width:70%"></div></div>
+                    <span class="pill green">70%</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="repo-name">eastern_wars</span>
+                  <span class="repo-stack">Godot game repository</span>
+                </td>
+                <td class="num">1</td>
+                <td class="num">~5.1k</td>
+                <td class="num">~1.1k</td>
+                <td class="num saved">~4.0k</td>
+                <td>
+                  <div class="bar-wrap">
+                    <div class="bar-track"><div class="bar-fill" style="width:79%"></div></div>
+                    <span class="pill green">79%</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>TOTAL (4 repositories)</td>
+                <td class="num">82</td>
+                <td class="num">~1.6M</td>
+                <td class="num">~194.4k</td>
+                <td class="num saved">~1.4M</td>
+                <td>
+                  <div class="bar-wrap">
+                    <div class="bar-track"><div class="bar-fill" style="width:87%"></div></div>
+                    <span class="pill green">87%</span>
+                  </div>
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+      <p class="footnote">Counts come directly from <code>super-desktop code-graph stats --json</code> (approx. 4 bytes/token). Avoided tokens equal the full sizes of unique files that would have been read without symbol slicing.</p>
+
+      <div class="estimator">
+        <h3>Estimate your monthly token savings</h3>
+        <p style="margin:0;color:var(--muted);font-size:14px;">Modeled at the observed <strong>87% reduction rate</strong> across 22 working days per month.</p>
+        <div class="estimator-grid">
+          <div class="field">
+            <label for="est-queries">Code searches per day <span id="est-queries-val">40 / day</span></label>
+            <input id="est-queries" type="range" min="10" max="200" step="5" value="40">
+          </div>
+          <div class="field">
+            <label for="est-avoided">Avg. full-file context avoided <span id="est-avoided-val">20k tokens</span></label>
+            <input id="est-avoided" type="range" min="5" max="60" step="1" value="20">
+          </div>
+          <div class="field">
+            <label for="est-price">Input token price <span id="est-price-val">$3 / 1M</span></label>
+            <input id="est-price" type="range" min="1" max="15" step="1" value="3">
+          </div>
+        </div>
+        <div class="est-out">
+          <div class="est-metric">
+            <div class="kpi-label">Saved per day</div>
+            <div class="kpi-value accent" id="est-out-daily">~696.0k</div>
+          </div>
+          <div class="est-metric">
+            <div class="kpi-label">Saved per month (22d)</div>
+            <div class="kpi-value accent" id="est-out-monthly">~15.3M</div>
+          </div>
+          <div class="est-metric">
+            <div class="kpi-label">Est. input cost saved</div>
+            <div class="kpi-value" id="est-out-cost">$45.94</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tools">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">5 read-only MCP tools</p>
+        <h2>One call instead of ten <code>grep</code> and <code>read_file</code> round-trips.</h2>
+        <p>Every tool exposes strict JSON schemas with read-only MCP annotations, incremental auto-sync by <code>(mtime_ns, size)</code>, and bounded output budgets.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Code Graph MCP tools">
+        <button type="button" role="tab" aria-selected="true" aria-controls="panel-explore" id="tab-explore">code_explore</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="panel-slice" id="tab-slice" tabindex="-1">code_slice</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="panel-impact" id="tab-impact" tabindex="-1">code_impact</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="panel-trace" id="tab-trace" tabindex="-1">code_trace</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="panel-status" id="tab-status" tabindex="-1">code_status</button>
+      </div>
+
+      <div class="tool-panel" id="panel-explore" role="tabpanel" aria-labelledby="tab-explore">
+        <div class="tool-meta">
+          <p>BM25-ranked SQLite FTS5 search returning exact numbered source slices in one call.</p>
+          <span class="pill green">~14.2k avoided → ~1.4k returned (90%)</span>
+        </div>
+        <div class="tool-grid">
+          <pre class="code-pane"><span class="pane-tag">MCP tool input</span>{
+  "name": "code_explore",
+  "arguments": {
+    "query": "query_explore bm25 fts5",
+    "budget_lines": 160
+  }
+}</pre>
+          <pre class="code-pane"><span class="pane-tag">Compact response</span>Explore 'query_explore bm25 fts5' in 'super-desktop' (budget=160L):
+
+=== [desktop] desktop:src/code_graph/queries.rs:L131-L185 (55L) ===
+ 131 | pub fn query_explore(
+ 132 |     query: &amp;str,
+ 133 |     budget_lines: usize,
+ 134 |     workspace: Option&lt;&amp;Path&gt;,
+ 135 | ) -&gt; Result&lt;QueryResult, String&gt; { ... }</pre>
+        </div>
+      </div>
+
+      <div class="tool-panel" id="panel-slice" role="tabpanel" aria-labelledby="tab-slice" hidden>
+        <div class="tool-meta">
+          <p>Fetch exact numbered slices for <code>Type::method</code>, <code>Class.method</code>, or <code>file:L1-L2</code>.</p>
+          <span class="pill green">Exact ranges, zero noise</span>
+        </div>
+        <div class="tool-grid">
+          <pre class="code-pane"><span class="pane-tag">MCP tool input</span>{
+  "name": "code_slice",
+  "arguments": {
+    "targets": ["src/code_graph/mod.rs:L1-L20"],
+    "max_lines": 220,
+    "context_lines": 0
+  }
+}</pre>
+          <pre class="code-pane"><span class="pane-tag">Compact response</span>=== [desktop] desktop:src/code_graph/mod.rs:L1-L20 (20L) ===
+   1 | //! Native Rust multi-language Code Graph engine...
+   4 | pub mod cli;
+   5 | pub mod db;
+   6 | pub mod extractors;
+   7 | pub mod mcp;
+   8 | pub mod queries;
+   9 | pub mod redact;</pre>
+        </div>
+      </div>
+
+      <div class="tool-panel" id="panel-impact" role="tabpanel" aria-labelledby="tab-impact" hidden>
+        <div class="tool-meta">
+          <p>Multi-hop reverse callers, Unity prefab/scene script links, Godot scene attachments, C++ includes, and HTTP routes.</p>
+          <span class="pill green">1–4 hops · GUID-aware</span>
+        </div>
+        <div class="tool-grid">
+          <pre class="code-pane"><span class="pane-tag">MCP tool input</span>{
+  "name": "code_impact",
+  "arguments": {
+    "symbol": "query_explore",
+    "depth": 2,
+    "limit": 25
+  }
+}</pre>
+          <pre class="code-pane"><span class="pane-tag">Compact response</span>Impact for 'query_explore' in 'super-desktop' (depth=2):
+=== Hop 1 ===
+  [desktop] src/code_graph/cli.rs:L590    run (call)
+  [desktop] src/code_graph/mcp.rs:L203    handle_tool_call (call)
+  [desktop] src/mcp.rs:L472               execute_code_graph_call (call)</pre>
+        </div>
+      </div>
+
+      <div class="tool-panel" id="panel-trace" role="tabpanel" aria-labelledby="tab-trace" hidden>
+        <div class="tool-meta">
+          <p>Shortest BFS call, import, include, or scene path between two files, classes, or routes.</p>
+          <span class="pill green">1–6 BFS hops</span>
+        </div>
+        <div class="tool-grid">
+          <pre class="code-pane"><span class="pane-tag">MCP tool input</span>{
+  "name": "code_trace",
+  "arguments": {
+    "source": "src/cli.rs",
+    "target": "open_db",
+    "max_hops": 5
+  }
+}</pre>
+          <pre class="code-pane"><span class="pane-tag">Compact response</span>Trace (3 hops): src/cli.rs -&gt; code_graph::cli::run -&gt; query_explore -&gt; open_db</pre>
+        </div>
+      </div>
+
+      <div class="tool-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" hidden>
+        <div class="tool-meta">
+          <p>Inspect index status, sync counts, DB size, repo profile, and supported languages. Named <code>code_graph_status</code> on the main <code>mcp serve</code> server.</p>
+          <span class="pill green">Incremental sync ms</span>
+        </div>
+        <div class="tool-grid">
+          <pre class="code-pane"><span class="pane-tag">MCP tool input</span>{
+  "name": "code_status",
+  "arguments": {
+    "rebuild": false
+  }
+}</pre>
+          <pre class="code-pane"><span class="pane-tag">Compact response</span>Workspace: super-desktop (profile=super-desktop)
+Sync: scanned=412 added=0 updated=1 deleted=0 rebuilt=false in 4.12 ms
+Totals: 412 files, 4820 symbols, 11340 edges
+Languages: Rust · GDScript/Godot · Unity C# · Unreal C++ · ...</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Built for real workflows</p>
+        <h2>Zero extra runtimes. Private by default. Built right into the overlay.</h2>
+        <p>Everything runs natively in Rust inside <code>super-desktop</code> and the lightweight GTK-free <code>super-desktop-client</code>.</p>
+      </div>
+
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h3>Native Rust + SQLite FTS5</h3>
+          <p>Single-file SQLite WAL cache with incremental <code>(mtime_ns, size)</code> sync. No Python venv, no Node server, no Docker container, no background indexer daemon.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Per-terminal opt-in badges</h3>
+          <p>Every local terminal card header displays a live badge showing opt-in state and cumulative saved tokens. Toggle per card or enable Auto-ON per project.</p>
+          <div class="badge-row">
+            <span class="pill green">● Active ~543.6k</span>
+            <span class="pill yellow">● Ready</span>
+            <span class="pill red">● Disabled</span>
+          </div>
+        </div>
+        <div class="feature-card">
+          <h3>Auto-wired harnesses</h3>
+          <p>Enabling Code Graph wires <code>super-desktop-client code-graph serve</code> into Antigravity, OpenCode, Claude Code, and Codex — plus global &amp; project <code>AGENTS.md</code> rules.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Dual MCP entry points</h3>
+          <p>Use standalone <code>code-graph serve</code> (JSONL + <code>Content-Length</code>) or the main <code>mcp serve</code> server (<strong>Settings → MCP → Use Code Graph</strong> + <code>code_graph_command</code>).</p>
+        </div>
+        <div class="feature-card">
+          <h3>Automatic secret redaction</h3>
+          <p>Redacts API keys (<code>sk-</code>, <code>ghp_</code>, <code>AIza</code>, <code>glpat-</code>, <code>npm_</code>, <code>pypi-</code>, <code>hf_</code>, <code>gsk_</code>), AWS keys, PEM private keys, Bearer/Basic auth, URL creds, and Telegram tokens before SQLite storage and output.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Strict filesystem safety</h3>
+          <p>Skips dotfiles (<code>.env</code>, <code>.secrets.md</code>) and key files (<code>id_rsa</code>, <code>*.pem</code>, <code>*.key</code>), refuses symlinks via <code>O_NOFOLLOW</code>, enforces <code>0700</code>/<code>0600</code> dirs &amp; DBs, and escapes terminal control sequences.</p>
+        </div>
+      </div>
+
+      <div class="lang-wrap" aria-label="Supported languages and game engines">
+        <span class="lang-chip">Rust</span>
+        <span class="lang-chip">Godot (.gd, .tscn, .gdshader)</span>
+        <span class="lang-chip">Unity C# / .prefab / .unity / .asmdef / HLSL</span>
+        <span class="lang-chip">Unreal C++ / UCLASS / UFUNCTION / .uproject</span>
+        <span class="lang-chip">TypeScript / JavaScript</span>
+        <span class="lang-chip">Python</span>
+        <span class="lang-chip">Go</span>
+        <span class="lang-chip">Java</span>
+        <span class="lang-chip">Kotlin</span>
+        <span class="lang-chip">Swift</span>
+        <span class="lang-chip">PHP</span>
+        <span class="lang-chip">Ruby</span>
+        <span class="lang-chip">Lua</span>
+        <span class="lang-chip">QML</span>
+        <span class="lang-chip">WGSL / GLSL</span>
+        <span class="lang-chip">Markdown</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">CLI &amp; MCP quick start</p>
+        <h2>15 scriptable CLI commands with strict <code>--json</code> output.</h2>
+        <p>Every read and management subcommand supports <code>--json</code> / <code>--format text|json</code> and exits cleanly with non-zero codes on invalid arguments or insecure configs.</p>
+      </div>
+
+      <div class="cmd-list">
+        <div class="cmd-row">
+          <code id="cg-cmd-1">super-desktop code-graph enable --wire --json</code>
+          <button type="button" class="copy-btn" data-copy="cg-cmd-1">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <code id="cg-cmd-2">super-desktop code-graph status --workspace . --json</code>
+          <button type="button" class="copy-btn" data-copy="cg-cmd-2">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <code id="cg-cmd-3">super-desktop code-graph explore "auth middleware" --budget 160 --json</code>
+          <button type="button" class="copy-btn" data-copy="cg-cmd-3">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <code id="cg-cmd-4">super-desktop code-graph stats --json</code>
+          <button type="button" class="copy-btn" data-copy="cg-cmd-4">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <code id="cg-cmd-5">super-desktop code-graph project-auto . on --json</code>
+          <button type="button" class="copy-btn" data-copy="cg-cmd-5">Copy</button>
+        </div>
+      </div>
+
+      <div class="cta-row" style="margin-top:26px;margin-bottom:0;">
+        <a class="btn primary" href="../cli.html#code-graph">Full CLI &amp; MCP Reference →</a>
+        <a class="btn" href="../#install">Install SUPER DESKTOP</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-row">
+      <span>SUPER DESKTOP · GPL-3.0 · By <a href="https://github.com/gladimdim">Dmytro Gladkyi</a></span>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="../">Home</a>
+        <a href="../cli.html">CLI &amp; MCP</a>
+        <a href="../typography/">Typography</a>
+        <a href="../connect.html">Pairing</a>
+        <a href="../telegram/">Telegram</a>
+        <a href="../esp32/">ESP32</a>
+        <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script src="codegraph.js?v=1" defer></script>
+</body>
+</html>

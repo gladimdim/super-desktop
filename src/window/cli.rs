@@ -381,6 +381,15 @@ impl SuperDesktopWindow {
                     }
                 });
             }
+            CardAction::CodeGraph { enabled } => {
+                card.cli_set_code_graph(*enabled);
+                let value = *enabled;
+                persist(&self.state, |state| {
+                    if let Some(saved) = state.terminals.iter_mut().find(|c| c.id == *id) {
+                        saved.code_graph_opt_in = Some(value);
+                    }
+                });
+            }
         }
         let after = match self.desktop_snapshot(model) {
             Ok(v) => v,
@@ -391,6 +400,7 @@ impl SuperDesktopWindow {
         };
         let mut data = crate::control_geometry::describe(&after, current);
         data["tag"] = serde_json::json!(card.data.borrow().tag);
+        data["codeGraphOptIn"] = serde_json::json!(card.data.borrow().code_graph_opt_in);
         data["action"] = serde_json::json!(action);
         data["outcome"] = serde_json::json!("applied");
         data["compositorFocusObserved"] = serde_json::json!(false);

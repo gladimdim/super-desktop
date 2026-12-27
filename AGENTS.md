@@ -1,5 +1,16 @@
 # SUPER DESKTOP contributor instructions
 
+<!-- super-desktop-code-graph:start -->
+## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
+
+Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or static code catalogs on source files. Call these exact signatures directly (no need to read schema JSON files first):
+- `code_explore`: `{"query": "<keywords/symbol/route>", "budget_lines": 160}`
+- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220}`
+- `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
+- `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
+- CLI fallback: `super-desktop code-graph explore "<query>"`
+<!-- super-desktop-code-graph:end -->
+
 When a change in this repository adds, changes, or removes a feature exposed to
 the Android companion, update the maintained Android feature inventory in the
 sibling `OmarchyAILauncher` repository at `designs/ANDROID_FEATURES.md` in the

@@ -606,11 +606,14 @@ pub fn walk_root_files(root: &ScanRoot) -> Vec<(PathBuf, String, String)> {
     });
 
     for entry in walker.flatten() {
-        if !entry.file_type().is_file() {
+        if entry.file_type().is_symlink() || !entry.file_type().is_file() {
             continue;
         }
         let path = entry.path();
         let fn_str = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if super::redact::is_sensitive_filename(fn_str) {
+            continue;
+        }
         let ext = if root.include_unity_meta && fn_str.ends_with(".cs.meta") {
             ".cs.meta".to_string()
         } else {

@@ -203,37 +203,7 @@ impl MiniTerminalCard {
                 }
             }
             if let Some(cg_btn) = cg_btn.as_ref().and_then(|w| w.upgrade()) {
-                let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
-                cg_btn.set_visible(cfg.enabled);
-                if cfg.enabled {
-                    let st = super_desktop::code_graph::telemetry::session_state(&cg_sess, &cg_proj, &cfg);
-                    for c in ["cg-green", "cg-yellow", "cg-red"] {
-                        cg_btn.remove_css_class(c);
-                    }
-                    cg_btn.add_css_class(st.color.css_class());
-                    let lbl = if st.tokens_saved > 0 {
-                        format!("◈ ● ~{}", super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved))
-                    } else {
-                        "◈ ●".to_string()
-                    };
-                    if cg_btn.label().as_deref() != Some(lbl.as_str()) {
-                        cg_btn.set_label(&lbl);
-                    }
-                    let tip = if !st.opted_in {
-                        "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
-                    } else if !st.last_error.is_empty() {
-                        format!("Code Graph MCP: Error ({}). Click to retry.", st.last_error)
-                    } else if st.queries > 0 {
-                        format!(
-                            "Code Graph MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
-                            st.queries,
-                            super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
-                        )
-                    } else {
-                        "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
-                    };
-                    cg_btn.set_tooltip_text(Some(&tip));
-                }
+                super::paint_code_graph_button(&cg_btn, &cg_sess, &cg_proj);
             }
             if let Some(flag) = in_flight.upgrade() {
                 flag.set(false);

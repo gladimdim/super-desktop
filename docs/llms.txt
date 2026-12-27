@@ -104,6 +104,7 @@ A 240×240 ESP32-S3 board on the same LAN bridge (port 8759, mDNS `_omarchy-harn
 - [ESP32-S3 client](https://superdesktop.dmytrogladkyi.com/esp32/)
 - [ESP32-S3 source](https://github.com/gladimdim/super-desktop-esp32)
 - [CLI and MCP reference](https://superdesktop.dmytrogladkyi.com/cli.html)
+- [Code Graph MCP & Live Token Savings](https://superdesktop.dmytrogladkyi.com/codegraph/) — Built-in Rust SQLite FTS5 engine across 18+ languages & game engines (Godot, Unity, Unreal, Rust, TS/JS, Python, Go, Swift, Kotlin). Five read-only tools (`code_explore`, `code_slice`, `code_impact`, `code_trace`, `code_status`), 15 `--json` CLI commands, dual MCP servers (99 total tools on `super-desktop mcp serve`), per-terminal Green/Yellow/Red badges, Statistics Usage tracking (observed ~1.4M tokens saved, 87% reduction across 82 real queries), auto-configured harness wiring, and built-in secret/token redaction with `O_NOFOLLOW` symlink safety.
 - [Connect your phone](https://superdesktop.dmytrogladkyi.com/connect.html)
 - [Privacy policy](https://superdesktop.dmytrogladkyi.com/privacy.html)
 - [Security](https://github.com/gladimdim/super-desktop/blob/master/SECURITY.md)

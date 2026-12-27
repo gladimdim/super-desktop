@@ -99,7 +99,7 @@ fn terminal(card: &crate::state::TerminalData) -> Value {
         "geometry":{"x":card.x,"y":card.y,"width":card.width,"height":card.height,
             "restoredWidth":card.restored_width,"restoredHeight":card.restored_height,
             "iconified":card.iconified,"iconX":card.icon_x,"iconY":card.icon_y,
-            "units":"logical-pixels","source":"saved-card"},"tag":card.tag})
+            "units":"logical-pixels","source":"saved-card"},"tag":card.tag,"codeGraphOptIn":card.code_graph_opt_in})
 }
 
 fn harnesses(state: &AppState) -> Vec<Value> {

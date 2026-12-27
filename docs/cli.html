@@ -53,7 +53,7 @@
 </header>
 <div class="wrap doc">
   <section class="pane focus">
-    <div class="pane-bar"><span class="path">[00] ~/cli/reference</span><span class="badge">CLI · JSON · STDIO MCP (88 TOOLS)</span></div>
+    <div class="pane-bar"><span class="path">[00] ~/cli/reference</span><span class="badge">CLI · JSON · STDIO MCP (99 TOOLS)</span></div>
     <div class="pane-body">
 <details class="contents"><summary>On this page</summary><nav aria-label="Contents"><div class="toc">
 <ul>
@@ -89,6 +89,7 @@
 <li><a href="#audit-access-and-resource-events">Audit, access and resource events</a></li>
 <li><a href="#prompt-file-references">Prompt file references</a></li>
 <li><a href="#local-terminal-attachment">Local terminal attachment</a></li>
+<li><a href="#code-graph">Code Graph</a></li>
 <li><a href="#shell-completion-and-updates">Shell completion and updates</a></li>
 </ul>
 </li>
@@ -152,7 +153,7 @@ Discovery works offline. Desktop operations check the owner daemon's advertised
 capabilities. Plugin tools also support offline workflows. Starting the
 application requires an explicit lifecycle action.</p>
 <p>Open <strong>Settings → MCP</strong> to control access. Fresh preferences expose 14 metadata
-tools. All 13 optional permissions together expose 88 tools. Inspect the policy
+tools. All 14 optional permissions together expose 99 tools. Inspect the policy
 with <code>super-desktop mcp policy show</code>. Edit the complete JSON document and pass
 it to <code>super-desktop mcp policy replace --stdin</code> from the local CLI. Disabled
 tools are omitted from discovery and calls return <code>mcp_disabled</code>. The controls
@@ -325,6 +326,10 @@ These controls govern MCP exposure, not the separate owner CLI or an OS sandbox.
 <td><code>plugin_command</code>, <code>open_plugin_surface</code></td>
 </tr>
 <tr>
+<td>Code Graph</td>
+<td><code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_graph_status</code>, <code>code_graph_command</code></td>
+</tr>
+<tr>
 <td>Desktop administration</td>
 <td><code>app_action</code>, <code>desktop_doctor</code>, <code>read_preferences</code>, <code>edit_preferences</code>, <code>shortcut_preview</code>, <code>shortcut_apply</code>, <code>inspect_access</code>, <code>list_audit_records</code>, <code>audit_export</code>, <code>check_updates</code>, <code>inspect_update</code>, <code>install_update</code></td>
 </tr>
@@ -494,6 +499,11 @@ No global request ID option or remote target is accepted here.</p>
 <td><code>terminal close ID --expect-epoch EPOCH --expect-revision REVISION --expect-pane-identity IDENTITY --request-id ID</code></td>
 <td>Remove the exact card and close its guarded tmux session</td>
 <td><code>terminal.close</code></td>
+</tr>
+<tr>
+<td><code>terminal code-graph ID on\|off --expect-epoch EPOCH --expect-revision REVISION --request-id ID</code></td>
+<td>Enable or disable Code Graph MCP for a terminal card</td>
+<td><code>terminal.card</code></td>
 </tr>
 <tr>
 <td><code>terminal runtime ID</code></td>
@@ -2364,6 +2374,93 @@ request receipts describe the original stream, which may already have ended.
 The owner-only socket is removed after use. Detach stops this tmux client and
 preserves the harness. The host grid is followed; acquire a separate viewport
 lease when explicit sizing is needed.</p>
+<h2 id="code-graph">Code Graph</h2>
+<p>SUPER DESKTOP ships a built-in, GTK-free Rust SQLite FTS5 Code Graph engine for
+multi-language codebases. Two stdio MCP entry points expose it:</p>
+<ul>
+<li><strong><code>super-desktop code-graph serve [--session ID] [--workspace PATH]</code></strong> — the
+  standalone Code Graph MCP server wired into installed harnesses. Exposes 5
+  read-only tools (<code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>,
+  <code>code_status</code>), supports both JSONL and <code>Content-Length</code> framing, and is
+  gated by <strong>Settings → Code Graph</strong> plus per-session opt-in.</li>
+<li><strong><code>super-desktop mcp serve</code></strong> — the main SUPER DESKTOP MCP server. Exposes
+  the 5 direct offline read-only tools (<code>code_explore</code>, <code>code_slice</code>,
+  <code>code_impact</code>, <code>code_trace</code>, <code>code_graph_status</code>) under <strong>Settings → MCP →
+  Use Code Graph</strong> (<code>codeGraph</code>), plus <code>code_graph_command</code> under
+  <strong>Administer this desktop</strong> (<code>administration</code>) for non-blocking <code>code-graph</code>
+  CLI workflows.</li>
+</ul>
+<p>All read and management subcommands accept <code>--json</code> or <code>--format text|json</code>:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Reference table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code-graph serve [--session ID] [--workspace PATH]</code></td>
+<td>Run the standalone Code Graph MCP stdio server</td>
+</tr>
+<tr>
+<td><code>code-graph status [--workspace PATH] [--rebuild]</code></td>
+<td>Inspect index status, sync counts, totals, repos and languages</td>
+</tr>
+<tr>
+<td><code>code-graph config</code></td>
+<td>Show settings, harness wiring status and copyable MCP JSON</td>
+</tr>
+<tr>
+<td><code>code-graph stats</code></td>
+<td>Show token-savings totals, projects and harness sessions</td>
+</tr>
+<tr>
+<td><code>code-graph sessions</code></td>
+<td>List tracked sessions with badge color (<code>green</code>/<code>yellow</code>/<code>red</code>)</td>
+</tr>
+<tr>
+<td><code>code-graph enable [--wire]</code></td>
+<td>Enable Code Graph MCP globally (optionally wire harnesses)</td>
+</tr>
+<tr>
+<td><code>code-graph disable</code></td>
+<td>Disable Code Graph MCP globally</td>
+</tr>
+<tr>
+<td><code>code-graph wire</code></td>
+<td>Wire Code Graph MCP into installed harnesses and global rules</td>
+</tr>
+<tr>
+<td><code>code-graph init-project [PATH]</code></td>
+<td>Inject Code Graph MCP instructions into project <code>AGENTS.md</code></td>
+</tr>
+<tr>
+<td><code>code-graph project-auto PATH on\|off</code></td>
+<td>Toggle per-project Auto-ON</td>
+</tr>
+<tr>
+<td><code>code-graph session-opt-in SESSION on\|off [--workspace PATH] [--harness NAME]</code></td>
+<td>Toggle per-session opt-in override</td>
+</tr>
+<tr>
+<td><code>code-graph explore QUERY [--workspace PATH] [--budget N] [--session ID]</code></td>
+<td>Search symbols and return ranked source slices</td>
+</tr>
+<tr>
+<td><code>code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--session ID]</code></td>
+<td>Return exact numbered source slices</td>
+</tr>
+<tr>
+<td><code>code-graph impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]</code></td>
+<td>Show multi-hop callers and consumers</td>
+</tr>
+<tr>
+<td><code>code-graph trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]</code></td>
+<td>Find shortest call, import or scene path</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="shell-completion-and-updates">Shell completion and updates</h2>
 <p>For Bash, save and inspect the generated completion before sourcing it:</p>
 <pre><code class="language-bash">super-desktop completion bash &gt; /tmp/super-desktop-completion.bash

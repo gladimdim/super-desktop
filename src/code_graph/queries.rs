@@ -2,6 +2,7 @@
 use super::db::{open_db, sync_if_needed};
 use super::workspaces::resolve_workspace;
 use rusqlite::{params, Connection};
+use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
@@ -15,9 +16,10 @@ pub struct QueryResult {
 
 impl QueryResult {
     fn from_text(text: String, avoided_bytes: usize) -> Self {
-        let returned_bytes = text.len();
+        let safe = super::redact::redact_tokens(&text);
+        let returned_bytes = safe.len();
         Self {
-            text,
+            text: safe,
             returned_bytes,
             avoided_bytes: avoided_bytes.max(returned_bytes),
         }
@@ -35,10 +37,11 @@ struct SymRow {
 }
 
 fn read_lines(path: &str) -> (Vec<String>, usize) {
-    match fs::read_to_string(path) {
+    match super::redact::read_source_bounded(Path::new(path), 2 * 1024 * 1024) {
         Ok(content) => {
             let bytes = content.len();
-            (content.lines().map(String::from).collect(), bytes)
+            let safe = super::redact::redact_tokens(&content);
+            (safe.lines().map(String::from).collect(), bytes)
         }
         Err(_) => (Vec::new(), 0),
     }
@@ -458,30 +461,120 @@ pub fn query_trace(
     ))
 }
 
-pub fn query_status(workspace: Option<&Path>, force_rebuild: bool) -> Result<String, String> {
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusSync {
+    pub scanned: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub rebuilt: bool,
+    pub ms: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusTotals {
+    pub files: i64,
+    pub symbols: i64,
+    pub edges: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusRepo {
+    pub repo: String,
+    pub files: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusData {
+    pub workspace: String,
+    pub profile: String,
+    pub git_root: String,
+    pub db_path: String,
+    pub db_bytes: u64,
+    pub sync: StatusSync,
+    pub totals: StatusTotals,
+    pub repos: Vec<StatusRepo>,
+}
+
+pub fn query_status_data(
+    workspace: Option<&Path>,
+    force_rebuild: bool,
+) -> Result<StatusData, String> {
     let ws = resolve_workspace(workspace);
     let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
     let sync = sync_if_needed(&mut conn, &ws, force_rebuild).map_err(|e| e.to_string())?;
-    let n_files: i64 = conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap_or(0);
-    let n_syms: i64 = conn.query_row("SELECT COUNT(*) FROM symbols", [], |r| r.get(0)).unwrap_or(0);
-    let n_edges: i64 = conn.query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0)).unwrap_or(0);
-    let db_kb = fs::metadata(&ws.db_path).map(|m| m.len() as f64 / 1024.0).unwrap_or(0.0);
+    let n_files: i64 = conn
+        .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+        .unwrap_or(0);
+    let n_syms: i64 = conn
+        .query_row("SELECT COUNT(*) FROM symbols", [], |r| r.get(0))
+        .unwrap_or(0);
+    let n_edges: i64 = conn
+        .query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0))
+        .unwrap_or(0);
+    let db_bytes = fs::metadata(&ws.db_path).map(|m| m.len()).unwrap_or(0);
+    let mut repos = Vec::new();
+    if let Ok(mut stmt) =
+        conn.prepare("SELECT repo, COUNT(*) FROM files GROUP BY repo ORDER BY repo")
+    {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(StatusRepo {
+                repo: r.get(0)?,
+                files: r.get(1)?,
+            })
+        }) {
+            repos.extend(rows.flatten());
+        }
+    }
+    Ok(StatusData {
+        workspace: ws.name,
+        profile: ws.profile.to_string(),
+        git_root: ws.git_root.to_string_lossy().into_owned(),
+        db_path: ws.db_path.to_string_lossy().into_owned(),
+        db_bytes,
+        sync: StatusSync {
+            scanned: sync.scanned,
+            added: sync.added,
+            updated: sync.updated,
+            deleted: sync.deleted,
+            rebuilt: sync.rebuilt,
+            ms: sync.ms,
+        },
+        totals: StatusTotals {
+            files: n_files,
+            symbols: n_syms,
+            edges: n_edges,
+        },
+        repos,
+    })
+}
 
+pub fn query_status(workspace: Option<&Path>, force_rebuild: bool) -> Result<String, String> {
+    let data = query_status_data(workspace, force_rebuild)?;
+    let db_kb = data.db_bytes as f64 / 1024.0;
     let mut out = vec![
-        format!("Workspace: {} (profile={})", ws.name, ws.profile),
-        format!("DB: {} ({:.1} KB)", ws.db_path.display(), db_kb),
+        format!("Workspace: {} (profile={})", data.workspace, data.profile),
+        format!("DB: {} ({db_kb:.1} KB)", data.db_path),
         format!(
             "Sync: scanned={} added={} updated={} deleted={} rebuilt={} in {:.2} ms",
-            sync.scanned, sync.added, sync.updated, sync.deleted, sync.rebuilt, sync.ms
+            data.sync.scanned,
+            data.sync.added,
+            data.sync.updated,
+            data.sync.deleted,
+            data.sync.rebuilt,
+            data.sync.ms
         ),
-        format!("Totals: {n_files} files, {n_syms} symbols, {n_edges} edges"),
+        format!(
+            "Totals: {} files, {} symbols, {} edges",
+            data.totals.files, data.totals.symbols, data.totals.edges
+        ),
     ];
-    if let Ok(mut stmt) = conn.prepare("SELECT repo, COUNT(*) FROM files GROUP BY repo ORDER BY repo") {
-        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
-            for (repo, cnt) in rows.flatten() {
-                out.push(format!("  {repo:<14}: {cnt} files"));
-            }
-        }
+    for r in data.repos {
+        out.push(format!("  {:<14}: {} files", r.repo, r.files));
     }
     Ok(out.join("\n"))
 }

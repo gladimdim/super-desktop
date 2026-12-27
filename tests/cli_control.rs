@@ -1102,3 +1102,209 @@ fn mcp_stdio_uses_owner_socket_in_both_entry_points() {
 
     }
 }
+
+#[test]
+fn code_graph_cli_and_both_mcp_servers_work_isolated() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let nonce = super_desktop::control::new_request(super_desktop::control::Command::Status {})
+        .unwrap()
+        .request_id;
+    let temp = std::env::temp_dir().join(format!("sd-cg-e2e-{nonce}"));
+    let home = temp.join("home");
+    let config = temp.join("config");
+    let state = temp.join("state");
+    let cache = temp.join("cache");
+    let repo = temp.join("repo");
+    for d in [home.clone(), config.clone(), state.clone(), cache.clone(), repo.join("src"), repo.join(".git")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(
+        repo.join("src/main.rs"),
+        "fn helper_calc(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let _ = helper_calc(41);\n}\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("AGENTS.md"), "# Test Repo\n\nLocal rules.\n").unwrap();
+
+    for (iter_idx, executable) in [
+        env!("CARGO_BIN_EXE_super-desktop-client"),
+        env!("CARGO_BIN_EXE_super-desktop"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sess_id = format!("sess-{iter_idx}");
+        let run_cli = |args: &[&str]| -> (i32, String, String) {
+            let out = Command::new(executable)
+                .args(args)
+                .env("HOME", &home)
+                .env("XDG_CONFIG_HOME", &config)
+                .env("XDG_STATE_HOME", &state)
+                .env("XDG_CACHE_HOME", &cache)
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .output()
+                .unwrap();
+            (
+                out.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        };
+        let run_json = |args: &[&str]| -> serde_json::Value {
+            let (code, stdout, stderr) = run_cli(args);
+            assert_eq!(code, 0, "{executable} {args:?}: stdout={stdout} stderr={stderr}");
+            serde_json::from_str(&stdout).unwrap_or_else(|e| {
+                panic!("bad JSON from {executable} {args:?}: {e}\nstdout={stdout}")
+            })
+        };
+
+        let (hcode, _, _) = run_cli(&["code-graph", "--help"]);
+        assert_eq!(hcode, 0);
+        let schema = run_json(&["schema", "code-graph", "explore", "--format", "json"]);
+        assert_eq!(schema["ok"], true);
+        assert_eq!(schema["data"]["commands"][0]["name"], "code-graph explore");
+
+        let repo_s = repo.to_str().unwrap();
+        let dis = run_json(&["code-graph", "disable", "--json"]);
+        assert_eq!(dis["enabled"], false);
+        let cfg = run_json(&["code-graph", "config", "--json"]);
+        assert_eq!(cfg["enabled"], false);
+
+        // Standalone `code-graph serve` blocks when disabled.
+        let send_stdio = |sub: &[&str], msgs: &[serde_json::Value]| -> Vec<serde_json::Value> {
+            let mut child = Command::new(executable)
+                .args(sub)
+                .env("HOME", &home)
+                .env("XDG_CONFIG_HOME", &config)
+                .env("XDG_STATE_HOME", &state)
+                .env("XDG_CACHE_HOME", &cache)
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            for m in msgs {
+                writeln!(input, "{m}").unwrap();
+            }
+            drop(input);
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success(), "{:?}", output);
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        };
+
+        let cg_init = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}});
+        let cg_initialized = serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+        let blocked = send_stdio(
+            &["code-graph", "serve", "--workspace", repo_s],
+            &[
+                cg_init.clone(),
+                cg_initialized.clone(),
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+                serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
+            ],
+        );
+        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(blocked[2]["result"]["isError"], true);
+
+        // Enable, opt-in project & session, and exercise all CLI commands.
+        assert_eq!(run_json(&["code-graph", "enable", "--json"])["enabled"], true);
+        assert_eq!(run_json(&["code-graph", "project-auto", repo_s, "on", "--json"])["autoOn"], true);
+        let init_p = run_json(&["code-graph", "init-project", repo_s, "--json"]);
+        assert_eq!(init_p["ok"], true);
+        let opt = run_json(&["code-graph", "session-opt-in", &sess_id, "on", "--workspace", repo_s, "--harness", "claude", "--json"]);
+        assert_eq!(opt["optedIn"], true);
+        assert_eq!(opt["badgeColor"], "yellow");
+
+        let status = run_json(&["code-graph", "status", "--workspace", repo_s, "--rebuild", "--json"]);
+        assert_eq!(status["ok"], true);
+        assert_eq!(status["enabled"], true);
+        assert!(status["totals"]["files"].as_i64().unwrap() >= 1);
+
+        let exp = run_json(&["code-graph", "explore", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(exp["text"].as_str().unwrap().contains("helper_calc"));
+        let slc = run_json(&["code-graph", "slice", "src/main.rs:L1-L3", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(slc["text"].as_str().unwrap().contains("helper_calc"));
+        let imp = run_json(&["code-graph", "impact", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(imp["text"].as_str().unwrap().contains("helper_calc"));
+        let trc = run_json(&["code-graph", "trace", "src/main.rs", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(trc["text"].as_str().unwrap().contains("helper_calc"));
+
+        let sessions = run_json(&["code-graph", "sessions", "--json"]);
+        let s1 = sessions["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["sessionId"] == sess_id)
+            .unwrap();
+        assert_eq!(s1["badgeColor"], "green");
+        let stats = run_json(&["code-graph", "stats", "--json"]);
+        assert!(stats["totals"]["queries"].as_u64().unwrap() >= 4);
+
+        // Standalone `code-graph serve` succeeds when enabled + opted in.
+        let allowed = send_stdio(
+            &["code-graph", "serve", "--session", &sess_id, "--workspace", repo_s],
+            &[
+                cg_init.clone(),
+                cg_initialized.clone(),
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_status","arguments":{}}}),
+            ],
+        );
+        assert_eq!(allowed[1]["result"]["isError"], false);
+        assert!(allowed[1]["result"]["content"][0]["text"].as_str().unwrap().contains("helper_calc"));
+        assert_eq!(allowed[2]["result"]["isError"], false);
+        assert!(allowed[2]["result"]["content"][0]["text"].as_str().unwrap().contains("Languages:"));
+
+        // Main `mcp serve` gates direct tools on `code_graph` and `code_graph_command` on `administration`.
+        let policy_path = config.join("super-desktop/mcp.json");
+        super_desktop::mcp_settings::save_at(
+            &policy_path,
+            super_desktop::mcp_settings::Config { enabled: true, code_graph: false, ..Default::default() },
+        )
+        .unwrap();
+        let mcp_off = send_stdio(
+            &["mcp", "serve"],
+            &[
+                cg_init.clone(),
+                cg_initialized.clone(),
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc","workspace":repo_s}}}),
+            ],
+        );
+        assert_eq!(mcp_off[1]["result"]["isError"], true);
+        assert_eq!(mcp_off[1]["result"]["structuredContent"]["error"]["code"], "mcp_disabled");
+
+        super_desktop::mcp_settings::save_at(
+            &policy_path,
+            super_desktop::mcp_settings::Config { enabled: true, code_graph: true, administration: true, ..Default::default() },
+        )
+        .unwrap();
+        let mcp_on = send_stdio(
+            &["mcp", "serve"],
+            &[
+                cg_init,
+                cg_initialized,
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc","workspace":repo_s}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_slice","arguments":{"targets":["src/main.rs:L1-L3"],"workspace":repo_s}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"code_impact","arguments":{"symbol":"helper_calc","workspace":repo_s}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"code_trace","arguments":{"source":"src/main.rs","target":"helper_calc","workspace":repo_s}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"code_graph_status","arguments":{"workspace":repo_s}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"code_graph_command","arguments":{"command":"code-graph status","arguments":["--workspace",repo_s],"requestId":"cg-cmd-1"}}}),
+                serde_json::json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"code_graph_command","arguments":{"command":"code-graph config","requestId":"cg-cmd-2"}}}),
+            ],
+        );
+        for idx in 1..=7 {
+            assert_eq!(mcp_on[idx]["result"]["isError"], false, "idx={idx}: {:?}", mcp_on[idx]);
+        }
+        assert!(mcp_on[1]["result"]["structuredContent"]["data"]["text"].as_str().unwrap().contains("helper_calc"));
+        assert_eq!(mcp_on[5]["result"]["structuredContent"]["data"]["enabled"], true);
+    }
+
+    let _ = std::fs::remove_dir_all(temp);
+}

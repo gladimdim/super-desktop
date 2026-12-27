@@ -22,6 +22,7 @@ pub struct Config {
     pub history: bool,
     pub plugins: bool,
     pub editor: bool,
+    pub code_graph: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -41,6 +42,7 @@ impl Default for Config {
             history: false,
             plugins: false,
             editor: false,
+            code_graph: false,
         }
     }
 }
@@ -67,6 +69,8 @@ impl Config {
                 "app_status" | "capabilities" | "list_terminals" | "inspect_terminal"
                 | "list_harnesses" | "inspect_harness" | "terminal_runtime" | "terminal_status"
                 | "terminal_geometry" | "terminal_composer" | "inspect_request" | "wait_for_completion" => true,
+                "code_explore" | "code_slice" | "code_impact" | "code_trace"
+                | "code_graph_status" => self.code_graph,
                 other => crate::mcp_operations::lookup(other).is_some_and(|op| op.allowed(self)) || crate::mcp_client_tools::allowed(other,self),
             }
     }
@@ -270,7 +274,7 @@ mod tests {
             close: true,
             read_notes: true,
             edit_notes: true,
-            layout: true, files: true, administration: true, history: true, plugins: true, editor: true,
+            layout: true, files: true, administration: true, history: true, plugins: true, editor: true, code_graph: true,
         };
         save_at(&path, config).unwrap();
         assert_eq!(load_at(&path).unwrap(), config);
@@ -317,9 +321,23 @@ mod tests {
             "create_note",
             "update_note",
             "delete_note",
+            "code_explore",
+            "code_slice",
+            "code_impact",
+            "code_trace",
+            "code_graph_status",
+            "code_graph_command",
         ] {
             assert!(!config.allows(tool));
         }
+        let mut cg_permissions = config;
+        cg_permissions.code_graph = true;
+        for tool in ["code_explore", "code_slice", "code_impact", "code_trace", "code_graph_status"] {
+            assert!(cg_permissions.allows(tool));
+        }
+        assert!(!cg_permissions.allows("code_graph_command"));
+        cg_permissions.administration = true;
+        assert!(cg_permissions.allows("code_graph_command"));
         let mut note_permissions = config;
         note_permissions.read_notes = true;
         assert!(note_permissions.allows("list_notes") && note_permissions.allows("inspect_note"));
@@ -335,7 +353,7 @@ mod tests {
             close: true,
             read_notes: true,
             edit_notes: true,
-            layout: true, files: true, administration: true, history: true, plugins: true, editor: true,
+            layout: true, files: true, administration: true, history: true, plugins: true, editor: true, code_graph: true,
         };
         for tool in [
             "app_status",

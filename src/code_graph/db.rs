@@ -79,10 +79,27 @@ pub struct SyncStats {
 }
 
 pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("Refusing non-regular database path: {}", path.display())),
+            ));
+        }
+    }
     if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+        if !parent.as_os_str().is_empty() {
+            crate::platform::fs::ensure_private_dir(parent).map_err(|e| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(e.to_string()),
+                )
+            })?;
+        }
     }
     let conn = Connection::open(path)?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     conn.busy_timeout(Duration::from_secs(5))?;
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
@@ -150,7 +167,14 @@ pub fn sync_if_needed(
         }
     }
     for (full, repo, rel_base, prefix) in &ws.extra_files {
-        if let Ok(meta) = fs::metadata(full) {
+        let fn_str = full.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if super::redact::is_sensitive_filename(fn_str) {
+            continue;
+        }
+        if let Ok(meta) = fs::symlink_metadata(full) {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
             if let Ok(rel_raw) = full.strip_prefix(rel_base) {
                 let rel = format!("{prefix}{}", rel_raw.to_string_lossy().replace('\\', "/"));
                 let ext = full
@@ -253,8 +277,11 @@ pub fn sync_if_needed(
             )?;
             for p in added.iter().chain(updated.iter()) {
                 let (repo, rel, ext, mtime_ns, size) = &disk[p];
-                let text = fs::read_to_string(p).unwrap_or_default();
+                let Ok(text) = super::redact::read_source_bounded(Path::new(p), 2 * 1024 * 1024) else {
+                    continue;
+                };
                 let (meta, syms, edges) = extract_file(Path::new(p), rel, ext, &text, &autoloads);
+                let safe_meta_doc = super::redact::redact_tokens(&meta.doc);
                 ins_file.execute(params![
                     p,
                     repo,
@@ -265,14 +292,16 @@ pub fn sync_if_needed(
                     meta.line_count as i64,
                     meta.class_name,
                     meta.extends_name,
-                    meta.doc
+                    safe_meta_doc
                 ])?;
                 if let Some((guid, cs_rel)) = meta.unity_guid {
                     ins_guid.execute(params![guid, cs_rel, p])?;
                 }
                 for (name, qname, kind, sig, sl, el, doc) in syms {
+                    let safe_sig = super::redact::redact_tokens(&sig);
+                    let safe_doc = super::redact::redact_tokens(&doc);
                     ins_sym.execute(params![
-                        p, repo, rel, name, qname, kind, sig, sl as i64, el as i64, doc
+                        p, repo, rel, name, qname, kind, safe_sig, sl as i64, el as i64, safe_doc
                     ])?;
                 }
                 for (csym, cln, tname, tmem, kind) in edges {

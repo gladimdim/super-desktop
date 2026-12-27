@@ -270,6 +270,25 @@ impl MiniTerminalCard {
         for button in self.cli_tag_buttons.borrow().iter().filter_map(|b|b.upgrade()) {crate::tag::apply_tag(&button,tag);}
     }
 
+    pub(crate) fn cli_set_code_graph(&self, enabled: bool) {
+        let (sess, agent, proj) = {
+            let d = self.data.borrow();
+            (
+                d.session_name.clone(),
+                d.agent_type.clone(),
+                d.workspace_dir.clone().unwrap_or_default(),
+            )
+        };
+        super_desktop::code_graph::telemetry::set_session_opt_in(&sess, &agent, &proj, enabled);
+        if enabled && !proj.is_empty() {
+            let _ = super_desktop::code_graph::settings::ensure_project_instructions(&proj);
+        }
+        self.data.borrow_mut().code_graph_opt_in = Some(enabled);
+        if let Some(btn) = self.code_graph_btn.as_ref() {
+            super::paint_code_graph_button(btn, &sess, &proj);
+        }
+    }
+
     /// Apply a geometry commit exactly like a local resize gesture: stored
     /// size, restored size, chrome and persisted state. Returns whether the
     /// card was ready to take one.

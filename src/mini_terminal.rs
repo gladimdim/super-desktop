@@ -64,6 +64,44 @@ pub(in crate::mini_terminal) use vte_runtime::{
     SlideLook, VteDrawing,
 };
 
+pub(in crate::mini_terminal) fn paint_code_graph_button(btn: &Button, sess: &str, proj: &str) {
+    let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
+    btn.set_visible(cfg.enabled);
+    if !cfg.enabled {
+        return;
+    }
+    let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
+    for c in ["cg-green", "cg-yellow", "cg-red"] {
+        btn.remove_css_class(c);
+    }
+    btn.add_css_class(st.color.css_class());
+    let lbl = if st.tokens_saved > 0 {
+        format!(
+            "◈ ● ~{}",
+            super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
+        )
+    } else {
+        "◈ ●".to_string()
+    };
+    if btn.label().as_deref() != Some(lbl.as_str()) {
+        btn.set_label(&lbl);
+    }
+    let tip = if !st.opted_in {
+        "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
+    } else if !st.last_error.is_empty() {
+        format!("Code Graph MCP: Error ({}). Click to retry.", st.last_error)
+    } else if st.queries > 0 {
+        format!(
+            "Code Graph MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
+            st.queries,
+            super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
+        )
+    } else {
+        "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
+    };
+    btn.set_tooltip_text(Some(&tip));
+}
+
 pub struct MiniTerminalCard {
     pub container: Overlay,
     pub data: Rc<RefCell<TerminalData>>,
@@ -342,41 +380,10 @@ impl MiniTerminalCard {
             btn.add_css_class("cg-btn");
             let cg_data = Rc::clone(&data);
             let cg_persist = Rc::clone(&on_session_persist);
-            let paint_btn = |b: &Button, sess: &str, proj: &str| {
-                let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
-                b.set_visible(cfg.enabled);
-                if !cfg.enabled {
-                    return;
-                }
-                let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
-                for c in ["cg-green", "cg-yellow", "cg-red"] {
-                    b.remove_css_class(c);
-                }
-                b.add_css_class(st.color.css_class());
-                if st.tokens_saved > 0 {
-                    b.set_label(&format!("◈ ● ~{}", super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)));
-                } else {
-                    b.set_label("◈ ●");
-                }
-                let tip = if !st.opted_in {
-                    "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
-                } else if !st.last_error.is_empty() {
-                    format!("Code Graph MCP: Error ({}). Click to retry.", st.last_error)
-                } else if st.queries > 0 {
-                    format!(
-                        "Code Graph MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
-                        st.queries,
-                        super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
-                    )
-                } else {
-                    "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
-                };
-                b.set_tooltip_text(Some(&tip));
-            };
             {
                 let d = data.borrow();
                 let proj = d.workspace_dir.as_deref().unwrap_or("");
-                paint_btn(&btn, &d.session_name, proj);
+                paint_code_graph_button(&btn, &d.session_name, proj);
             }
             let btn_click = btn.clone();
             btn.connect_clicked(move |_| {
@@ -404,7 +411,7 @@ impl MiniTerminalCard {
                     d.code_graph_opt_in = Some(next);
                     cg_persist(&d);
                 }
-                paint_btn(&btn_click, &sess, &proj);
+                paint_code_graph_button(&btn_click, &sess, &proj);
             });
             header.append(&btn);
             btn

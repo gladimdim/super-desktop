@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 pub(crate) const NAMES: &[&str] = &[
     "app_action",
     "plugin_command",
+    "code_graph_command",
     "follow_terminal",
     "attach_terminal",
     "workspace_events",
@@ -29,7 +30,7 @@ pub(crate) fn allowed(name: &str, c: &Config) -> bool {
         "workspace_events" => c.layout && c.read_notes,
         "peer_events" | "peer_attach" => c.administration && c.read_output,
         "app_action" | "desktop_doctor" | "audit_export" | "shortcut_preview"
-        | "shortcut_apply" => c.administration,
+        | "shortcut_apply" | "code_graph_command" => c.administration,
         _ => false,
     }
 }
@@ -39,6 +40,13 @@ fn commands(name: &str) -> Vec<&'static str> {
         "plugin_command" => COMMANDS
             .iter()
             .filter_map(|s| s.name.starts_with("plugin ").then_some(s.name))
+            .collect(),
+        "code_graph_command" => COMMANDS
+            .iter()
+            .filter_map(|s| {
+                (s.name.starts_with("code-graph ") && s.name != "code-graph serve")
+                    .then_some(s.name)
+            })
             .collect(),
         "app_action" => vec![
             "app start",
@@ -64,7 +72,12 @@ fn commands(name: &str) -> Vec<&'static str> {
 fn requires_id(name: &str) -> bool {
     matches!(
         name,
-        "app_action" | "attach_terminal" | "shortcut_apply" | "plugin_command" | "audit_export"
+        "app_action"
+            | "attach_terminal"
+            | "shortcut_apply"
+            | "plugin_command"
+            | "code_graph_command"
+            | "audit_export"
     )
 }
 
@@ -135,7 +148,8 @@ fn parse(name: &str, args: &Value) -> Result<Invocation, &'static str> {
                         | "--help"
                         | "-h"
                 )
-            ) {
+            ) || (name == "code_graph_command" && word == "--json")
+            {
                 return Err("MCP supplies the request ID and output format. Interactive input is unavailable.");
             }
             words.push(word.into());
@@ -154,13 +168,14 @@ fn parse(name: &str, args: &Value) -> Result<Invocation, &'static str> {
             words.extend(["--seconds".into(), "10".into()]);
         }
     }
-    if requires_id(name) && !matches!(name, "plugin_command" | "audit_export") {
+    if requires_id(name) && !matches!(name, "plugin_command" | "code_graph_command" | "audit_export") {
         words.push(format!("--request-id={id}"));
     }
     match name {
         "plugin_command" if !matches!(cmd, "plugin path" | "plugin logs") => {
             words.push("--json".into())
         }
+        "code_graph_command" => words.push("--json".into()),
         "follow_terminal" | "workspace_events" | "attach_terminal" => {
             words.push("--format=jsonl".into())
         }
@@ -250,7 +265,7 @@ fn execute(inv: &Invocation, name: &str) -> Reply {
             String::from_utf8_lossy(&bytes).into_owned()
         };
     }
-    if !matches!(name, "plugin_command" | "peer_events" | "peer_attach") {
+    if !matches!(name, "plugin_command" | "code_graph_command" | "peer_events" | "peer_attach") {
         if let Ok(reply) = serde_json::from_str::<Reply>(&output) {
             return reply;
         }
@@ -287,13 +302,18 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, &'static str> {
     };
     let changes_plugin = name == "plugin_command"
         && !matches!(inv.words[1].as_str(), "list" | "path" | "logs" | "search");
+    let changes_code_graph = name == "code_graph_command"
+        && !matches!(
+            inv.words[1].as_str(),
+            "status" | "config" | "stats" | "sessions" | "explore" | "slice" | "impact" | "trace"
+        );
     let reply = if !permitted() {
         Reply::failure(
             &inv.id,
             "mcp_disabled",
             "This workflow is disabled in Settings → MCP.",
         )
-    } else if changes_plugin || name == "audit_export" {
+    } else if changes_plugin || changes_code_graph || name == "audit_export" {
         // Store the outcome only. Plugin diagnostics may include local file contents.
         let mut first = None;
         let stored = crate::control_journal::execute_workflow(
@@ -361,5 +381,26 @@ mod tests {
                 "--format=jsonl"
             ]
         );
+    }
+
+    #[test]
+    fn code_graph_command_refuses_serve_and_json_flag_and_appends_json() {
+        assert!(parse(
+            "code_graph_command",
+            &json!({"command":"code-graph serve","requestId":"cg-1"})
+        )
+        .is_err());
+        assert!(parse(
+            "code_graph_command",
+            &json!({"command":"code-graph status","arguments":["--json"],"requestId":"cg-1"})
+        )
+        .is_err());
+        assert!(parse("code_graph_command", &json!({"command":"code-graph status"})).is_err());
+        let inv = parse(
+            "code_graph_command",
+            &json!({"command":"code-graph status","requestId":"cg-1"}),
+        )
+        .unwrap();
+        assert_eq!(inv.words, ["code-graph", "status", "--json"]);
     }
 }

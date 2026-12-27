@@ -76,7 +76,8 @@
         "Android Free APK, Google Play edition, SD Launcher, and iPhone/iPad App Store edition",
         "ESP32-S3 client: a 1.54 inch board that lists agents and sends prompts over Wi-Fi, paired with a TV code",
         "Bring-your-own Telegram bot with a live Telegram Mini Web App plus 1-card-1-topic Forum groups",
-        "100% CLI and local stdio MCP support (88 tools, idempotent --request-id receipts)",
+        "100% CLI and local stdio MCP support (99 tools, idempotent --request-id receipts)",
+        "Built-in Rust SQLite FTS5 Code Graph MCP (code_explore, code_slice, code_impact, code_trace, code_status) across 18+ languages and game engines (Godot, Unity, Unreal, Rust, TS/JS, Python, Go, Swift, Kotlin) with per-terminal Green/Yellow/Red badges, Statistics Usage token-savings tracking, auto-configured harness wiring, and built-in secret redaction",
         "Plugins written by your own AI agent in QML",
         "SD Editor for files your agents write",
         "4K and HiDPI terminal typography engine with manual pixel-grid hinting, panel presets (Crisp 4K, QD-OLED, IPS LCD, 4K Retina, Sharp Grid), Current vs After live VTE preview, 3-step A/B Eye Test, variable weight, subpixel layouts, anti-halation OLED contrast, per-monitor profiles, live Ctrl+=/−/0 zoom, and CLI preferences",
@@ -897,6 +898,77 @@
     .typo-gallery { grid-template-columns: 1fr; }
   }
 
+  /* Code Graph MCP summary strip (#codegraph) */
+  .cg-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .cg-kpi-box {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-lg);
+  }
+  .cg-kpi-box .k-lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .cg-kpi-box .k-val {
+    font-family: var(--mono);
+    font-size: clamp(22px, 2.6vw, 28px);
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1.15;
+  }
+  .cg-kpi-box .k-val.plain { color: var(--text); }
+  .cg-kpi-box .k-sub {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--subtle);
+  }
+  .cg-mini-repos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .cg-mini-repo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .cg-mini-repo strong { color: var(--text); }
+  .cg-mini-repo .pct {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  @media (max-width: 820px) {
+    .cg-kpi-strip, .cg-mini-repos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .cg-kpi-strip, .cg-mini-repos { grid-template-columns: 1fr; }
+  }
+
   @media (max-width: 720px) {
     section { padding: 64px 0; }
     .hero { padding: 48px 0 64px; }
@@ -910,6 +982,7 @@
     <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.7</span></a>
     <nav class="nav" aria-label="Primary">
       <a href="#desktop">Desktop</a>
+      <a href="codegraph/">Code Graph</a>
       <a href="#typography">Typography</a>
       <a href="#mobile">On the go</a>
       <a href="#install">Install</a>
@@ -1017,9 +1090,70 @@
         </div>
         <div class="pillar">
           <h3>Scriptable CLI &amp; local MCP</h3>
-          <p>Structured JSON CLI and local stdio MCP server so your own agents can inspect and launch cards with no network listener.</p>
+          <p>Structured JSON CLI and local stdio MCP server (99 tools including built-in Code Graph) so your own agents can inspect, search, and launch cards with no network listener.</p>
           <a class="inline-link" href="cli.html">CLI &amp; MCP reference →</a>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="codegraph">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Built-in Rust Code Graph MCP</p>
+        <h2>Cut agent token usage by up to 94% with exact symbol slices.</h2>
+        <p>No extra Python or Node daemon. SUPER DESKTOP ships a native Rust SQLite FTS5 Code Graph engine with BM25 search, multi-hop call/scene impact, live Green/Yellow/Red terminal badges, and automatic secret redaction across 18+ languages and game engines.</p>
+      </div>
+
+      <div class="cg-kpi-strip" aria-label="Observed Code Graph token savings">
+        <div class="cg-kpi-box">
+          <div class="k-lbl">Tokens saved</div>
+          <div class="k-val">~1.4M</div>
+          <div class="k-sub">1,397,329 real net savings</div>
+        </div>
+        <div class="cg-kpi-box">
+          <div class="k-lbl">Reduction</div>
+          <div class="k-val">87%</div>
+          <div class="k-sub">~1.6M avoided → ~194.4k returned</div>
+        </div>
+        <div class="cg-kpi-box">
+          <div class="k-lbl">Real queries</div>
+          <div class="k-val plain">82</div>
+          <div class="k-sub">Across 4 active repositories</div>
+        </div>
+        <div class="cg-kpi-box">
+          <div class="k-lbl">Languages</div>
+          <div class="k-val plain">18+</div>
+          <div class="k-sub">Godot, Unity, Unreal, Rust, TS…</div>
+        </div>
+      </div>
+
+      <div class="cg-mini-repos" aria-label="Observed savings per repository">
+        <div class="cg-mini-repo"><strong>SichWorld</strong><span class="pct">94%</span></div>
+        <div class="cg-mini-repo"><strong>super-desktop</strong><span class="pct">90%</span></div>
+        <div class="cg-mini-repo"><strong>DefendUSVR</strong><span class="pct">70%</span></div>
+        <div class="cg-mini-repo"><strong>eastern_wars</strong><span class="pct">79%</span></div>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Exact slices &amp; multi-hop impact</h3>
+          <p><code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, and <code>code_status</code> with incremental <code>(mtime_ns, size)</code> sync and Unity GUID / Godot scene edges.</p>
+        </div>
+        <div class="pillar">
+          <h3>Live badges &amp; Statistics Usage</h3>
+          <p>Every local card shows a live Green / Yellow / Red badge with saved tokens. Inspect per-project and per-session savings in Settings or <code>code-graph stats --json</code>.</p>
+        </div>
+        <div class="pillar">
+          <h3>Auto-wired &amp; redacted by default</h3>
+          <p>One switch wires Antigravity, OpenCode, Claude Code, and Codex. Masks API keys, PEM keys, AWS/Telegram tokens, skips dotfiles, and refuses symlinks.</p>
+        </div>
+      </div>
+
+      <div class="typo-cta-row">
+        <a class="btn primary" href="codegraph/">Explore Code Graph &amp; Live Savings →</a>
+        <a class="btn-link" href="codegraph/#savings">See real observed stats →</a>
+        <a class="btn-link" href="cli.html#code-graph">CLI &amp; MCP reference →</a>
       </div>
     </div>
   </section>
@@ -1283,6 +1417,7 @@
         <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
         <a href="https://github.com/gladimdim/super-desktop/releases">Releases</a>
         <a href="cli.html">CLI &amp; MCP</a>
+        <a href="codegraph/">Code Graph</a>
         <a href="typography/">Typography</a>
         <a href="connect.html">Pairing</a>
         <a href="launcher/">Launcher</a>
