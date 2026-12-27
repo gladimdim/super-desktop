@@ -38,6 +38,7 @@ pub(in crate::harness_settings) use crate::state::{AppState, ToolbarEdge, TopBar
 pub(in crate::harness_settings) use crate::tmux::{detect_harnesses, HarnessInfo};
 
 
+mod code_graph_page;
 mod custom_args;
 mod harnesses_page;
 mod home_page;
@@ -80,6 +81,8 @@ pub(in crate::harness_settings) enum SettingsPage {
     TerminalFont,
     Editor,
     LocalAi,
+    CodeGraph,
+    CodeGraphStats,
     Mcp,
     Telegram,
     Plugins,
@@ -107,6 +110,8 @@ impl SettingsPage {
             Self::TerminalFont => ("Aa", "Terminal font", "Font family, size, hinting and crispness for 4K displays"),
             Self::Editor => ("✎", "SD Editor", "The built-in text editor"),
             Self::LocalAi => ("◈", "Local AI", "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio"),
+            Self::CodeGraph => ("◈", "Code Graph", "Native Rust MCP · multi-language index · token savings"),
+            Self::CodeGraphStats => ("◈", "Statistics Usage", "Code Graph token savings by project and harness session"),
             Self::Mcp => ("⚙", "MCP", "Local agent access and connection setup"),
             Self::Telegram => ("✈", "Telegram", "Your private Telegram bot and Forum Topics"),
             Self::SleepLock => ("☀", "Sleep lock", "Keep harnesses available on charger power"),
@@ -274,7 +279,22 @@ pub fn build_harness_settings_panel(
     let (terminal_font_root, refresh_terminal_font) =
         terminal_font_page::terminal_font_page(&state, &on_terminal_font_change);
     let editor_root = editor_page(&state);
+    // Weak: the pages must not keep `nav`, which keeps them, alive.
+    let nav_slot: Rc<RefCell<std::rc::Weak<dyn Fn(SettingsPage)>>> =
+        Rc::new(RefCell::new(std::rc::Weak::<fn(SettingsPage)>::new()));
     let (local_ai_root, refresh_local_ai) = local_ai_page::build(&state);
+    let (code_graph_root, refresh_code_graph) = code_graph_page::build(
+        &state,
+        Rc::new({
+            let nav_slot = Rc::clone(&nav_slot);
+            move || {
+                if let Some(nav) = nav_slot.borrow().upgrade() {
+                    nav(SettingsPage::CodeGraphStats);
+                }
+            }
+        }),
+    );
+    let (code_graph_stats_root, refresh_code_graph_stats) = code_graph_page::build_stats_page(&state);
     let sleep_root = sleep_lock_page(&state);
     let system_launch_root = system_launch_page(&state);
 
@@ -301,8 +321,6 @@ pub fn build_harness_settings_panel(
     // own their live bridge controls and refresh only while shown. `nav` is
     // built below, after every page exists.
     // Weak: the pages must not keep `nav`, which keeps them, alive.
-    let nav_slot: Rc<RefCell<std::rc::Weak<dyn Fn(SettingsPage)>>> =
-        Rc::new(RefCell::new(std::rc::Weak::<fn(SettingsPage)>::new()));
     let connection_pages = crate::launcher_settings::build_connection_pages(
         connections,
         Rc::new({
@@ -338,6 +356,8 @@ pub fn build_harness_settings_panel(
         (SettingsPage::TopBar, page_scroll(&top_bar_root).upcast()),
         (SettingsPage::Editor, page_scroll(&editor_root).upcast()),
         (SettingsPage::LocalAi, page_scroll(&local_ai_root).upcast()),
+        (SettingsPage::CodeGraph, page_scroll(&code_graph_root).upcast()),
+        (SettingsPage::CodeGraphStats, page_scroll(&code_graph_stats_root).upcast()),
         (SettingsPage::Mcp, page_scroll(&mcp_root).upcast()),
         (SettingsPage::Plugins, page_scroll(&plugins_root).upcast()),
     ];
@@ -364,6 +384,8 @@ pub fn build_harness_settings_panel(
     let nav: Rc<dyn Fn(SettingsPage)> = {
         let refresh_local_ai = refresh_local_ai.clone();
         let refresh_terminal_font = refresh_terminal_font.clone();
+        let refresh_code_graph = refresh_code_graph.clone();
+        let refresh_code_graph_stats = refresh_code_graph_stats.clone();
         let refresh_mcp = refresh_mcp.clone();
         let refresh_telegram = refresh_telegram.clone();
         let connection_pages = Rc::clone(&connection_pages);
@@ -389,6 +411,7 @@ pub fn build_harness_settings_panel(
             btn_back.set_visible(page != SettingsPage::Home);
             btn_back.set_tooltip_text(Some(match page {
                 SettingsPage::CustomHarness | SettingsPage::HarnessArgs => "Back to harness launchers",
+                SettingsPage::CodeGraphStats => "Back to Code Graph",
                 SettingsPage::PluginDetail => "Back to plugins",
                 SettingsPage::Connections(ConnectionPage::Invite) => "Back to Add a device",
                 SettingsPage::Connections(ConnectionPage::Overview) => "Back to settings",
@@ -411,6 +434,8 @@ pub fn build_harness_settings_panel(
             match page {
                 SettingsPage::TerminalFont => refresh_terminal_font(),
                 SettingsPage::LocalAi => refresh_local_ai(),
+                SettingsPage::CodeGraph => refresh_code_graph(),
+                SettingsPage::CodeGraphStats => refresh_code_graph_stats(),
                 SettingsPage::Mcp => refresh_mcp(),
                 SettingsPage::Telegram => refresh_telegram(),
                 SettingsPage::Updates => check_updates(true),
@@ -427,6 +452,7 @@ pub fn build_harness_settings_panel(
         (&home.btn_terminal_font, SettingsPage::TerminalFont),
         (&home.btn_editor, SettingsPage::Editor),
         (&home.btn_local_ai, SettingsPage::LocalAi),
+        (&home.btn_code_graph, SettingsPage::CodeGraph),
         (&home.btn_mcp, SettingsPage::Mcp),
         (&home.btn_telegram, SettingsPage::Telegram),
         (&home.btn_plugins, SettingsPage::Plugins),
@@ -461,6 +487,7 @@ pub fn build_harness_settings_panel(
         let current_page = Rc::clone(&current_page);
         move |_| match current_page.get() {
             SettingsPage::CustomHarness | SettingsPage::HarnessArgs => nav(SettingsPage::Harnesses),
+            SettingsPage::CodeGraphStats => nav(SettingsPage::CodeGraph),
             SettingsPage::PluginDetail => nav(SettingsPage::Plugins),
             SettingsPage::Connections(page) if page.parent().is_some() => {
                 nav(SettingsPage::Connections(page.parent().unwrap_or(ConnectionPage::Overview)))

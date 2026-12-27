@@ -1250,6 +1250,99 @@ button.local-ai-footer-btn:hover {{
     min-width: 0;
 }}
 
+/* Code Graph MCP opt-in badge on terminal card header (Green / Yellow / Red). */
+.term-btn.cg-btn {{
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 700;
+    border-radius: 9999px;
+    border: 1px solid {btn_border};
+    margin-right: 2px;
+}}
+.term-btn.cg-btn.cg-green, .cg-pill.cg-green {{
+    color: {cg_green_fg};
+    background-color: {cg_green_bg};
+    border-color: {cg_green_border};
+}}
+.term-btn.cg-btn.cg-yellow, .cg-pill.cg-yellow {{
+    color: {cg_yellow_fg};
+    background-color: {cg_yellow_bg};
+    border-color: {cg_yellow_border};
+}}
+.term-btn.cg-btn.cg-red, .cg-pill.cg-red {{
+    color: {cg_red_fg};
+    background-color: {cg_red_bg};
+    border-color: {cg_red_border};
+}}
+.cg-pill {{
+    border-radius: 9999px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    border: 1px solid {btn_border};
+}}
+.cg-kpi-row {{
+    margin-bottom: 6px;
+}}
+.cg-kpi-card {{
+    background-color: {note_content_bg};
+    border: 1px solid {btn_border};
+    border-radius: 8px;
+    padding: 10px 12px;
+}}
+.cg-kpi-label {{
+    font-size: 10px;
+    font-weight: 600;
+    color: {light_foreground};
+}}
+.cg-kpi-value {{
+    font-size: 18px;
+    font-weight: 800;
+    color: {bright_foreground};
+}}
+.cg-kpi-value-green {{
+    font-size: 18px;
+    font-weight: 800;
+    color: {cg_green_fg};
+}}
+.cg-table {{
+    border: 1px solid {btn_border};
+    border-radius: 8px;
+    background-color: {note_content_bg};
+}}
+.cg-table-header {{
+    padding: 7px 10px;
+    background-color: {btn_bg};
+    border-bottom: 1px solid {btn_border};
+    font-size: 10px;
+    font-weight: 700;
+    color: {light_foreground};
+}}
+.cg-table-row {{
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+}}
+.cg-table-row-alt {{
+    padding: 7px 10px;
+    background-color: rgba(128, 128, 128, 0.06);
+    border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+}}
+.cg-table-total {{
+    padding: 8px 10px;
+    background-color: {cg_green_bg};
+    border-top: 1px solid {cg_green_border};
+    font-weight: 700;
+}}
+.cg-saved-val {{
+    color: {cg_green_fg};
+    font-weight: 700;
+    font-family: monospace;
+}}
+.cg-mono-cell {{
+    font-family: monospace;
+    font-size: 11px;
+}}
+
 /* Buttons plugins add to a card's header: as tight as the panel buttons.
    They fold into ⋯ when the header has no room for them. */
 .plugin-card-btns .term-btn {{
@@ -2088,6 +2181,15 @@ separator.launcher-sep {{
         danger_hover_text = theme.readable_text(&theme.red, 0.40, &["#ffffff"]),
         primary_text = theme.readable_text(&theme.accent, 0.15, &[&theme.accent]),
         bright_red = theme.bright_red,
+        cg_green_fg = if theme.mode == "light" { "#15803d" } else { "#4ade80" },
+        cg_green_bg = if theme.mode == "light" { "rgba(21, 128, 61, 0.12)" } else { "rgba(74, 222, 128, 0.16)" },
+        cg_green_border = if theme.mode == "light" { "rgba(21, 128, 61, 0.35)" } else { "rgba(74, 222, 128, 0.45)" },
+        cg_yellow_fg = if theme.mode == "light" { "#a16207" } else { "#facc15" },
+        cg_yellow_bg = if theme.mode == "light" { "rgba(161, 98, 7, 0.12)" } else { "rgba(250, 204, 21, 0.16)" },
+        cg_yellow_border = if theme.mode == "light" { "rgba(161, 98, 7, 0.35)" } else { "rgba(250, 204, 21, 0.45)" },
+        cg_red_fg = if theme.mode == "light" { "#b91c1c" } else { "#f87171" },
+        cg_red_bg = if theme.mode == "light" { "rgba(185, 28, 28, 0.12)" } else { "rgba(248, 113, 113, 0.16)" },
+        cg_red_border = if theme.mode == "light" { "rgba(185, 28, 28, 0.35)" } else { "rgba(248, 113, 113, 0.45)" },
         tag_dots = tag_dot_css(),
         danger_border = OmarchyTheme::hex_to_rgba(&theme.red, 0.40),
         note_bg = theme.rgba_dark_bg(0.94),

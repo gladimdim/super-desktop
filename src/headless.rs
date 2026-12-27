@@ -327,6 +327,7 @@ fn new_card(
         tag,
         agent_session_id: None,
         workspace_dir: Some(workspace_dir),
+        code_graph_opt_in: None,
     });
     state::normalize_terminal_order(state);
     Ok(session)

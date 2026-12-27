@@ -1073,6 +1073,7 @@ mod tests {
                 tag: 0,
                 agent_session_id: None,
                 workspace_dir: None,
+                code_graph_opt_in: None,
             };
             let card = Rc::new(MiniTerminalCard::new(
                 data,

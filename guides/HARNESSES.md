@@ -8,10 +8,13 @@ Claude Code, OpenCode, Pi, and Grok CLI (`grok`) now have scoped native metadata
 terminal sessions. They report conversation names where available, submitted
 prompts, working/idle, permission waits and errors. Codex uses its own rollout
 events and conversation index (automatically passing `--no-daemon` when Codex
-supports it so rollout tracking stays isolated per card). OpenClaw TUI, Antigravity
-CLI (`agy`), and Hermes Agent (`hermes`) support gateway/hook/plugin integration
-from **Settings → Harness launchers** (**Connect** button), reporting titles,
-turns, and status while preserving any existing user hooks. Until a native
+supports it so rollout tracking stays isolated per card). Antigravity CLI (`agy`)
+hooks (`~/.gemini/config/hooks.json`) and Hermes Agent (`hermes`) plugins
+(`~/.hermes/plugins/super-desktop/`) are installed automatically on daemon
+startup and harness launch while preserving any existing user hooks; OpenClaw
+TUI supports gateway integration from **Settings → Harness launchers**
+(**Connect** button). **Settings → Harness launchers** shows live connection
+status for each. Until a native
 adapter reports, a card uses the prompt typed into it and the on-screen status, so
 it is never left blank. Launcher availability alone does not
 mean a harness has a verified native adapter. T3 Code is no longer offered (it runs

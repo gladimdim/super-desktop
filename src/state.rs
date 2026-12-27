@@ -454,6 +454,9 @@ pub struct TerminalData {
     /// folder, i.e. the pre-existing behaviour.
     #[serde(default)]
     pub workspace_dir: Option<String>,
+    /// Per-terminal opt-in override for Code Graph MCP (`None` = use project Auto-ON).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_graph_opt_in: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

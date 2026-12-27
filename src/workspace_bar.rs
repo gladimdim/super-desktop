@@ -1611,6 +1611,7 @@ mod tests {
             tag: 0,
             agent_session_id: None,
             workspace_dir: Some(launched_s.clone()),
+            code_graph_opt_in: None,
         }];
 
         let used = collect_used_dirs(&state);

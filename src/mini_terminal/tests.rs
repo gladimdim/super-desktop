@@ -19,6 +19,7 @@ fn term_data(iconified: bool) -> TerminalData {
         tag: 0,
         agent_session_id: None,
         workspace_dir: None,
+        code_graph_opt_in: None,
     }
 }
 
@@ -760,6 +761,7 @@ fn jump_to_newest_gtk() {
         tag: 0,
         agent_session_id: None,
         workspace_dir: None,
+        code_graph_opt_in: None,
     };
     let card = Rc::new(MiniTerminalCard::for_test(data, |_, _| {}));
     card.jump.use_scrollback(scrollback.clone());

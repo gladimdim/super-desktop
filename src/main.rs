@@ -748,6 +748,7 @@ fn run_daemon(start_visible: bool) {
     std::mem::forget(app.hold());
     #[cfg(target_os = "linux")]
     ensure_omarchy_theme_hook();
+    ensure_harness_integrations();
     apply_styles();
     startup::mark("theme and styles ready");
 
@@ -984,6 +985,35 @@ fn ensure_omarchy_theme_hook() {
     {
         let _ = f.write_all(content.as_bytes());
     }
+}
+
+/// Auto-connect installed harness hooks (Antigravity, Hermes) and keep Code Graph
+/// MCP wired to this binary when the feature is enabled, without blocking startup.
+fn ensure_harness_integrations() {
+    let _ = std::thread::Builder::new()
+        .name("sd-auto-hooks".into())
+        .spawn(|| {
+            if (antigravity::gemini_config_dir().is_some_and(|d| d.is_dir())
+                || antigravity::home_dir().is_some_and(|d| d.is_dir()))
+                && matches!(antigravity::hook_status(), antigravity::HookStatus::Missing(_))
+            {
+                let _ = antigravity::connect_hooks();
+            }
+            if hermes::home_dir().is_some_and(|d| d.is_dir())
+                && matches!(hermes::plugin_status(), hermes::PluginStatus::Missing(_))
+            {
+                let _ = hermes::connect_plugin();
+            }
+            if super_desktop::code_graph::settings::load().is_ok_and(|s| s.enabled) {
+                let exe = super_desktop::code_graph::settings::executable();
+                let needs_wire = super_desktop::code_graph::settings::detect_harness_wiring(&exe)
+                    .iter()
+                    .any(|st| st.config_exists && !st.wired_to_sd);
+                if needs_wire {
+                    let _ = super_desktop::code_graph::settings::wire_harnesses(&exe);
+                }
+            }
+        });
 }
 
 /// Returns whether the overlay is on screen afterwards. `false` only happens

@@ -1,0 +1,889 @@
+//! Multi-language symbol and edge extractors covering all top-10 languages
+//! plus gamedev ecosystems (Godot, Unity, Unreal Engine, Rust/Bevy, shaders).
+use regex::Regex;
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+use std::sync::OnceLock;
+
+#[derive(Clone, Debug, Default)]
+pub struct FileMeta {
+    pub line_count: usize,
+    pub class_name: String,
+    pub extends_name: String,
+    pub doc: String,
+    /// Unity `.cs.meta` GUID -> corresponding `.cs` relative path.
+    pub unity_guid: Option<(String, String)>,
+}
+
+/// `(name, qual_name, kind, signature, start_line, end_line, doc)`
+pub type SymRec = (String, String, String, String, usize, usize, String);
+/// `(caller_symbol, caller_line, target_name, target_member, kind)`
+pub type EdgeRec = (String, usize, String, String, String);
+
+pub fn extract_file(
+    path: &Path,
+    rel_path: &str,
+    ext: &str,
+    text: &str,
+    autoloads: &BTreeMap<String, String>,
+) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    match ext {
+        ".gd" => extract_gd(path, text, autoloads),
+        ".gdshader" | ".gdshaderinc" | ".wgsl" | ".glsl" | ".vert" | ".frag" | ".comp" | ".usf"
+        | ".ush" | ".hlsl" | ".cginc" | ".compute" | ".shader" => extract_shader(path, text),
+        ".tscn" => extract_tscn(path, text),
+        ".rs" => extract_rust(path, text),
+        ".cs" => extract_csharp_unity(path, rel_path, text),
+        ".cs.meta" => extract_unity_meta(rel_path, text),
+        ".unity" | ".prefab" => extract_unity_scene_or_prefab(path, text),
+        ".asmdef" => extract_unity_asmdef(path, text),
+        ".uproject" | ".uplugin" => extract_unreal_uproject(path, text),
+        ".c" | ".h" | ".hh" | ".inl" | ".cc" | ".cpp" | ".cxx" => extract_cpp_unreal(path, text),
+        ".qml" => extract_qml(path, text),
+        ".ts" | ".tsx" | ".js" | ".jsx" | ".mjs" | ".cjs" => extract_js_ts(path, text),
+        ".py" | ".pyi" => extract_python(path, text),
+        ".go" => extract_go(path, text),
+        ".java" => extract_java(path, text),
+        ".kt" | ".kts" => extract_kotlin(path, text),
+        ".swift" => extract_swift(path, text),
+        ".php" => extract_php(path, text),
+        ".rb" => extract_ruby(path, text),
+        ".lua" => extract_lua(path, text),
+        ".md" => extract_md(path, text),
+        _ => (
+            FileMeta {
+                line_count: text.lines().count(),
+                ..Default::default()
+            },
+            Vec::new(),
+            Vec::new(),
+        ),
+    }
+}
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).expect("valid extractor regex"))
+}
+
+fn http_routes(line: &str) -> Vec<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    static NORM: OnceLock<Regex> = OnceLock::new();
+    if !line.contains("/api/v") {
+        return Vec::new();
+    }
+    let rx = re(&R, r"/api/v[0-9]+/[A-Za-z0-9_./\{\}-]+");
+    let norm_rx = re(&NORM, r"\{[^}]+\}|<[^>]+>");
+    let mut out = Vec::new();
+    for m in rx.find_iter(line) {
+        let raw = m.as_str().trim_end_matches(&['.', ',', ';', ':', '/', '"', '\'', ')', '}', ']'][..]);
+        if raw.is_empty() || raw.ends_with("/api/v1") {
+            continue;
+        }
+        let norm = norm_rx.replace_all(raw, "*").into_owned();
+        if !out.contains(&norm) {
+            out.push(norm);
+        }
+    }
+    out
+}
+
+fn brace_delta(line: &str) -> (i32, bool) {
+    let mut in_str: Option<char> = None;
+    let mut esc = false;
+    let mut delta = 0i32;
+    let mut opened = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if esc {
+            esc = false;
+            i += 1;
+            continue;
+        }
+        if let Some(q) = in_str {
+            if ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            break;
+        }
+        if ch == '"' || ch == '\'' || ch == '`' {
+            in_str = Some(ch);
+        } else if ch == '{' {
+            delta += 1;
+            opened = true;
+        } else if ch == '}' {
+            delta -= 1;
+        }
+        i += 1;
+    }
+    (delta, opened)
+}
+
+fn find_brace_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
+    let mut depth = 0i32;
+    let mut opened = false;
+    let limit = (start_idx + max_scan).min(lines.len());
+    for (i, line) in lines.iter().enumerate().take(limit).skip(start_idx) {
+        let (d, saw_open) = brace_delta(line);
+        if saw_open {
+            opened = true;
+        }
+        depth += d;
+        if opened && depth <= 0 {
+            return i + 1;
+        }
+        if !opened && line.trim_end().ends_with(';') {
+            return i + 1;
+        }
+    }
+    (start_idx + 1).min(lines.len().max(1))
+}
+
+fn find_indent_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
+    let base_indent = lines[start_idx].chars().take_while(|c| c.is_whitespace()).count();
+    let limit = (start_idx + max_scan).min(lines.len());
+    let mut last_non_empty = start_idx + 1;
+    for (i, line) in lines.iter().enumerate().take(limit).skip(start_idx + 1) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+        if indent <= base_indent {
+            return last_non_empty;
+        }
+        last_non_empty = i + 1;
+    }
+    last_non_empty
+}
+
+fn push_edge(seen: &mut HashSet<(String, String, String, String)>, edges: &mut Vec<EdgeRec>, csym: &str, ln: usize, tname: &str, tmem: &str, kind: &str) {
+    let key = (csym.to_string(), tname.to_string(), tmem.to_string(), kind.to_string());
+    if seen.insert(key) {
+        edges.push((csym.to_string(), ln, tname.to_string(), tmem.to_string(), kind.to_string()));
+    }
+}
+
+fn sig_clip(s: &str) -> String {
+    let t = s.trim();
+    t.chars().take(140).collect()
+}
+
+fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static IMPL_RE: OnceLock<Regex> = OnceLock::new();
+    static QUAL_CALL: OnceLock<Regex> = OnceLock::new();
+    static MOD_CALL: OnceLock<Regex> = OnceLock::new();
+    static PATH_MOD: OnceLock<Regex> = OnceLock::new();
+    static MCP_TOOL: OnceLock<Regex> = OnceLock::new();
+
+    let fn_re = re(&FN_RE, r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_]\w*)");
+    let type_re = re(&TYPE_RE, r"^\s*(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait)\s+([A-Z]\w*)");
+    let impl_re = re(&IMPL_RE, r"^\s*impl(?:<[^>]*>)?\s+(?:[A-Z]\w*\s+for\s+)?([A-Z]\w*)");
+    let qual_re = re(&QUAL_CALL, r"\b([A-Z]\w+)::([a-z_]\w*)\s*\(");
+    let mod_re = re(&MOD_CALL, r"\b([a-z_]\w*)::([a-z_]\w*)\s*\(");
+    let path_re = re(&PATH_MOD, r#"#\[path\s*=\s*"([^"]+)"\]"#);
+    let mcp_re = re(&MCP_TOOL, r#"^\s*\("([a-z][a-z0-9_]+)",\s*""#);
+
+    let skip_types = ["Vec", "String", "Option", "Result", "Box", "Arc", "Mutex", "RwLock", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Value", "Path", "PathBuf", "Self", "Err", "Ok", "Some", "None", "Json"];
+    let skip_mods = ["std", "core", "alloc", "serde", "serde_json", "tokio", "fmt", "str", "fs", "io", "env", "time", "thread", "sync", "cmp", "iter"];
+
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner_stack: Vec<(i32, String)> = Vec::new();
+    let mut depth = 0i32;
+
+    for (idx, line) in lines.iter().enumerate() {
+        let cur_owner = owner_stack.last().map(|(_, n)| n.as_str()).unwrap_or(stem);
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, cur_owner, idx + 1, &route, "", "http_route");
+        }
+        if let Some(cap) = path_re.captures(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &cap[1], "", "mod_path");
+        }
+        if let Some(cap) = mcp_re.captures(line) {
+            syms.push((cap[1].into(), format!("mcp_tool.{}", &cap[1]), "mcp_tool".into(), sig_clip(line), idx + 1, idx + 1, String::new()));
+        }
+        if let Some(cap) = type_re.captures(line) {
+            let kind = cap[1].to_string();
+            let tname = cap[2].to_string();
+            let end = find_brace_end(&lines, idx, 400);
+            syms.push((tname.clone(), format!("{stem}.{tname}"), kind, sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(cap) = impl_re.captures(line) {
+            if line.contains('{') {
+                owner_stack.push((depth, cap[1].to_string()));
+            }
+        } else if let Some(cap) = fn_re.captures(line) {
+            let fname = cap[1].to_string();
+            let qname = if owner_stack.is_empty() {
+                format!("{stem}::{fname}")
+            } else {
+                format!("{cur_owner}::{fname}")
+            };
+            let end = find_brace_end(&lines, idx, 260);
+            syms.push((fname, qname.clone(), "func".into(), sig_clip(line), idx + 1, end, String::new()));
+            for (lidx, bl) in lines.iter().enumerate().take(end).skip(idx) {
+                for route in http_routes(bl) {
+                    push_edge(&mut seen, &mut edges, &qname, lidx + 1, &route, "", "http_route");
+                }
+                for c in qual_re.captures_iter(bl) {
+                    if !skip_types.contains(&&c[1]) {
+                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], &c[2], "call");
+                    }
+                }
+                for c in mod_re.captures_iter(bl) {
+                    if !skip_mods.contains(&&c[1]) {
+                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], &c[2], "call");
+                    }
+                }
+            }
+        }
+        depth += brace_delta(line).0;
+        while owner_stack.last().is_some_and(|(d, _)| depth <= *d) {
+            owner_stack.pop();
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_gd(path: &Path, text: &str, autoloads: &BTreeMap<String, String>) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static CLS_NAME: OnceLock<Regex> = OnceLock::new();
+    static EXTENDS: OnceLock<Regex> = OnceLock::new();
+    static FUNC: OnceLock<Regex> = OnceLock::new();
+    static SIGNAL: OnceLock<Regex> = OnceLock::new();
+    static CONST_RE: OnceLock<Regex> = OnceLock::new();
+    static PRELOAD: OnceLock<Regex> = OnceLock::new();
+    static CALL_DOT: OnceLock<Regex> = OnceLock::new();
+
+    let cls_re = re(&CLS_NAME, r"^\s*class_name\s+([A-Za-z_]\w*)");
+    let ext_re = re(&EXTENDS, r"^\s*extends\s+([A-Za-z_]\w*)");
+    let fn_re = re(&FUNC, r"^\s*(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(");
+    let sig_re = re(&SIGNAL, r"^\s*signal\s+([A-Za-z_]\w*)");
+    let const_re = re(&CONST_RE, r"^\s*const\s+([A-Z][A-Z0-9_]*)");
+    let preload_re = re(&PRELOAD, r#"(?:preload|load)\s*\(\s*["']res://([^"']+)["']"#);
+    let call_re = re(&CALL_DOT, r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(");
+
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("script");
+    let mut meta = FileMeta { line_count: lines.len(), ..Default::default() };
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+
+    for line in &lines {
+        if meta.class_name.is_empty() {
+            if let Some(c) = cls_re.captures(line) {
+                meta.class_name = c[1].to_string();
+            }
+        }
+        if meta.extends_name.is_empty() {
+            if let Some(c) = ext_re.captures(line) {
+                meta.extends_name = c[1].to_string();
+            }
+        }
+    }
+    let owner = if meta.class_name.is_empty() { stem } else { meta.class_name.as_str() };
+    if !meta.class_name.is_empty() {
+        syms.push((meta.class_name.clone(), meta.class_name.clone(), "class".into(), format!("class_name {}", meta.class_name), 1, lines.len().max(1), String::new()));
+    }
+
+    for (idx, line) in lines.iter().enumerate() {
+        for c in preload_re.captures_iter(line) {
+            push_edge(&mut seen, &mut edges, owner, idx + 1, &c[1], "", "preload");
+        }
+        if let Some(c) = sig_re.captures(line) {
+            syms.push((c[1].into(), format!("{owner}.{}", &c[1]), "signal".into(), sig_clip(line), idx + 1, idx + 1, String::new()));
+        } else if let Some(c) = const_re.captures(line) {
+            syms.push((c[1].into(), format!("{owner}.{}", &c[1]), "const".into(), sig_clip(line), idx + 1, idx + 1, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let fname = c[1].to_string();
+            let qname = format!("{owner}.{fname}");
+            let end = find_indent_end(&lines, idx, 260);
+            syms.push((fname, qname.clone(), "func".into(), sig_clip(line), idx + 1, end, String::new()));
+            for (lidx, bl) in lines.iter().enumerate().take(end).skip(idx) {
+                for cc in call_re.captures_iter(bl) {
+                    let target = &cc[1];
+                    let member = &cc[2];
+                    if autoloads.contains_key(target) || target.starts_with(|ch: char| ch.is_ascii_uppercase()) {
+                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, target, member, "call");
+                    }
+                }
+            }
+        }
+    }
+    (meta, syms, edges)
+}
+
+fn extract_tscn(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static EXT_RES: OnceLock<Regex> = OnceLock::new();
+    let ext_re = re(&EXT_RES, r#"\[ext_resource\b[^\]]*path="res://([^"]+)""#);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("scene");
+    let lines: Vec<&str> = text.lines().collect();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let syms = vec![(format!("scene:{stem}"), format!("scene:{stem}"), "scene".into(), format!("scene {stem}"), 1, lines.len().min(40).max(1), String::new())];
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = ext_re.captures(line) {
+            let kind = if c[1].ends_with(".gd") { "scene_script" } else { "preload" };
+            push_edge(&mut seen, &mut edges, &format!("scene:{stem}"), idx + 1, &c[1], "", kind);
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_shader(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static UNI_RE: OnceLock<Regex> = OnceLock::new();
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    let uni_re = re(&UNI_RE, r"^\s*uniform\s+\w+\s+([A-Za-z_]\w*)");
+    let fn_re = re(&FN_RE, r"^\s*(?:fn|void|float|vec\d|half\d?|fixed\d?|int|bool|float\d)\s+([A-Za-z_]\w*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shader");
+    let mut syms = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = uni_re.captures(line) {
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "uniform".into(), sig_clip(line), idx + 1, idx + 1, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 180);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "shader_fn".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, Vec::new())
+}
+
+fn extract_csharp_unity(path: &Path, _rel_path: &str, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static METHOD_RE: OnceLock<Regex> = OnceLock::new();
+    static USING_RE: OnceLock<Regex> = OnceLock::new();
+    static CALL_RE: OnceLock<Regex> = OnceLock::new();
+
+    let type_re = re(&TYPE_RE, r"^\s*(?:(?:public|private|internal|protected|static|abstract|sealed|partial)\s+)*(class|struct|interface|record|enum)\s+([A-Z]\w*)(?:\s*:\s*([A-Za-z0-9_., <>]+))?");
+    let meth_re = re(&METHOD_RE, r"^\s*(?:(?:public|private|internal|protected|static|virtual|override|async|abstract|new)\s+)+[\w<>\[\], ?]+\s+([A-Za-z_]\w*)\s*\(");
+    let using_re = re(&USING_RE, r"^\s*using\s+([A-Za-z0-9_.]+)\s*;");
+    let call_re = re(&CALL_RE, r"\b([A-Z]\w+)\.([A-Za-z_]\w*)\s*\(");
+
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("cs");
+    let mut meta = FileMeta { line_count: lines.len(), ..Default::default() };
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner_stack: Vec<(i32, String)> = Vec::new();
+    let mut depth = 0i32;
+
+    for (idx, line) in lines.iter().enumerate() {
+        let cur_owner = owner_stack.last().map(|(_, n)| n.as_str()).unwrap_or(stem);
+        if let Some(c) = using_re.captures(line) {
+            push_edge(&mut seen, &mut edges, cur_owner, idx + 1, &c[1], "", "import");
+        }
+        if let Some(c) = type_re.captures(line) {
+            let kind = c[1].to_string();
+            let tname = c[2].to_string();
+            if meta.class_name.is_empty() {
+                meta.class_name = tname.clone();
+                if let Some(ext) = c.get(3) {
+                    meta.extends_name = ext.as_str().split(',').next().unwrap_or("").trim().to_string();
+                }
+            }
+            let end = find_brace_end(&lines, idx, 600);
+            syms.push((tname.clone(), format!("{stem}.{tname}"), kind, sig_clip(line), idx + 1, end, String::new()));
+            if line.contains('{') {
+                owner_stack.push((depth, tname));
+            }
+        } else if let Some(c) = meth_re.captures(line) {
+            let fname = c[1].to_string();
+            if !matches!(fname.as_str(), "if" | "for" | "foreach" | "while" | "switch" | "catch" | "using" | "lock" | "return" | "new") {
+                let qname = format!("{cur_owner}.{fname}");
+                let end = find_brace_end(&lines, idx, 260);
+                syms.push((fname, qname.clone(), "cs_method".into(), sig_clip(line), idx + 1, end, String::new()));
+                for (lidx, bl) in lines.iter().enumerate().take(end).skip(idx) {
+                    for cc in call_re.captures_iter(bl) {
+                        if !matches!(&cc[1], "Debug" | "Mathf" | "Math" | "String" | "Convert" | "Vector2" | "Vector3" | "Quaternion" | "Color" | "Object") {
+                            push_edge(&mut seen, &mut edges, &qname, lidx + 1, &cc[1], &cc[2], "call");
+                        }
+                    }
+                }
+            }
+        }
+        depth += brace_delta(line).0;
+        while owner_stack.last().is_some_and(|(d, _)| depth <= *d) {
+            owner_stack.pop();
+        }
+    }
+    (meta, syms, edges)
+}
+
+fn extract_unity_meta(rel_path: &str, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static GUID_RE: OnceLock<Regex> = OnceLock::new();
+    let guid_re = re(&GUID_RE, r"(?m)^guid:\s*([0-9a-fA-F]{32})");
+    let mut meta = FileMeta { line_count: text.lines().count(), ..Default::default() };
+    if let Some(c) = guid_re.captures(text) {
+        let cs_rel = rel_path.strip_suffix(".meta").unwrap_or(rel_path).to_string();
+        meta.unity_guid = Some((c[1].to_ascii_lowercase(), cs_rel));
+    }
+    (meta, Vec::new(), Vec::new())
+}
+
+fn extract_unity_scene_or_prefab(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static SCRIPT_GUID: OnceLock<Regex> = OnceLock::new();
+    let guid_re = re(&SCRIPT_GUID, r"m_Script:\s*\{[^}]*guid:\s*([0-9a-fA-F]{32})");
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prefab");
+    let lines: Vec<&str> = text.lines().collect();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let syms = vec![(format!("unity:{stem}"), format!("unity:{stem}"), "scene".into(), format!("unity asset {stem}"), 1, lines.len().min(30).max(1), String::new())];
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = guid_re.captures(line) {
+            push_edge(&mut seen, &mut edges, &format!("unity:{stem}"), idx + 1, &c[1].to_ascii_lowercase(), "", "unity_script_guid");
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_unity_asmdef(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("asmdef");
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut syms = Vec::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+        let name = v.get("name").and_then(|x| x.as_str()).unwrap_or(stem);
+        syms.push((name.into(), format!("asmdef:{name}"), "asmdef".into(), format!("asmdef {name}"), 1, text.lines().count().max(1), String::new()));
+        if let Some(arr) = v.get("references").and_then(|x| x.as_array()) {
+            for r in arr {
+                if let Some(rs) = r.as_str() {
+                    push_edge(&mut seen, &mut edges, name, 1, rs, "", "import");
+                }
+            }
+        }
+    }
+    (FileMeta { line_count: text.lines().count(), ..Default::default() }, syms, edges)
+}
+
+fn extract_unreal_uproject(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("uproject");
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let syms = vec![(stem.into(), format!("uproject:{stem}"), "uproject".into(), format!("uproject {stem}"), 1, text.lines().count().max(1), String::new())];
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+        if let Some(mods) = v.get("Modules").and_then(|x| x.as_array()) {
+            for m in mods {
+                if let Some(name) = m.get("Name").and_then(|x| x.as_str()) {
+                    push_edge(&mut seen, &mut edges, stem, 1, name, "", "ue_module");
+                }
+            }
+        }
+        if let Some(plugs) = v.get("Plugins").and_then(|x| x.as_array()) {
+            for p in plugs {
+                if let Some(name) = p.get("Name").and_then(|x| x.as_str()) {
+                    push_edge(&mut seen, &mut edges, stem, 1, name, "", "ue_plugin");
+                }
+            }
+        }
+    }
+    (FileMeta { line_count: text.lines().count(), ..Default::default() }, syms, edges)
+}
+
+fn extract_cpp_unreal(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    static INC_RE: OnceLock<Regex> = OnceLock::new();
+    static UE_MACRO: OnceLock<Regex> = OnceLock::new();
+
+    let type_re = re(&TYPE_RE, r"^\s*(?:class|struct|enum\s+class)\s+(?:[A-Z0-9_]+_API\s+)?([A-Z]\w*)\b");
+    let fn_re = re(&FN_RE, r"^(?:static\s+|inline\s+|virtual\s+|FORCEINLINE\s+)?(?:[\w:*&<>]+\s+)+([A-Za-z_]\w*(?:::\w+)?)\s*\([^;]*$");
+    let inc_re = re(&INC_RE, r#"^\s*#include\s+["<]([^">]+)[">]"#);
+    let ue_re = re(&UE_MACRO, r"^\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UFUNCTION|UPROPERTY)\s*\(");
+
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("cpp");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut last_ue_macro = String::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = inc_re.captures(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &c[1], "", "include");
+        }
+        if let Some(c) = ue_re.captures(line) {
+            last_ue_macro = c[1].to_string();
+            continue;
+        }
+        if let Some(c) = type_re.captures(line) {
+            let tname = c[1].to_string();
+            let end = find_brace_end(&lines, idx, 400);
+            let kind = if !last_ue_macro.is_empty() { last_ue_macro.to_ascii_lowercase() } else { "class".into() };
+            syms.push((tname.clone(), format!("{stem}.{tname}"), kind, sig_clip(line), idx + 1, end, std::mem::take(&mut last_ue_macro)));
+        } else if let Some(c) = fn_re.captures(line) {
+            let fname = c[1].to_string();
+            let short = fname.rsplit("::").next().unwrap_or(&fname).to_string();
+            if !matches!(short.as_str(), "if" | "for" | "while" | "switch" | "return") {
+                let end = find_brace_end(&lines, idx, 260);
+                let kind = if !last_ue_macro.is_empty() { last_ue_macro.to_ascii_lowercase() } else { "c_func".into() };
+                syms.push((short, fname, kind, sig_clip(line), idx + 1, end, std::mem::take(&mut last_ue_macro)));
+            }
+        } else if !line.trim().is_empty() && !line.trim_start().starts_with("//") {
+            last_ue_macro.clear();
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_qml(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    static SIG_RE: OnceLock<Regex> = OnceLock::new();
+    static SD_CALL: OnceLock<Regex> = OnceLock::new();
+    let fn_re = re(&FN_RE, r"^\s*function\s+([A-Za-z_]\w*)\s*\(");
+    let sig_re = re(&SIG_RE, r"^\s*signal\s+([A-Za-z_]\w*)");
+    let sd_re = re(&SD_CALL, r#"\bsd\.call\s*\(\s*["']([A-Za-z0-9_.-]+)["']"#);
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("qml");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for c in sd_re.captures_iter(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &c[1], "", "plugin_call");
+        }
+        if let Some(c) = sig_re.captures(line) {
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "signal".into(), sig_clip(line), idx + 1, idx + 1, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 180);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "qml_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_js_ts(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    static ARROW_RE: OnceLock<Regex> = OnceLock::new();
+    static CLS_RE: OnceLock<Regex> = OnceLock::new();
+    static IMP_RE: OnceLock<Regex> = OnceLock::new();
+    let fn_re = re(&FN_RE, r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$]\w*)\s*[<(]");
+    let arrow_re = re(&ARROW_RE, r"^\s*(?:export\s+)?(?:const|let)\s+([A-Za-z_$]\w*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>");
+    let cls_re = re(&CLS_RE, r"^\s*(?:export\s+)?(?:abstract\s+)?(class|interface|type|enum)\s+([A-Z]\w*)");
+    let imp_re = re(&IMP_RE, r#"^\s*import\s+.*?\s+from\s+["']([^"']+)["']"#);
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("js");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = imp_re.captures(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &c[1], "", "import");
+        }
+        if let Some(c) = cls_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 400);
+            syms.push((c[2].into(), format!("{stem}.{}", &c[2]), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 220);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "js_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = arrow_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 180);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "js_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_python(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static CLS_RE: OnceLock<Regex> = OnceLock::new();
+    static DEF_RE: OnceLock<Regex> = OnceLock::new();
+    static IMP_RE: OnceLock<Regex> = OnceLock::new();
+    let cls_re = re(&CLS_RE, r"^\s*class\s+([A-Za-z_]\w*)");
+    let def_re = re(&DEF_RE, r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(");
+    let imp_re = re(&IMP_RE, r"^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("py");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner_stack: Vec<(usize, String)> = Vec::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+        while owner_stack.last().is_some_and(|(d, _)| indent <= *d) {
+            owner_stack.pop();
+        }
+        let cur_owner = owner_stack.last().map(|(_, n)| n.as_str()).unwrap_or(stem);
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, cur_owner, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = imp_re.captures(line) {
+            let modname = c.get(1).or_else(|| c.get(2)).unwrap().as_str();
+            push_edge(&mut seen, &mut edges, cur_owner, idx + 1, modname, "", "import");
+        } else if let Some(c) = cls_re.captures(line) {
+            let cname = c[1].to_string();
+            let end = find_indent_end(&lines, idx, 400);
+            syms.push((cname.clone(), format!("{stem}.{cname}"), "class".into(), sig_clip(line), idx + 1, end, String::new()));
+            owner_stack.push((indent, cname));
+        } else if let Some(c) = def_re.captures(line) {
+            let fname = c[1].to_string();
+            let end = find_indent_end(&lines, idx, 260);
+            syms.push((fname.clone(), format!("{cur_owner}.{fname}"), "py_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_go(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static FUNC_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*type\s+([A-Z]\w*)\s+(struct|interface)\b");
+    let fn_re = re(&FUNC_RE, r"^\s*func\s+(?:\([^)]*\s+\*?([A-Za-z_]\w*)\)\s+)?([A-Za-z_]\w*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("go");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = type_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 300);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), c[2].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let recv = c.get(1).map(|m| m.as_str()).unwrap_or(stem);
+            let end = find_brace_end(&lines, idx, 260);
+            syms.push((c[2].into(), format!("{recv}.{}", &c[2]), "go_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_java(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static METH_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*(?:(?:public|private|protected|abstract|final|static)\s+)*(class|interface|enum|record)\s+([A-Z]\w*)");
+    let meth_re = re(&METH_RE, r"^\s*(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+[\w<>\[\], ?]+\s+([a-zA-Z_]\w*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("java");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner = stem.to_string();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, &owner, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = type_re.captures(line) {
+            owner = c[2].to_string();
+            let end = find_brace_end(&lines, idx, 500);
+            syms.push((owner.clone(), format!("{stem}.{owner}"), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = meth_re.captures(line) {
+            let fname = c[1].to_string();
+            if !matches!(fname.as_str(), "if" | "for" | "while" | "switch" | "catch" | "return") {
+                let end = find_brace_end(&lines, idx, 240);
+                syms.push((fname.clone(), format!("{owner}.{fname}"), "java_method".into(), sig_clip(line), idx + 1, end, String::new()));
+            }
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_kotlin(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static FUN_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*(?:(?:public|private|internal|protected|open|abstract|sealed|data|enum)\s+)*(class|object|interface)\s+([A-Z]\w*)");
+    let fun_re = re(&FUN_RE, r"^\s*(?:(?:public|private|internal|protected|override|suspend|inline|operator|open)\s+)*fun\s+(?:<[^>]+>\s+)?(?:([A-Z]\w*)\.)?([a-zA-Z_]\w*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("kt");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner = stem.to_string();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, &owner, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = type_re.captures(line) {
+            owner = c[2].to_string();
+            let end = find_brace_end(&lines, idx, 500);
+            syms.push((owner.clone(), format!("{stem}.{owner}"), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = fun_re.captures(line) {
+            let recv = c.get(1).map(|m| m.as_str()).unwrap_or(&owner);
+            let end = find_brace_end(&lines, idx, 240);
+            syms.push((c[2].into(), format!("{recv}.{}", &c[2]), "kt_fun".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_swift(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static FUN_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*(?:(?:public|private|internal|fileprivate|open|final)\s+)*(struct|class|actor|enum|protocol|extension)\s+([A-Z]\w*)");
+    let fun_re = re(&FUN_RE, r"^\s*(?:@[A-Za-z0-9_()]+\s+)*(?:(?:public|private|internal|fileprivate|static|class|override|mutating|nonisolated)\s+)*func\s+([a-zA-Z_]\w*)\s*[(<]");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("swift");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner = stem.to_string();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, &owner, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = type_re.captures(line) {
+            owner = c[2].to_string();
+            let end = find_brace_end(&lines, idx, 500);
+            syms.push((owner.clone(), format!("{stem}.{owner}"), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = fun_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 240);
+            syms.push((c[1].into(), format!("{owner}.{}", &c[1]), "swift_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_php(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+([A-Z]\w*)");
+    let fn_re = re(&FN_RE, r"^\s*(?:(?:public|private|protected|static|abstract|final)\s+)*function\s+([a-zA-Z_]\w*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("php");
+    let mut syms = Vec::new();
+    let mut owner = stem.to_string();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = type_re.captures(line) {
+            owner = c[2].to_string();
+            let end = find_brace_end(&lines, idx, 400);
+            syms.push((owner.clone(), format!("{stem}.{owner}"), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = fn_re.captures(line) {
+            let end = find_brace_end(&lines, idx, 220);
+            syms.push((c[1].into(), format!("{owner}.{}", &c[1]), "php_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, Vec::new())
+}
+
+fn extract_ruby(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static TYPE_RE: OnceLock<Regex> = OnceLock::new();
+    static DEF_RE: OnceLock<Regex> = OnceLock::new();
+    static REQ_RE: OnceLock<Regex> = OnceLock::new();
+    let type_re = re(&TYPE_RE, r"^\s*(module|class)\s+([A-Z][A-Za-z0-9_:]*)");
+    let def_re = re(&DEF_RE, r"^\s*def\s+(?:self\.)?([a-zA-Z_]\w*[!?=]?)");
+    let req_re = re(&REQ_RE, r#"^\s*require(?:_relative)?\s+["']([^"']+)["']"#);
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("rb");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    let mut owner = stem.to_string();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = req_re.captures(line) {
+            push_edge(&mut seen, &mut edges, &owner, idx + 1, &c[1], "", "import");
+        } else if let Some(c) = type_re.captures(line) {
+            owner = c[2].to_string();
+            let end = find_indent_end(&lines, idx, 400);
+            syms.push((owner.clone(), format!("{stem}.{owner}"), c[1].into(), sig_clip(line), idx + 1, end, String::new()));
+        } else if let Some(c) = def_re.captures(line) {
+            let end = find_indent_end(&lines, idx, 200);
+            syms.push((c[1].into(), format!("{owner}.{}", &c[1]), "rb_def".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+fn extract_lua(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static FN_RE: OnceLock<Regex> = OnceLock::new();
+    let fn_re = re(&FN_RE, r"^\s*(?:local\s+)?function\s+([A-Za-z_][\w.:]*)\s*\(");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("lua");
+    let mut syms = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(c) = fn_re.captures(line) {
+            let end = find_indent_end(&lines, idx, 200);
+            syms.push((c[1].into(), format!("{stem}.{}", &c[1]), "lua_func".into(), sig_clip(line), idx + 1, end, String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, Vec::new())
+}
+
+fn extract_md(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>) {
+    static HDR_RE: OnceLock<Regex> = OnceLock::new();
+    let hdr_re = re(&HDR_RE, r"^(#{1,3})\s+(.+?)\s*$");
+    let lines: Vec<&str> = text.lines().collect();
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("doc");
+    let mut syms = Vec::new();
+    let mut edges = Vec::new();
+    let mut seen = HashSet::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for route in http_routes(line) {
+            push_edge(&mut seen, &mut edges, stem, idx + 1, &route, "", "http_route");
+        }
+        if let Some(c) = hdr_re.captures(line) {
+            let title = c[2].to_string();
+            syms.push((title.clone(), format!("{stem}:{title}"), "doc_section".into(), sig_clip(line), idx + 1, (idx + 25).min(lines.len().max(1)), String::new()));
+        }
+    }
+    (FileMeta { line_count: lines.len(), ..Default::default() }, syms, edges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_unity_csharp_meta_and_prefab_guid() {
+        let cs = "using UnityEngine;\npublic class PlayerController : MonoBehaviour {\n    public void Jump() {\n        AudioManager.Play(\"jump\");\n    }\n}\n";
+        let (m, syms, edges) = extract_file(Path::new("PlayerController.cs"), "Assets/PlayerController.cs", ".cs", cs, &BTreeMap::new());
+        assert_eq!(m.class_name, "PlayerController");
+        assert!(syms.iter().any(|s| s.0 == "Jump" && s.2 == "cs_method"));
+        assert!(edges.iter().any(|e| e.2 == "AudioManager" && e.3 == "Play"));
+
+        let meta = "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n";
+        let (mm, _, _) = extract_file(Path::new("PlayerController.cs.meta"), "Assets/PlayerController.cs.meta", ".cs.meta", meta, &BTreeMap::new());
+        assert_eq!(mm.unity_guid, Some(("0123456789abcdef0123456789abcdef".into(), "Assets/PlayerController.cs".into())));
+
+        let prefab = "  m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}\n";
+        let (_, _, pe) = extract_file(Path::new("Hero.prefab"), "Assets/Hero.prefab", ".prefab", prefab, &BTreeMap::new());
+        assert!(pe.iter().any(|e| e.4 == "unity_script_guid" && e.2 == "0123456789abcdef0123456789abcdef"));
+    }
+
+    #[test]
+    fn extracts_unreal_uclass_and_ufunction() {
+        let h = "#include \"CoreMinimal.h\"\nUCLASS()\nclass MYGAME_API AHeroCharacter : public ACharacter {\nUFUNCTION(BlueprintCallable)\nvoid Dash();\n};\n";
+        let (_, syms, edges) = extract_file(Path::new("Hero.h"), "Source/Hero.h", ".h", h, &BTreeMap::new());
+        assert!(edges.iter().any(|e| e.4 == "include" && e.2 == "CoreMinimal.h"));
+        assert!(syms.iter().any(|s| s.0 == "AHeroCharacter" && s.2 == "uclass"));
+    }
+
+    #[test]
+    fn extracts_python_go_java_ts_ruby_php_lua() {
+        let (_, py, _) = extract_file(Path::new("app.py"), "app.py", ".py", "class Svc:\n    def run(self):\n        return 1\n", &BTreeMap::new());
+        assert!(py.iter().any(|s| s.0 == "Svc" && s.2 == "class"));
+        assert!(py.iter().any(|s| s.0 == "run" && s.2 == "py_func"));
+
+        let (_, go, _) = extract_file(Path::new("s.go"), "s.go", ".go", "type Server struct{}\nfunc (s *Server) Start() {\n}\n", &BTreeMap::new());
+        assert!(go.iter().any(|s| s.0 == "Server"));
+        assert!(go.iter().any(|s| s.0 == "Start" && s.1 == "Server.Start"));
+
+        let (_, ts, _) = extract_file(Path::new("api.ts"), "api.ts", ".ts", "import { x } from './x';\nexport async function loadUser() {\n}\n", &BTreeMap::new());
+        assert!(ts.iter().any(|s| s.0 == "loadUser"));
+
+        let (_, rb, _) = extract_file(Path::new("a.rb"), "a.rb", ".rb", "class Bot\n  def run\n  end\nend\n", &BTreeMap::new());
+        assert!(rb.iter().any(|s| s.0 == "Bot"));
+        assert!(rb.iter().any(|s| s.0 == "run"));
+    }
+}

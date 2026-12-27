@@ -191,6 +191,7 @@ pub fn start(prepared: &Prepared, session: &str, deadline: Instant) -> Result<Te
         tag: 0,
         agent_session_id: None,
         workspace_dir: Some(prepared.directory.clone()),
+        code_graph_opt_in: None,
     })
 }
 

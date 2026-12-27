@@ -1467,6 +1467,7 @@ fn terminal_data(host: &DesktopCard, scale: f64) -> TerminalData {
         tag: host.layout.tag,
         agent_session_id: None,
         workspace_dir: Some(host.workspace.clone()),
+        code_graph_opt_in: None,
     }
 }
 

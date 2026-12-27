@@ -36,6 +36,11 @@ From an existing clone, `./install.sh` installs that clone instead and does not 
 11. Installs the theme hook `~/.config/omarchy/hooks/theme-set.d/super-desktop` (runs `super-desktop reload-theme` on theme switch).
 12. If a daemon is running and the script runs inside the Hyprland session, `rebuild.sh` restarts it and its bridge on the new build; otherwise `hyprctl reload` + `hyprctl configerrors` validation.
 
+On daemon startup and harness launch, SUPER DESKTOP automatically installs and maintains missing harness hooks/plugins while preserving existing user hooks:
+- **Antigravity (`agy`)**: registers the `super-desktop` `PreInvocation` hook in `~/.gemini/config/hooks.json` (for conversation ID tracking, prompts, titles, and **Resume conversation**).
+- **Hermes (`hermes`)**: installs the plugin under `~/.hermes/plugins/super-desktop/`.
+- **Code Graph MCP**: when enabled in **Settings → Code Graph**, automatically wires `super-desktop-client code-graph serve` into installed harnesses (Antigravity, OpenCode, Claude Code, Codex).
+
 ### 2. Verify the install (all must pass)
 
 ```bash

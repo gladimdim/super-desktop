@@ -1,0 +1,20 @@
+//! Native Rust multi-language Code Graph engine, SQLite FTS5 store, MCP stdio server,
+//! harness wiring, and per-session / per-project token-savings telemetry.
+
+pub mod cli;
+pub mod db;
+pub mod extractors;
+pub mod mcp;
+pub mod queries;
+pub mod settings;
+pub mod telemetry;
+pub mod workspaces;
+
+pub use settings::CodeGraphSettings;
+pub use telemetry::{BadgeColor, ProjectStats, SessionBadgeState};
+
+/// Human-readable list of supported languages shown in Settings and status output.
+pub const SUPPORTED_LANGUAGES: &str =
+    "Rust · GDScript/Godot (.gd, .tscn, .gdshader) · Unity C#/HLSL/ShaderLab/Prefab/Scene/Asmdef · \
+     Unreal C++/UCLASS/UFUNCTION/USF/Build.cs · TypeScript/JavaScript · Python · Go · Java · Kotlin · \
+     Swift · PHP · Ruby · Lua · QML · WGSL/GLSL · Markdown";

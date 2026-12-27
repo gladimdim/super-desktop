@@ -141,6 +141,7 @@ pub struct MiniTerminalCard {
     pub(in crate::mini_terminal) history_btn: Option<Button>,
     pub(crate) on_handoff: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(crate) on_prompt_queue: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
+    pub(in crate::mini_terminal) code_graph_btn: Option<Button>,
     pub(in crate::mini_terminal) on_open_slash: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub(in crate::mini_terminal) on_restart: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>,
 }
@@ -332,6 +333,82 @@ impl MiniTerminalCard {
         status_badge.add_css_class("status-idle");
         status_badge.set_halign(Align::End);
         header.append(&status_badge);
+
+        // Code Graph MCP opt-in badge (Green / Yellow / Red), local cards only.
+        let on_session_persist: Rc<dyn Fn(&TerminalData)> = Rc::new(on_session_persist);
+        let code_graph_btn = (!source.is_remote()).then(|| {
+            let btn = Button::with_label("◈ ●");
+            btn.add_css_class("term-btn");
+            btn.add_css_class("cg-btn");
+            let cg_data = Rc::clone(&data);
+            let cg_persist = Rc::clone(&on_session_persist);
+            let paint_btn = |b: &Button, sess: &str, proj: &str| {
+                let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
+                b.set_visible(cfg.enabled);
+                if !cfg.enabled {
+                    return;
+                }
+                let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
+                for c in ["cg-green", "cg-yellow", "cg-red"] {
+                    b.remove_css_class(c);
+                }
+                b.add_css_class(st.color.css_class());
+                if st.tokens_saved > 0 {
+                    b.set_label(&format!("◈ ● ~{}", super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)));
+                } else {
+                    b.set_label("◈ ●");
+                }
+                let tip = if !st.opted_in {
+                    "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
+                } else if !st.last_error.is_empty() {
+                    format!("Code Graph MCP: Error ({}). Click to retry.", st.last_error)
+                } else if st.queries > 0 {
+                    format!(
+                        "Code Graph MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
+                        st.queries,
+                        super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
+                    )
+                } else {
+                    "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
+                };
+                b.set_tooltip_text(Some(&tip));
+            };
+            {
+                let d = data.borrow();
+                let proj = d.workspace_dir.as_deref().unwrap_or("");
+                paint_btn(&btn, &d.session_name, proj);
+            }
+            let btn_click = btn.clone();
+            btn.connect_clicked(move |_| {
+                let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
+                if !cfg.enabled {
+                    return;
+                }
+                let (sess, agent, proj, cur_opt) = {
+                    let d = cg_data.borrow();
+                    let p = d.workspace_dir.clone().unwrap_or_default();
+                    let cur = super_desktop::code_graph::telemetry::is_session_opted_in(
+                        &d.session_name,
+                        &p,
+                        &cfg,
+                    );
+                    (d.session_name.clone(), d.agent_type.clone(), p, cur)
+                };
+                let next = !cur_opt;
+                super_desktop::code_graph::telemetry::set_session_opt_in(&sess, &agent, &proj, next);
+                if next {
+                    let _ = super_desktop::code_graph::settings::ensure_project_instructions(&proj);
+                }
+                {
+                    let mut d = cg_data.borrow_mut();
+                    d.code_graph_opt_in = Some(next);
+                    cg_persist(&d);
+                }
+                paint_btn(&btn_click, &sess, &proj);
+            });
+            header.append(&btn);
+            btn
+        });
         // Plugin buttons act on this machine's cards only: a remote card
         // belongs to its host.
         let plugin_buttons = (!source.is_remote()).then(|| {
@@ -730,7 +807,7 @@ impl MiniTerminalCard {
             let card = data.borrow();
             (card.agent_type == "opencode").then(|| card.agent_session_id.clone()).flatten()
         }));
-        let on_session_persist: Rc<dyn Fn(&TerminalData)> = Rc::new(on_session_persist);
+        let _on_session_persist_bound = &on_session_persist;
         // A remote card owns the stream that feeds it. The widget is the same
         // either way; this is the only place a session lives.
         let remote = match &source {
@@ -839,6 +916,7 @@ impl MiniTerminalCard {
             history_btn,
             on_handoff,
             on_prompt_queue,
+            code_graph_btn,
             on_open_slash: Rc::clone(&on_open_slash),
             on_restart: Rc::clone(&on_restart),
         };

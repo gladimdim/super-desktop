@@ -277,6 +277,7 @@ mod tests {
             x: 0, y: 0, width: 380, height: 300, restored_width: 380, restored_height: 300,
             iconified: false, icon_x: None, icon_y: None, created_at: 0.0, tag: 0,
             agent_session_id: None, workspace_dir: Some("/tmp".into()),
+            code_graph_opt_in: None,
         };
         let agent = crate::mini_terminal::MiniTerminalCard::for_test(data("sd_term_agent", "claude"), |_, _| {});
         let shell = crate::mini_terminal::MiniTerminalCard::for_test(data("sd_term_shell", "shell"), |_, _| {});

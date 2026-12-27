@@ -1121,6 +1121,7 @@ mod tests {
             x: 0, y: 0, width: 520, height: 300, restored_width: 520, restored_height: 300,
             iconified: true, icon_x: None, icon_y: None, created_at: 0.0, tag: 0,
             agent_session_id: None, workspace_dir: Some("/tmp".into()),
+            code_graph_opt_in: None,
         };
         let card = crate::mini_terminal::MiniTerminalCard::for_test(data, |_, _| {});
         card.open_with_bare_terminal(520, 300);
@@ -1181,6 +1182,7 @@ mod tests {
             x: 0, y: 0, width: 520, height: 300, restored_width: 520, restored_height: 300,
             iconified: true, icon_x: None, icon_y: None, created_at: 0.0, tag: 0,
             agent_session_id: None, workspace_dir: Some("/tmp".into()),
+            code_graph_opt_in: None,
         };
         set_staged("sd_term_shot", vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.md")]);
         let card = Rc::new(crate::mini_terminal::MiniTerminalCard::for_test(data, |_, _| {}));

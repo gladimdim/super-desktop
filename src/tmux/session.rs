@@ -184,6 +184,22 @@ pub(in crate::tmux) fn start_session(session_name: &str, agent_type: &str, comma
     let launch = crate::harness_metadata::prepare(session_name, agent_type, &launch);
     let cwd = resolve_workspace_dir(workspace_dir);
 
+    let cg_settings = super_desktop::code_graph::settings::load().unwrap_or_default();
+    let cg_default_opt_in = cg_settings.enabled && cg_settings.is_project_auto_enabled(&cwd);
+    super_desktop::code_graph::telemetry::ensure_session(
+        session_name,
+        agent_type,
+        &cwd,
+        cg_default_opt_in,
+    );
+    let cg_env_cmd = format!(
+        "env SD_CODE_GRAPH_SESSION={} SD_CODE_GRAPH_WORKSPACE={} SD_CODE_GRAPH_HARNESS={} {}",
+        crate::harness_metadata::shell_quote(session_name),
+        crate::harness_metadata::shell_quote(&cwd),
+        crate::harness_metadata::shell_quote(agent_type),
+        launch.command
+    );
+
     let exact = format!("={session_name}:");
     let mut tmux = Command::new(tmux_bin());
     tmux.args([
@@ -198,9 +214,12 @@ pub(in crate::tmux) fn start_session(session_name: &str, agent_type: &str, comma
         "-y",
         "35",
         "--",
-        &launch.command,
+        &cg_env_cmd,
     ]);
     tmux.args([";", "set-option", "-t", &exact, "detach-on-destroy", "on"]);
+    tmux.args([";", "set-environment", "-t", &exact, "SD_CODE_GRAPH_SESSION", session_name]);
+    tmux.args([";", "set-environment", "-t", &exact, "SD_CODE_GRAPH_WORKSPACE", &cwd]);
+    tmux.args([";", "set-environment", "-t", &exact, "SD_CODE_GRAPH_HARNESS", agent_type]);
     if let Some(hook) = crate::tmux_clipboard::session_hook_args(session_name) {
         tmux.arg(";").args(hook);
     }

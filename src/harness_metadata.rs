@@ -54,6 +54,26 @@ impl Launch {
 /// Only decorate an attributable direct CLI invocation. Shell scripts and custom
 /// wrappers keep working unchanged; they must opt in to a native adapter.
 pub fn prepare(session: &str, agent: &str, command: &str) -> Launch {
+    #[cfg(not(test))]
+    match canonical_agent(agent) {
+        "antigravity"
+            if matches!(
+                crate::antigravity::hook_status(),
+                crate::antigravity::HookStatus::Missing(_)
+            ) =>
+        {
+            let _ = crate::antigravity::connect_hooks();
+        }
+        "hermes"
+            if matches!(
+                crate::hermes::plugin_status(),
+                crate::hermes::PluginStatus::Missing(_)
+            ) =>
+        {
+            let _ = crate::hermes::connect_plugin();
+        }
+        _ => {}
+    }
     let command = crate::antigravity::launch_command(agent, command);
     let command = crate::codex_launch::launch_command(agent, &command);
     let command = crate::grok_session::launch_command(agent, &command);

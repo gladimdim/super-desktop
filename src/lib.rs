@@ -1,6 +1,7 @@
 //! Shared services that do not require a display or load GTK.
 pub mod cli;
 pub mod cli_legacy;
+pub mod code_graph;
 pub mod control;
 pub mod control_journal;
 pub mod control_output;

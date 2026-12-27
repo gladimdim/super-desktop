@@ -242,7 +242,8 @@ rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
 ### Crate & process boundaries
 
 - **`src/lib.rs` (GTK-free core, compiles with `--no-default-features`)**:
-  Structured CLI (`cli*`), local control wire protocol (`control`,
+  Structured CLI (`cli*`), native Code Graph engine & MCP server (`code_graph`),
+  local control wire protocol (`control`,
   `control_journal`, `control_output`), MCP (`mcp.rs` loaded via `cli.rs`,
   `mcp_operations`, `mcp_client_tools`, `mcp_settings`), shared `platform::*`
   (including `platform::fs` for private `0700`/`0600` atomic I/O, bounded
@@ -276,6 +277,27 @@ rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
 | **New Telegram command** | `src/telegram/router.rs` (`BOT_COMMANDS` + `handle_command`; `/help` is derived from `BOT_COMMANDS`), `src/telegram/desktop.rs` (`DesktopBackend`), `src/telegram/tests.rs` | Respect `cfg.permissions.*` and secret redaction (`src/telegram/redact.rs`). |
 | **New plugin `sd.call` method** | `src/plugin_ui/api.rs` (`call`/`call_async` + `SUPPORTED_METHODS`), `src/window/plugin_hooks.rs` if overlay state is needed, `skills/super-desktop-plugin/SKILL.md` + examples | Plugin API 1 is additive only; run `cargo test plugins_`. |
 | **Private files / secrets** | `super_desktop::platform::fs` (`ensure_private_dir`, `verify_private_dir`, `atomic_write_private`, `read_private_bounded`, `constant_time_eq`) | Never write private state with plain `std::fs::write` or fall back to world-writable `/tmp`. |
+
+### Auto-configured harness hooks & Code Graph MCP
+
+- **Daemon startup & launch-time hook setup**: `ensure_harness_integrations()` in
+  `src/main.rs` (background thread) and `harness_metadata::prepare()`
+  automatically install missing integrations for installed harnesses while
+  preserving existing user hooks:
+  - **Antigravity (`agy`)**: installs the `super-desktop` `PreInvocation` hook
+    in `~/.gemini/config/hooks.json` (enabling conversation UUID tracking,
+    titles, prompts, and **Resume conversation**).
+  - **Hermes (`hermes`)**: installs the plugin in
+    `~/.hermes/plugins/super-desktop/`.
+  - **Claude Code / OpenCode / Pi**: wired per launch via `--settings`,
+    `OPENCODE_CONFIG_CONTENT`, and `--extension` (no global hook file edits).
+- **Native Rust Code Graph MCP (`src/code_graph/`)**: when enabled in
+  **Settings → Code Graph**, daemon startup and toggling the master switch ON
+  automatically wire `super-desktop-client code-graph serve` into installed
+  harnesses (Antigravity, OpenCode, Claude Code, Codex). Each launched tmux
+  session exports `SD_CODE_GRAPH_SESSION`, `SD_CODE_GRAPH_WORKSPACE`, and
+  `SD_CODE_GRAPH_HARNESS`; terminals opt in individually (or via per-project
+  Auto-ON) with live Green/Yellow/Red badge states and token-savings tracking.
 
 ### Runtime pitfalls & verification commands
 

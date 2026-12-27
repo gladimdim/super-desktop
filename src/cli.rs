@@ -501,6 +501,9 @@ pub fn run(args: &[String]) -> Option<i32> {
     if args.first().is_some_and(|cmd| cmd == "plugin") {
         return Some(crate::plugins::cli::run(&args[1..]));
     }
+    if args.first().is_some_and(|cmd| cmd == "code-graph") {
+        return Some(crate::code_graph::cli::run(&args[1..]));
+    }
     if args.first().map(String::as_str) == Some("mcp")
         && args.get(1).map(String::as_str) == Some("serve")
         && args.len() == 2

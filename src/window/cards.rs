@@ -322,6 +322,7 @@ impl SuperDesktopWindow {
             tag,
             agent_session_id: None,
             workspace_dir: Some(workspace_dir),
+            code_graph_opt_in: None,
         };
 
         self.spawn_terminal_widget(data, true, inventory, None);
