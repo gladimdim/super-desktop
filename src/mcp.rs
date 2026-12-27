@@ -11,8 +11,10 @@ const MAX_LINE: usize = 64 * 1024;
 const CODE_GRAPH_TOOLS: &[&str] = &[
     "code_explore",
     "code_slice",
+    "code_outline",
     "code_impact",
     "code_trace",
+    "code_diff_context",
     "code_graph_status",
 ];
 const TOOLS: &[(&str, &str, &str)] = &[
@@ -156,58 +158,90 @@ fn schema(kind: &str) -> Value {
 fn code_graph_tool_def(name: &str) -> Value {
     let (description, input_schema) = match name {
         "code_explore" => (
-            "Search the native Rust SQLite FTS5 code graph and return ranked exact source slices in one call. Requires the Use Code Graph permission.",
+            "FTS5 code search returning ranked slices (AND->OR, path hints, dedup, token cap).",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "query": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Feature keywords, symbol, HTTP route, or class name." },
-                    "budget_lines": { "type": "integer", "minimum": 20, "maximum": 600, "default": 160, "description": "Max output lines (20–600, default 160)." },
-                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                    "query": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Keywords, symbol, path, or route." },
+                    "mode": { "type": "string", "enum": ["full", "outline"], "default": "full", "description": "full or compact outline." },
+                    "budget_lines": { "type": "integer", "minimum": 20, "maximum": 600, "default": 160, "description": "Max lines (20–600)." },
+                    "max_tokens": { "type": "integer", "minimum": 200, "maximum": 16000, "default": 2500, "description": "Max tokens (200–16000)." },
+                    "path": { "type": "string", "minLength": 1, "maxLength": 512, "description": "Path substring filter." },
+                    "repo": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Repo name filter." },
+                    "kind": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Symbol kind filter." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
                 },
                 "required": ["query"]
             }),
         ),
         "code_slice" => (
-            "Return exact numbered source slices for symbols, Type::method, Class.method, file:L1-L2, or routes. Requires the Use Code Graph permission.",
+            "Exact numbered slices for symbols, Type::method, file:L1-L2, or routes.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "targets": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 512 }, "description": "One or more slice specs." },
-                    "max_lines": { "type": "integer", "minimum": 10, "maximum": 600, "default": 220, "description": "Max lines per target slice (10–600, default 220)." },
-                    "context_lines": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Extra lines around each slice (0–20, default 0)." },
-                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                    "targets": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 512 }, "description": "Slice specs." },
+                    "max_lines": { "type": "integer", "minimum": 10, "maximum": 600, "default": 220, "description": "Max lines/target." },
+                    "context_lines": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Extra lines around slice." },
+                    "max_tokens": { "type": "integer", "minimum": 200, "maximum": 16000, "default": 2500, "description": "Max tokens." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
                 },
                 "required": ["targets"]
             }),
         ),
-        "code_impact" => (
-            "Show multi-hop callers/consumers, scene script links, C++ includes, and HTTP routes for a symbol or file. Requires the Use Code Graph permission.",
+        "code_outline" => (
+            "Symbol map (names, lines, signatures, refs) of one file before reading.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "symbol": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Symbol, file, class, or /api/v1/... route." },
-                    "depth": { "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Hop depth (1–4, default 2)." },
-                    "limit": { "type": "integer", "minimum": 5, "maximum": 100, "default": 25, "description": "Max hits per hop (5–100, default 25)." },
-                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                    "file": { "type": "string", "minLength": 1, "maxLength": 512, "description": "Relative path or filename." },
+                    "max_symbols": { "type": "integer", "minimum": 5, "maximum": 250, "default": 120, "description": "Max symbols." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
+                },
+                "required": ["file"]
+            }),
+        ),
+        "code_impact" => (
+            "Multi-hop callers, scene links, includes, and route consumers.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "symbol": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Symbol, file, class, or route." },
+                    "depth": { "type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Hop depth (1–4)." },
+                    "limit": { "type": "integer", "minimum": 5, "maximum": 100, "default": 25, "description": "Max hits/hop." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
                 },
                 "required": ["symbol"]
             }),
         ),
         "code_trace" => (
-            "Find the shortest call, import, include, or scene path between two files, classes, or routes. Requires the Use Code Graph permission.",
+            "Shortest call/import/include path between two symbols, files, or routes.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Start symbol, file, or route." },
                     "target": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "End symbol, file, or route." },
-                    "max_hops": { "type": "integer", "minimum": 1, "maximum": 6, "default": 5, "description": "Max BFS hops (1–6, default 5)." },
-                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path override." }
+                    "max_hops": { "type": "integer", "minimum": 1, "maximum": 6, "default": 5, "description": "Max hops (1–6)." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
                 },
                 "required": ["source", "target"]
+            }),
+        ),
+        "code_diff_context" => (
+            "Modified symbols from git diff plus 1-hop callers in one compact call.",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "base": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Optional git ref (default HEAD)." },
+                    "staged": { "type": "boolean", "default": false, "description": "Diff staged changes only." },
+                    "max_tokens": { "type": "integer", "minimum": 200, "maximum": 16000, "default": 2500, "description": "Max tokens." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
+                }
             }),
         ),
         "code_graph_status" => (
@@ -255,10 +289,36 @@ fn validate_code_graph_u64(val: &Value, min: u64, max: u64) -> Result<usize, &'s
 }
 
 enum CodeGraphCall {
-    Explore { query: String, budget_lines: usize, workspace: Option<String> },
-    Slice { targets: Vec<String>, max_lines: usize, context_lines: usize, workspace: Option<String> },
+    Explore {
+        query: String,
+        budget_lines: usize,
+        max_tokens: usize,
+        mode: crate::code_graph::queries::ExploreMode,
+        path_filter: Option<String>,
+        repo_filter: Option<String>,
+        kind_filter: Option<String>,
+        workspace: Option<String>,
+    },
+    Slice {
+        targets: Vec<String>,
+        max_lines: usize,
+        context_lines: usize,
+        max_tokens: usize,
+        workspace: Option<String>,
+    },
+    Outline {
+        file: String,
+        max_symbols: usize,
+        workspace: Option<String>,
+    },
     Impact { symbol: String, depth: usize, limit: usize, workspace: Option<String> },
     Trace { source: String, target: String, max_hops: usize, workspace: Option<String> },
+    DiffContext {
+        base: Option<String>,
+        staged: bool,
+        max_tokens: usize,
+        workspace: Option<String>,
+    },
     Status { workspace: Option<String>, rebuild: bool },
 }
 
@@ -281,20 +341,51 @@ fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'st
     };
     match name {
         "code_explore" => {
-            check_keys(&["query", "budget_lines", "workspace"])?;
+            check_keys(&["query", "mode", "budget_lines", "max_tokens", "path", "repo", "kind", "workspace"])?;
             let query = validate_code_graph_str(
                 map.get("query").ok_or("Required argument missing; inspect the tool schema")?,
                 4096,
                 "query",
             )?;
+            let mode = match map.get("mode") {
+                Some(v) => crate::code_graph::queries::ExploreMode::parse(
+                    &validate_code_graph_str(v, 32, "mode")?,
+                )?,
+                None => crate::code_graph::queries::ExploreMode::Full,
+            };
             let budget_lines = match map.get("budget_lines") {
                 Some(v) => validate_code_graph_u64(v, 20, 600)?,
                 None => 160,
             };
-            Ok(CodeGraphCall::Explore { query, budget_lines, workspace })
+            let max_tokens = match map.get("max_tokens") {
+                Some(v) => validate_code_graph_u64(v, 200, 16_000)?,
+                None => crate::code_graph::queries::DEFAULT_MAX_TOKENS,
+            };
+            let path_filter = match map.get("path") {
+                Some(v) => Some(validate_code_graph_str(v, 512, "path")?),
+                None => None,
+            };
+            let repo_filter = match map.get("repo") {
+                Some(v) => Some(validate_code_graph_str(v, 128, "repo")?),
+                None => None,
+            };
+            let kind_filter = match map.get("kind") {
+                Some(v) => Some(validate_code_graph_str(v, 64, "kind")?),
+                None => None,
+            };
+            Ok(CodeGraphCall::Explore {
+                query,
+                budget_lines,
+                max_tokens,
+                mode,
+                path_filter,
+                repo_filter,
+                kind_filter,
+                workspace,
+            })
         }
         "code_slice" => {
-            check_keys(&["targets", "max_lines", "context_lines", "workspace"])?;
+            check_keys(&["targets", "max_lines", "context_lines", "max_tokens", "workspace"])?;
             let raw = map
                 .get("targets")
                 .ok_or("Required argument missing; inspect the tool schema")?
@@ -315,7 +406,34 @@ fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'st
                 Some(v) => validate_code_graph_u64(v, 0, 20)?,
                 None => 0,
             };
-            Ok(CodeGraphCall::Slice { targets, max_lines, context_lines, workspace })
+            let max_tokens = match map.get("max_tokens") {
+                Some(v) => validate_code_graph_u64(v, 200, 16_000)?,
+                None => crate::code_graph::queries::DEFAULT_MAX_TOKENS,
+            };
+            Ok(CodeGraphCall::Slice {
+                targets,
+                max_lines,
+                context_lines,
+                max_tokens,
+                workspace,
+            })
+        }
+        "code_outline" => {
+            check_keys(&["file", "max_symbols", "workspace"])?;
+            let file = validate_code_graph_str(
+                map.get("file").ok_or("Required argument missing; inspect the tool schema")?,
+                512,
+                "file",
+            )?;
+            let max_symbols = match map.get("max_symbols") {
+                Some(v) => validate_code_graph_u64(v, 5, 250)?,
+                None => 120,
+            };
+            Ok(CodeGraphCall::Outline {
+                file,
+                max_symbols,
+                workspace,
+            })
         }
         "code_impact" => {
             check_keys(&["symbol", "depth", "limit", "workspace"])?;
@@ -352,6 +470,33 @@ fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'st
             };
             Ok(CodeGraphCall::Trace { source, target, max_hops, workspace })
         }
+        "code_diff_context" => {
+            check_keys(&["base", "staged", "max_tokens", "workspace"])?;
+            let base = match map.get("base") {
+                Some(v) => {
+                    let s = validate_code_graph_str(v, 128, "base")?;
+                    if s.starts_with('-') {
+                        return Err("Invalid git base ref");
+                    }
+                    Some(s)
+                }
+                None => None,
+            };
+            let staged = match map.get("staged") {
+                Some(v) => v.as_bool().ok_or("Expected a boolean argument")?,
+                None => false,
+            };
+            let max_tokens = match map.get("max_tokens") {
+                Some(v) => validate_code_graph_u64(v, 200, 16_000)?,
+                None => crate::code_graph::queries::DEFAULT_MAX_TOKENS,
+            };
+            Ok(CodeGraphCall::DiffContext {
+                base,
+                staged,
+                max_tokens,
+                workspace,
+            })
+        }
         "code_graph_status" => {
             check_keys(&["workspace", "rebuild"])?;
             let rebuild = match map.get("rebuild") {
@@ -376,9 +521,21 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
         })
         .unwrap_or_else(|| ".".into())
     };
-    let finish_query = |ws_str: String, res: Result<queries::QueryResult, String>| match res {
+    let finish_query = |tool_name: &str,
+                        ws_str: String,
+                        latency_ms: u64,
+                        res: Result<queries::QueryResult, String>| match res {
         Ok(qr) => {
-            telemetry::record_query("", "mcp", &ws_str, qr.returned_bytes, qr.avoided_bytes, None);
+            telemetry::record_query_detailed(
+                "",
+                "mcp",
+                &ws_str,
+                tool_name,
+                qr.returned_bytes,
+                qr.avoided_bytes,
+                latency_ms,
+                None,
+            );
             let saved = ((qr.avoided_bytes / 4) as u64).saturating_sub((qr.returned_bytes / 4) as u64);
             json!(control::Reply::success(
                 "mcp",
@@ -392,31 +549,91 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
             ))
         }
         Err(err) => {
-            telemetry::record_query("", "mcp", &ws_str, 0, 0, Some(&err));
+            telemetry::record_query_detailed("", "mcp", &ws_str, tool_name, 0, 0, latency_ms, Some(&err));
             json!(control::Reply::failure("mcp", "code_graph_error", &err))
         }
     };
 
     match call {
-        CodeGraphCall::Explore { query, budget_lines, workspace } => {
+        CodeGraphCall::Explore {
+            query,
+            budget_lines,
+            max_tokens,
+            mode,
+            path_filter,
+            repo_filter,
+            kind_filter,
+            workspace,
+        } => {
             let ws_str = ws_string(workspace);
-            let res = queries::query_explore(&query, budget_lines, Some(PathBuf::from(&ws_str).as_path()));
-            finish_query(ws_str, res)
+            let started = std::time::Instant::now();
+            let opts = queries::ExploreOptions {
+                budget_lines,
+                max_tokens,
+                mode,
+                path_filter: path_filter.as_deref(),
+                repo_filter: repo_filter.as_deref(),
+                kind_filter: kind_filter.as_deref(),
+            };
+            let res = queries::query_explore_with(&query, &opts, Some(PathBuf::from(&ws_str).as_path()), None);
+            finish_query("code_explore", ws_str, started.elapsed().as_millis() as u64, res)
         }
-        CodeGraphCall::Slice { targets, max_lines, context_lines, workspace } => {
+        CodeGraphCall::Slice {
+            targets,
+            max_lines,
+            context_lines,
+            max_tokens,
+            workspace,
+        } => {
             let ws_str = ws_string(workspace);
-            let res = queries::query_slice(&targets, max_lines, context_lines, Some(PathBuf::from(&ws_str).as_path()));
-            finish_query(ws_str, res)
+            let started = std::time::Instant::now();
+            let res = queries::query_slice_with(
+                &targets,
+                max_lines,
+                context_lines,
+                max_tokens,
+                Some(PathBuf::from(&ws_str).as_path()),
+                None,
+            );
+            finish_query("code_slice", ws_str, started.elapsed().as_millis() as u64, res)
+        }
+        CodeGraphCall::Outline {
+            file,
+            max_symbols,
+            workspace,
+        } => {
+            let ws_str = ws_string(workspace);
+            let started = std::time::Instant::now();
+            let res = queries::query_outline(&file, max_symbols, Some(PathBuf::from(&ws_str).as_path()));
+            finish_query("code_outline", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Impact { symbol, depth, limit, workspace } => {
             let ws_str = ws_string(workspace);
+            let started = std::time::Instant::now();
             let res = queries::query_impact(&symbol, depth, limit, Some(PathBuf::from(&ws_str).as_path()));
-            finish_query(ws_str, res)
+            finish_query("code_impact", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Trace { source, target, max_hops, workspace } => {
             let ws_str = ws_string(workspace);
+            let started = std::time::Instant::now();
             let res = queries::query_trace(&source, &target, max_hops, Some(PathBuf::from(&ws_str).as_path()));
-            finish_query(ws_str, res)
+            finish_query("code_trace", ws_str, started.elapsed().as_millis() as u64, res)
+        }
+        CodeGraphCall::DiffContext {
+            base,
+            staged,
+            max_tokens,
+            workspace,
+        } => {
+            let ws_str = ws_string(workspace);
+            let started = std::time::Instant::now();
+            let res = queries::query_diff_context(
+                base.as_deref(),
+                staged,
+                max_tokens,
+                Some(PathBuf::from(&ws_str).as_path()),
+            );
+            finish_query("code_diff_context", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Status { workspace, rebuild } => {
             let ws_str = ws_string(workspace);
@@ -1418,7 +1635,7 @@ mod tests {
         assert_eq!(default_names.len(), 14);
         assert_eq!(
             TOOLS.len() + CODE_GRAPH_TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len(),
-            99
+            101
         );
         let blocked = s
             .handle(

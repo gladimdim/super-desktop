@@ -933,6 +933,7 @@ mod tests {
         let cfg = super_desktop::code_graph::settings::CodeGraphSettings {
             enabled: true,
             auto_projects: std::collections::BTreeMap::new(),
+            ..Default::default()
         };
         let summary = code_graph_summary_json(&cfg);
         assert_eq!(summary["enabled"], true);

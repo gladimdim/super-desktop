@@ -1342,6 +1342,67 @@ button.local-ai-footer-btn:hover {{
     font-family: monospace;
     font-size: 11px;
 }}
+.cg-kpi-sub {{
+    font-size: 10px;
+    color: {light_foreground};
+}}
+.cg-seg-group {{
+    background-color: {btn_bg};
+    border: 1px solid {btn_border};
+    border-radius: 7px;
+    padding: 2px;
+}}
+.cg-seg-btn {{
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    box-shadow: none;
+    color: {light_foreground};
+    font-size: 11px;
+    font-weight: 600;
+    min-height: 22px;
+    padding: 2px 9px;
+}}
+.cg-seg-btn:hover {{
+    color: {bright_foreground};
+    background-color: {btn_hover_bg};
+}}
+.cg-seg-btn.cg-seg-active {{
+    background-color: {note_content_bg};
+    border-color: {cg_green_border};
+    color: {cg_green_fg};
+    font-weight: 700;
+}}
+.cg-chart-frame {{
+    background-color: {note_content_bg};
+    border: 1px solid {btn_border};
+    border-radius: 8px;
+    padding: 10px 12px;
+}}
+.cg-chart-readout {{
+    font-family: monospace;
+    font-size: 11px;
+    color: {bright_foreground};
+}}
+.cg-legend-row {{
+    margin-top: 2px;
+    margin-bottom: 2px;
+}}
+.cg-legend-dot {{
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 4px;
+}}
+.cg-rate-spin {{
+    min-height: 24px;
+    font-family: monospace;
+    font-size: 11px;
+}}
+.cg-rate-spin > text {{
+    min-width: 44px;
+    padding: 0 4px;
+}}
 
 /* Buttons plugins add to a card's header: as tight as the panel buttons.
    They fold into ⋯ when the header has no room for them. */

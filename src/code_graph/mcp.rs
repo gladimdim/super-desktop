@@ -1,6 +1,9 @@
 //! Stdio JSON-RPC MCP server for the native Rust Code Graph engine.
 //! Supports both `Content-Length` and JSONL framing, per-terminal opt-in gating, and token tracking.
-use super::queries::{query_explore, query_impact, query_slice, query_status, query_trace};
+use super::queries::{
+    query_diff_context, query_explore_with, query_impact, query_outline, query_slice_with,
+    query_status, query_trace, ExploreMode, ExploreOptions, SessionSliceCache, DEFAULT_MAX_TOKENS,
+};
 use super::settings;
 use super::telemetry;
 use super::SUPPORTED_LANGUAGES;
@@ -25,14 +28,19 @@ pub fn tools_list() -> Value {
     json!([
         {
             "name": "code_explore",
-            "description": "Search the native Rust SQLite FTS5 code graph (Godot, Unity, Unreal, Rust, TS/JS, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, shaders) and return ranked exact source slices in one call.",
+            "description": "FTS5 code search returning ranked slices (AND->OR, path hints, dedup, token cap).",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "query": { "type": "string", "description": "Feature keywords, symbol, HTTP route, or class name." },
-                    "budget_lines": { "type": "integer", "description": "Max output lines (default 160)." },
-                    "workspace": { "type": "string", "description": "Optional repo path override (defaults to session cwd)." }
+                    "query": { "type": "string", "description": "Keywords, symbol, path, or /api/v route." },
+                    "mode": { "type": "string", "enum": ["full", "outline"], "description": "full (default) or compact outline." },
+                    "budget_lines": { "type": "integer", "description": "Max lines (default 160)." },
+                    "max_tokens": { "type": "integer", "description": "Max tokens (default 2500)." },
+                    "path": { "type": "string", "description": "Optional path substring filter." },
+                    "repo": { "type": "string", "description": "Optional repo name filter." },
+                    "kind": { "type": "string", "description": "Optional symbol kind filter." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
                 },
                 "required": ["query"]
             },
@@ -40,31 +48,47 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "code_slice",
-            "description": "Return exact numbered source slices for symbols, Type::method, Class.method, file:L1-L2, or routes.",
+            "description": "Exact numbered slices for symbols, Type::method, file:L1-L2, or routes.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "targets": { "type": "array", "items": { "type": "string" }, "description": "One or more slice specs." },
-                    "max_lines": { "type": "integer", "description": "Max lines per target slice (default 220)." },
-                    "context_lines": { "type": "integer", "description": "Extra lines around each slice (default 0)." },
-                    "workspace": { "type": "string", "description": "Optional repo path override." }
+                    "targets": { "type": "array", "items": { "type": "string" }, "description": "Slice specs." },
+                    "max_lines": { "type": "integer", "description": "Max lines/target (default 220)." },
+                    "context_lines": { "type": "integer", "description": "Extra lines around slice." },
+                    "max_tokens": { "type": "integer", "description": "Max tokens (default 2500)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
                 },
                 "required": ["targets"]
             },
             "annotations": ann
         },
         {
-            "name": "code_impact",
-            "description": "Show multi-hop callers/consumers, Unity prefab/scene script links, Godot scene attachments, C++ includes, and HTTP routes for a symbol or file.",
+            "name": "code_outline",
+            "description": "Symbol map (names, lines, signatures, refs) of one file before reading.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "symbol": { "type": "string", "description": "Symbol, file, class, or /api/v1/... route." },
+                    "file": { "type": "string", "description": "Relative path or filename." },
+                    "max_symbols": { "type": "integer", "description": "Max symbols (default 120)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
+                },
+                "required": ["file"]
+            },
+            "annotations": ann
+        },
+        {
+            "name": "code_impact",
+            "description": "Multi-hop callers, scene links, includes, and route consumers.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "symbol": { "type": "string", "description": "Symbol, file, class, or route." },
                     "depth": { "type": "integer", "description": "Hop depth (default 2, max 4)." },
-                    "limit": { "type": "integer", "description": "Max hits per hop (default 25)." },
-                    "workspace": { "type": "string", "description": "Optional repo path override." }
+                    "limit": { "type": "integer", "description": "Max hits/hop (default 25)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
                 },
                 "required": ["symbol"]
             },
@@ -72,29 +96,44 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "code_trace",
-            "description": "Find the shortest call, import, include, or scene path between two files, classes, or routes.",
+            "description": "Shortest call/import/include path between two symbols, files, or routes.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "source": { "type": "string", "description": "Start symbol, file, or route." },
                     "target": { "type": "string", "description": "End symbol, file, or route." },
-                    "max_hops": { "type": "integer", "description": "Max BFS hops (default 5)." },
-                    "workspace": { "type": "string", "description": "Optional repo path override." }
+                    "max_hops": { "type": "integer", "description": "Max hops (default 5)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
                 },
                 "required": ["source", "target"]
             },
             "annotations": ann
         },
         {
-            "name": "code_status",
-            "description": "Inspect Code Graph index status, sync counts, database size, and supported languages for the workspace.",
+            "name": "code_diff_context",
+            "description": "Modified symbols from git diff plus 1-hop callers in one compact call.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "workspace": { "type": "string", "description": "Optional repo path override (defaults to session cwd)." },
-                    "rebuild": { "type": "boolean", "description": "Force a full index rebuild (default false)." }
+                    "base": { "type": "string", "description": "Optional git ref (default HEAD)." },
+                    "staged": { "type": "boolean", "description": "Diff staged changes only." },
+                    "max_tokens": { "type": "integer", "description": "Max tokens (default 2500)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
+                }
+            },
+            "annotations": ann
+        },
+        {
+            "name": "code_status",
+            "description": "Index status, sync counts, DB size, and supported languages.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "workspace": { "type": "string", "description": "Optional repo path." },
+                    "rebuild": { "type": "boolean", "description": "Force full rebuild." }
                 }
             },
             "annotations": ann
@@ -181,6 +220,25 @@ pub fn handle_tool_call(
     default_harness: &str,
     default_workspace: Option<&str>,
 ) -> Value {
+    let mut cache = SessionSliceCache::default();
+    handle_tool_call_with_cache(
+        name,
+        args,
+        default_session,
+        default_harness,
+        default_workspace,
+        &mut cache,
+    )
+}
+
+pub fn handle_tool_call_with_cache(
+    name: &str,
+    args: &Value,
+    default_session: &str,
+    default_harness: &str,
+    default_workspace: Option<&str>,
+    cache: &mut SessionSliceCache,
+) -> Value {
     let cfg = settings::load().unwrap_or_default();
     if !cfg.enabled {
         return tool_text(
@@ -207,14 +265,34 @@ pub fn handle_tool_call(
     }
 
     // Validate required non-empty arguments before querying or recording telemetry.
+    let started = std::time::Instant::now();
     let res = match name {
         "code_explore" => {
             let query = args.get("query").and_then(Value::as_str).unwrap_or("");
             if query.trim().is_empty() {
                 return tool_text("Argument 'query' must be a non-empty string.".into(), true);
             }
+            let mode = match args.get("mode").and_then(Value::as_str) {
+                Some(m) => match ExploreMode::parse(m) {
+                    Ok(v) => v,
+                    Err(e) => return tool_text(e.into(), true),
+                },
+                None => ExploreMode::Full,
+            };
             let budget = args.get("budget_lines").and_then(Value::as_u64).unwrap_or(160) as usize;
-            query_explore(query, budget.clamp(20, 600), Some(&ws_path))
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_MAX_TOKENS as u64) as usize;
+            let opts = ExploreOptions {
+                budget_lines: budget.clamp(20, 600),
+                max_tokens: max_tokens.clamp(200, 16_000),
+                mode,
+                path_filter: args.get("path").and_then(Value::as_str),
+                repo_filter: args.get("repo").and_then(Value::as_str),
+                kind_filter: args.get("kind").and_then(Value::as_str),
+            };
+            query_explore_with(query, &opts, Some(&ws_path), Some(cache))
         }
         "code_slice" => {
             let targets: Vec<String> = args
@@ -234,7 +312,26 @@ pub fn handle_tool_call(
             }
             let max_lines = args.get("max_lines").and_then(Value::as_u64).unwrap_or(220) as usize;
             let ctx = args.get("context_lines").and_then(Value::as_u64).unwrap_or(0) as usize;
-            query_slice(&targets, max_lines.clamp(10, 600), ctx.min(20), Some(&ws_path))
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_MAX_TOKENS as u64) as usize;
+            query_slice_with(
+                &targets,
+                max_lines.clamp(10, 600),
+                ctx.min(20),
+                max_tokens.clamp(200, 16_000),
+                Some(&ws_path),
+                Some(cache),
+            )
+        }
+        "code_outline" => {
+            let file = args.get("file").and_then(Value::as_str).unwrap_or("");
+            if file.trim().is_empty() {
+                return tool_text("Argument 'file' must be a non-empty string.".into(), true);
+            }
+            let max_symbols = args.get("max_symbols").and_then(Value::as_u64).unwrap_or(120) as usize;
+            query_outline(file, max_symbols.clamp(5, 250), Some(&ws_path))
         }
         "code_impact" => {
             let sym = args.get("symbol").and_then(Value::as_str).unwrap_or("");
@@ -257,6 +354,15 @@ pub fn handle_tool_call(
             let hops = args.get("max_hops").and_then(Value::as_u64).unwrap_or(5) as usize;
             query_trace(src, dst, hops.clamp(1, 6), Some(&ws_path))
         }
+        "code_diff_context" => {
+            let base = args.get("base").and_then(Value::as_str);
+            let staged = args.get("staged").and_then(Value::as_bool).unwrap_or(false);
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_MAX_TOKENS as u64) as usize;
+            query_diff_context(base, staged, max_tokens.clamp(200, 16_000), Some(&ws_path))
+        }
         "code_status" => {
             let rebuild = args.get("rebuild").and_then(Value::as_bool).unwrap_or(false);
             return match query_status(Some(&ws_path), rebuild) {
@@ -266,21 +372,33 @@ pub fn handle_tool_call(
         }
         other => return tool_text(format!("Unknown tool: {other}"), true),
     };
+    let latency_ms = started.elapsed().as_millis() as u64;
 
     match res {
         Ok(qr) => {
-            telemetry::record_query(
+            telemetry::record_query_detailed(
                 default_session,
                 default_harness,
                 &ws_str,
+                name,
                 qr.returned_bytes,
                 qr.avoided_bytes,
+                latency_ms,
                 None,
             );
             tool_text(qr.text, false)
         }
         Err(err) => {
-            telemetry::record_query(default_session, default_harness, &ws_str, 0, 0, Some(&err));
+            telemetry::record_query_detailed(
+                default_session,
+                default_harness,
+                &ws_str,
+                name,
+                0,
+                0,
+                latency_ms,
+                Some(&err),
+            );
             tool_text(err, true)
         }
     }
@@ -293,6 +411,7 @@ pub fn run_stdio(
     harness: &str,
     workspace: Option<&str>,
 ) -> i32 {
+    let mut cache = SessionSliceCache::default();
     while let Ok(Some((msg, framing))) = read_message(reader) {
         let id = msg.get("id").cloned();
         let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
@@ -321,7 +440,7 @@ pub fn run_stdio(
             "tools/call" => {
                 let name = msg.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
                 let args = msg.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
-                let result = handle_tool_call(name, &args, session, harness, workspace);
+                let result = handle_tool_call_with_cache(name, &args, session, harness, workspace, &mut cache);
                 json!({ "jsonrpc": "2.0", "id": id_val, "result": result })
             }
             other => json!({
@@ -365,14 +484,22 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_exposes_five_read_only_tools_with_annotations() {
+    fn tools_list_exposes_seven_read_only_tools_with_annotations() {
         let tools = tools_list();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 5);
+        assert_eq!(arr.len(), 7);
         let names: Vec<&str> = arr.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            vec!["code_explore", "code_slice", "code_impact", "code_trace", "code_status"]
+            vec![
+                "code_explore",
+                "code_slice",
+                "code_outline",
+                "code_impact",
+                "code_trace",
+                "code_diff_context",
+                "code_status"
+            ]
         );
         for t in arr {
             assert_eq!(t["annotations"]["readOnlyHint"], true);
@@ -411,7 +538,7 @@ mod tests {
         assert_eq!(replies.len(), 4);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
         assert_eq!(replies[1]["result"], json!({}));
-        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), 7);
         assert_eq!(replies[3]["error"]["code"], -32601);
 
         // Content-Length

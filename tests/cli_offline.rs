@@ -284,8 +284,10 @@ fn cli_code_graph_help_schema_and_negative_argument_checks() {
         "session-opt-in",
         "explore",
         "slice",
+        "outline",
         "impact",
         "trace",
+        "diff-context",
     ];
     for executable in [
         env!("CARGO_BIN_EXE_super-desktop-client"),

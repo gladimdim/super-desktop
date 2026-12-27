@@ -1473,7 +1473,7 @@ All read and management subcommands accept `--json` or `--format text|json`:
 | `code-graph serve [--session ID] [--workspace PATH]` | Run the standalone Code Graph MCP stdio server |
 | `code-graph status [--workspace PATH] [--rebuild]` | Inspect index status, sync counts, totals, repos and languages |
 | `code-graph config` | Show settings, harness wiring status and copyable MCP JSON |
-| `code-graph stats` | Show token-savings totals, projects and harness sessions |
+| `code-graph stats [--days N|all]` | Show daily savings history, harness API value estimates, tool stats, projects and sessions |
 | `code-graph sessions` | List tracked sessions with badge color (`green`/`yellow`/`red`) |
 | `code-graph enable [--wire]` | Enable Code Graph MCP globally (optionally wire harnesses) |
 | `code-graph disable` | Disable Code Graph MCP globally |
@@ -1481,10 +1481,12 @@ All read and management subcommands accept `--json` or `--format text|json`:
 | `code-graph init-project [PATH]` | Inject Code Graph MCP instructions into project `AGENTS.md` |
 | `code-graph project-auto PATH on\|off` | Toggle per-project Auto-ON |
 | `code-graph session-opt-in SESSION on\|off [--workspace PATH] [--harness NAME]` | Toggle per-session opt-in override |
-| `code-graph explore QUERY [--workspace PATH] [--budget N] [--session ID]` | Search symbols and return ranked source slices |
-| `code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--session ID]` | Return exact numbered source slices |
+| `code-graph explore QUERY [--workspace PATH] [--mode full\|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID]` | Search symbols and return ranked source slices or compact outline |
+| `code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID]` | Return exact numbered source slices |
+| `code-graph outline FILE [--workspace PATH] [--max-symbols N] [--session ID]` | List symbols, lines, signatures and refs of one file |
 | `code-graph impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]` | Show multi-hop callers and consumers |
 | `code-graph trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]` | Find shortest call, import or scene path |
+| `code-graph diff-context [--workspace PATH] [--base REF] [--staged] [--max-tokens N] [--session ID]` | Show modified symbols from `git diff` plus 1-hop callers |
 
 ## Shell completion and updates
 

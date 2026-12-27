@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CodeGraphSettings {
     /// Global master switch for the entire Code Graph MCP feature.
@@ -15,6 +15,10 @@ pub struct CodeGraphSettings {
     /// Per-project auto-ON flags keyed by canonical absolute directory path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_projects: BTreeMap<String, bool>,
+    /// Optional per-harness input API cost overrides in USD per 1M input tokens
+    /// (keyed by canonical harness key, e.g. "claude", "codex", "antigravity", "opencode").
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub harness_input_cost_per_million: BTreeMap<String, f64>,
 }
 
 impl Default for CodeGraphSettings {
@@ -22,11 +26,33 @@ impl Default for CodeGraphSettings {
         Self {
             enabled: false,
             auto_projects: BTreeMap::new(),
+            harness_input_cost_per_million: BTreeMap::new(),
         }
     }
 }
 
 impl CodeGraphSettings {
+    /// Set a per-harness input API cost override (USD per 1M input tokens).
+    pub fn set_harness_input_cost(&mut self, harness: &str, usd_per_million: f64) {
+        let key = harness.trim().to_ascii_lowercase();
+        let key = if key == "agy" {
+            "antigravity".to_string()
+        } else {
+            key
+        };
+        if key.is_empty() || !usd_per_million.is_finite() {
+            return;
+        }
+        let clamped = usd_per_million.clamp(0.0, 1000.0);
+        let rounded = (clamped * 100.0).round() / 100.0;
+        self.harness_input_cost_per_million.insert(key, rounded);
+    }
+
+    /// Clear all custom per-harness input API cost overrides.
+    pub fn clear_harness_input_costs(&mut self) {
+        self.harness_input_cost_per_million.clear();
+    }
+
     /// Check whether a project directory (or its longest matching ancestor) has Auto-ON enabled.
     pub fn is_project_auto_enabled(&self, dir: &str) -> bool {
         if dir.trim().is_empty() {
@@ -474,10 +500,12 @@ const GLOBAL_RULE_BLOCK: &str = r#"<!-- code-graph-mcp:start -->
 ## Native Code Graph MCP (Use First Before `read_file` / `grep`)
 
 On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP **before** reading source files with `read_file` or running broad `grep` scans. Do NOT read schema JSON files first — call these exact signatures directly:
-- `code_explore`: `{"query": "<keywords/symbol/route>", "budget_lines": 160}`
-- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220}`
+- `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
+- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
+- `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
+- `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
 - CLI fallback: `super-desktop code-graph explore "<query>"`
 
 Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`), Unity (`.cs`, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TS/JS, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, and Markdown. The SQLite FTS5 index auto-syncs by `(mtime_ns, size)` — never ask to re-index it.
@@ -489,10 +517,12 @@ const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
 ## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
 
 Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or static code catalogs on source files. Call these exact signatures directly (no need to read schema JSON files first):
-- `code_explore`: `{"query": "<keywords/symbol/route>", "budget_lines": 160}`
-- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220}`
+- `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
+- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
+- `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
+- `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
 - CLI fallback: `super-desktop code-graph explore "<query>"`
 <!-- super-desktop-code-graph:end -->"#;
 

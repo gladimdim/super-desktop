@@ -12,7 +12,10 @@ pub mod telemetry;
 pub mod workspaces;
 
 pub use settings::CodeGraphSettings;
-pub use telemetry::{BadgeColor, ProjectStats, SessionBadgeState};
+pub use telemetry::{
+    AnalyticsSnapshot, BadgeColor, DailyPoint, HarnessRate, HarnessStats, PeriodProjectStats,
+    ProjectStats, SessionBadgeState, ToolStats,
+};
 
 /// Human-readable list of supported languages shown in Settings and status output.
 pub const SUPPORTED_LANGUAGES: &str =

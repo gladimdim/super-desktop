@@ -1,6 +1,9 @@
 //! CLI entry point for `super-desktop code-graph ...`.
 use super::mcp;
-use super::queries::{query_explore, query_impact, query_slice, query_status_data, query_trace};
+use super::queries::{
+    query_diff_context, query_explore_with, query_impact, query_outline, query_slice_with,
+    query_status_data, query_trace, ExploreMode, ExploreOptions, DEFAULT_MAX_TOKENS,
+};
 use super::redact;
 use super::settings;
 use super::telemetry;
@@ -16,7 +19,7 @@ const USAGE: &str = "usage: super-desktop code-graph <command> [options]
   status [--workspace PATH] [--rebuild] [--json]
                                       inspect index status, sync counts and languages
   config [--json]                     show Code Graph settings, harness wiring and MCP config
-  stats [--json]                      show token-savings totals, projects and sessions
+  stats [--days N|all] [--json]       show daily savings history, API value estimates, projects and sessions
   sessions [--json]                   list tracked harness sessions and badge colors
   enable [--wire] [--json]            enable Code Graph MCP globally (optionally wire harnesses)
   disable [--json]                    disable Code Graph MCP globally
@@ -26,14 +29,18 @@ const USAGE: &str = "usage: super-desktop code-graph <command> [options]
   project-auto PATH on|off [--json]   toggle per-project Auto-ON
   session-opt-in SESSION on|off [--workspace PATH] [--harness NAME] [--json]
                                       toggle per-session opt-in override
-  explore QUERY [--workspace PATH] [--budget N] [--session ID] [--json]
-                                      search symbols and return ranked source slices
-  slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--session ID] [--json]
+  explore QUERY [--workspace PATH] [--mode full|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID] [--json]
+                                      search symbols and return ranked source slices or compact outline
+  slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID] [--json]
                                       return exact numbered source slices
+  outline FILE [--workspace PATH] [--max-symbols N] [--session ID] [--json]
+                                      list symbols, lines, signatures and refs of one file
   impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID] [--json]
                                       show multi-hop callers and consumers
   trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID] [--json]
                                       find shortest call/import/scene path
+  diff-context [--workspace PATH] [--base REF] [--staged] [--max-tokens N] [--session ID] [--json]
+                                      show modified symbols from git diff plus direct callers
 
 All read and control subcommands also accept --format text|json (alias for --json).
 Pass --help or -h to any subcommand for details.";
@@ -615,27 +622,72 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         "stats" => {
-            let f = match Flags::parse(rest, &[], &[]) {
+            let f = match Flags::parse(rest, &["days"], &[]) {
                 Ok(f) => f,
                 Err(e) => return emit_error(json_hint, 2, &e),
+            };
+            let explicit_days = match f.get("days") {
+                None => None,
+                Some(raw) if raw.eq_ignore_ascii_case("all") => Some(None),
+                Some(raw) => match raw.parse::<usize>() {
+                    Ok(n) if (1..=3650).contains(&n) => Some(Some(n)),
+                    _ => {
+                        return emit_error(
+                            f.json,
+                            2,
+                            &format!("--days needs an integer in 1..=3650 or 'all', got {raw:?}"),
+                        )
+                    }
+                },
             };
             let cfg = match load_settings_checked() {
                 Ok(c) => c,
                 Err(e) => return emit_error(f.json, 1, &e),
             };
-            let tot = telemetry::total_stats();
-            let total_pct = telemetry::reduction_pct(tot.tokens_saved, tot.avoided_tokens);
-            let mut projects: Vec<(String, telemetry::ProjectStats)> =
-                telemetry::all_project_stats().into_iter().collect();
-            projects.sort_by(|a, b| {
-                b.1.tokens_saved
-                    .cmp(&a.1.tokens_saved)
-                    .then_with(|| b.1.queries.cmp(&a.1.queries))
-                    .then_with(|| a.0.cmp(&b.0))
-            });
+            let window_days = explicit_days.unwrap_or(Some(30));
+            let snap = telemetry::analytics_snapshot(&cfg, window_days);
             let sessions = telemetry::all_sessions();
-            if f.json {
-                let proj_json: Vec<Value> = projects
+
+            // When --days is omitted, keep legacy all-time totals/projects for backward compatibility.
+            let use_all_time_totals = explicit_days.is_none();
+            let (tot_q, tot_saved, tot_ret, tot_avoided, tot_last) = if use_all_time_totals {
+                let tot = telemetry::total_stats();
+                (
+                    tot.queries,
+                    tot.tokens_saved,
+                    tot.returned_tokens,
+                    tot.avoided_tokens,
+                    tot.last_query_at,
+                )
+            } else {
+                (
+                    snap.total_queries,
+                    snap.total_tokens_saved,
+                    snap.total_returned_tokens,
+                    snap.total_avoided_tokens,
+                    0,
+                )
+            };
+            let total_pct = telemetry::reduction_pct(tot_saved, tot_avoided);
+            let est_usd = snap.total_est_usd_saved;
+            let ctx_win = telemetry::context_windows_saved(tot_saved);
+            let ratio = telemetry::compression_ratio(tot_avoided, tot_ret);
+
+            let proj_json: Vec<Value> = if use_all_time_totals {
+                let mut projects: Vec<(String, telemetry::ProjectStats)> =
+                    telemetry::all_project_stats().into_iter().collect();
+                projects.sort_by(|a, b| {
+                    b.1.tokens_saved
+                        .cmp(&a.1.tokens_saved)
+                        .then_with(|| b.1.queries.cmp(&a.1.queries))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
+                let period_usd: BTreeMap<&str, f64> = snap
+                    .by_project
+                    .iter()
+                    .map(|p| (p.project_dir.as_str(), p.est_usd_saved))
+                    .collect();
+                projects
                     .iter()
                     .map(|(dir, st)| {
                         json!({
@@ -645,7 +697,78 @@ pub fn run(args: &[String]) -> i32 {
                             "returnedTokens": st.returned_tokens,
                             "avoidedTokens": st.avoided_tokens,
                             "reductionPct": telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens),
+                            "estUsdSaved": period_usd.get(dir.as_str()).copied().unwrap_or(0.0),
                             "lastQueryAt": st.last_query_at
+                        })
+                    })
+                    .collect()
+            } else {
+                snap.by_project
+                    .iter()
+                    .map(|st| {
+                        json!({
+                            "projectDir": st.project_dir,
+                            "queries": st.queries,
+                            "errors": st.errors,
+                            "tokensSaved": st.tokens_saved,
+                            "returnedTokens": st.returned_tokens,
+                            "avoidedTokens": st.avoided_tokens,
+                            "reductionPct": telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens),
+                            "estUsdSaved": st.est_usd_saved,
+                            "lastDay": st.last_day
+                        })
+                    })
+                    .collect()
+            };
+
+            if f.json {
+                let daily_json: Vec<Value> = snap
+                    .daily
+                    .iter()
+                    .map(|d| {
+                        json!({
+                            "day": d.day,
+                            "queries": d.queries,
+                            "errors": d.errors,
+                            "tokensSaved": d.tokens_saved,
+                            "returnedTokens": d.returned_tokens,
+                            "avoidedTokens": d.avoided_tokens,
+                            "estUsdSaved": d.est_usd_saved,
+                            "byHarness": d.by_harness
+                        })
+                    })
+                    .collect();
+                let harness_json: Vec<Value> = snap
+                    .by_harness
+                    .iter()
+                    .map(|h| {
+                        json!({
+                            "harness": h.harness,
+                            "queries": h.queries,
+                            "errors": h.errors,
+                            "tokensSaved": h.tokens_saved,
+                            "returnedTokens": h.returned_tokens,
+                            "avoidedTokens": h.avoided_tokens,
+                            "reductionPct": telemetry::reduction_pct(h.tokens_saved, h.avoided_tokens),
+                            "rateUsdPerMillion": h.rate_usd_per_1m,
+                            "estUsdSaved": h.est_usd_saved,
+                            "avgLatencyMs": h.avg_latency_ms()
+                        })
+                    })
+                    .collect();
+                let tool_json: Vec<Value> = snap
+                    .by_tool
+                    .iter()
+                    .map(|t| {
+                        json!({
+                            "tool": t.tool_name,
+                            "queries": t.queries,
+                            "errors": t.errors,
+                            "tokensSaved": t.tokens_saved,
+                            "returnedTokens": t.returned_tokens,
+                            "avoidedTokens": t.avoided_tokens,
+                            "reductionPct": telemetry::reduction_pct(t.tokens_saved, t.avoided_tokens),
+                            "avgLatencyMs": t.avg_latency_ms()
                         })
                     })
                     .collect();
@@ -654,33 +777,104 @@ pub fn run(args: &[String]) -> i32 {
                 print_json(&json!({
                     "ok": true,
                     "enabled": cfg.enabled,
+                    "windowDays": window_days,
                     "totals": {
-                        "queries": tot.queries,
-                        "tokensSaved": tot.tokens_saved,
-                        "returnedTokens": tot.returned_tokens,
-                        "avoidedTokens": tot.avoided_tokens,
+                        "queries": tot_q,
+                        "errors": snap.total_errors,
+                        "tokensSaved": tot_saved,
+                        "returnedTokens": tot_ret,
+                        "avoidedTokens": tot_avoided,
                         "reductionPct": total_pct,
-                        "lastQueryAt": tot.last_query_at
+                        "estUsdSaved": est_usd,
+                        "contextWindowsSaved": ctx_win,
+                        "compressionRatio": ratio,
+                        "avgLatencyMs": snap.avg_latency_ms,
+                        "activeDays": snap.active_days,
+                        "lastQueryAt": tot_last
                     },
+                    "daily": daily_json,
+                    "byHarness": harness_json,
+                    "byTool": tool_json,
                     "projects": proj_json,
                     "sessions": sess_json
                 }));
             } else {
+                let lat_str = snap
+                    .avg_latency_ms
+                    .map(|ms| format!(", avg {ms:.1} ms"))
+                    .unwrap_or_default();
+                let win_label = match window_days {
+                    Some(n) => format!("last {n}d"),
+                    None => "all time".to_string(),
+                };
                 println!(
-                    "Code Graph Totals: {} queries, ~{} tokens saved ({}% reduction, returned ~{}, avoided ~{})",
-                    tot.queries,
-                    telemetry::format_tokens(tot.tokens_saved),
+                    "Code Graph Totals ({win_label}): {} queries, ~{} tokens saved ({}% reduction, {:.1}× less context, ~{:.1}× 200k windows, ~{} est. API value{lat_str})",
+                    tot_q,
+                    telemetry::format_tokens(tot_saved),
                     total_pct,
-                    telemetry::format_tokens(tot.returned_tokens),
-                    telemetry::format_tokens(tot.avoided_tokens)
+                    ratio,
+                    ctx_win,
+                    telemetry::format_usd(est_usd)
                 );
-                for (proj, st) in &projects {
-                    println!(
-                        "  {proj}: {} queries, ~{} tokens saved ({}%)",
-                        st.queries,
-                        telemetry::format_tokens(st.tokens_saved),
-                        telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens)
-                    );
+                if !snap.by_harness.is_empty() {
+                    println!("By harness ({win_label}):");
+                    for h in &snap.by_harness {
+                        println!(
+                            "  {:<12}: {} queries, ~{} saved ({}%), ${:.2}/1M -> ~{}",
+                            h.harness,
+                            h.queries,
+                            telemetry::format_tokens(h.tokens_saved),
+                            telemetry::reduction_pct(h.tokens_saved, h.avoided_tokens),
+                            h.rate_usd_per_1m,
+                            telemetry::format_usd(h.est_usd_saved)
+                        );
+                    }
+                }
+                if !snap.by_tool.is_empty() {
+                    println!("By tool ({win_label}):");
+                    for t in &snap.by_tool {
+                        let tlat = t
+                            .avg_latency_ms()
+                            .map(|ms| format!(", {ms:.1} ms"))
+                            .unwrap_or_default();
+                        println!(
+                            "  {:<14}: {} queries, ~{} saved{tlat}",
+                            t.tool_name,
+                            t.queries,
+                            telemetry::format_tokens(t.tokens_saved)
+                        );
+                    }
+                }
+                let active_days: Vec<&telemetry::DailyPoint> =
+                    snap.daily.iter().filter(|d| d.queries > 0 || d.tokens_saved > 0).collect();
+                if !active_days.is_empty() {
+                    let peak = active_days.iter().map(|d| d.tokens_saved).max().unwrap_or(1).max(1);
+                    println!("Daily ({win_label}):");
+                    for d in active_days.iter().rev().take(14) {
+                        let bars = ((d.tokens_saved as f64 / peak as f64) * 16.0).round() as usize;
+                        let bar = "█".repeat(bars.max(usize::from(d.tokens_saved > 0)));
+                        println!(
+                            "  {}  {:<16}  ~{:<6}  {}q  ~{}",
+                            d.day,
+                            bar,
+                            telemetry::format_tokens(d.tokens_saved),
+                            d.queries,
+                            telemetry::format_usd(d.est_usd_saved)
+                        );
+                    }
+                }
+                if !snap.by_project.is_empty() {
+                    println!("Projects ({win_label}):");
+                    for st in &snap.by_project {
+                        println!(
+                            "  {}: {} queries, ~{} tokens saved ({}%, ~{})",
+                            st.project_dir,
+                            st.queries,
+                            telemetry::format_tokens(st.tokens_saved),
+                            telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens),
+                            telemetry::format_usd(st.est_usd_saved)
+                        );
+                    }
                 }
             }
             0
@@ -783,7 +977,11 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         "explore" => {
-            let f = match Flags::parse(rest, &["workspace", "session", "budget"], &[]) {
+            let f = match Flags::parse(
+                rest,
+                &["workspace", "session", "budget", "max-tokens", "mode", "path", "repo", "kind"],
+                &[],
+            ) {
                 Ok(f) => f,
                 Err(e) => return emit_error(json_hint, 2, &e),
             };
@@ -804,27 +1002,51 @@ pub fn run(args: &[String]) -> i32 {
                     return emit_error(f.json, 2, e);
                 }
             }
+            let mode = match f.get("mode") {
+                Some(m) => match ExploreMode::parse(m) {
+                    Ok(v) => v,
+                    Err(e) => return emit_error(f.json, 2, e),
+                },
+                None => ExploreMode::Full,
+            };
             let budget = match f.usize_opt("budget") {
                 Ok(v) => v.unwrap_or(160).clamp(20, 600),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let max_tokens = match f.usize_opt("max-tokens") {
+                Ok(v) => v.unwrap_or(DEFAULT_MAX_TOKENS).clamp(200, 16_000),
                 Err(e) => return emit_error(f.json, 2, &e),
             };
             let ws = f.workspace();
             let ws_str = workspace_key(ws.as_deref());
             let session = f.get("session").unwrap_or("");
-            match query_explore(&q, budget, ws.as_deref()) {
+            let opts = ExploreOptions {
+                budget_lines: budget,
+                max_tokens,
+                mode,
+                path_filter: f.get("path"),
+                repo_filter: f.get("repo"),
+                kind_filter: f.get("kind"),
+            };
+            let started = std::time::Instant::now();
+            match query_explore_with(&q, &opts, ws.as_deref(), None) {
                 Ok(r) => {
-                    telemetry::record_query(
+                    telemetry::record_query_detailed(
                         session,
                         "cli",
                         &ws_str,
+                        "code_explore",
                         r.returned_bytes,
                         r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
                         None,
                     );
                     if f.json {
                         print_json(&json!({
                             "ok": true,
                             "query": q,
+                            "mode": match mode { ExploreMode::Full => "full", ExploreMode::Outline => "outline" },
+                            "maxTokens": max_tokens,
                             "workspace": ws_str,
                             "text": r.text,
                             "returnedBytes": r.returned_bytes,
@@ -840,7 +1062,11 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         "slice" => {
-            let f = match Flags::parse(rest, &["workspace", "session", "max-lines", "context"], &[]) {
+            let f = match Flags::parse(
+                rest,
+                &["workspace", "session", "max-lines", "context", "max-tokens"],
+                &[],
+            ) {
                 Ok(f) => f,
                 Err(e) => return emit_error(json_hint, 2, &e),
             };
@@ -868,23 +1094,156 @@ pub fn run(args: &[String]) -> i32 {
                 Ok(v) => v.unwrap_or(0).min(20),
                 Err(e) => return emit_error(f.json, 2, &e),
             };
+            let max_tokens = match f.usize_opt("max-tokens") {
+                Ok(v) => v.unwrap_or(DEFAULT_MAX_TOKENS).clamp(200, 16_000),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
             let ws = f.workspace();
             let ws_str = workspace_key(ws.as_deref());
             let session = f.get("session").unwrap_or("");
-            match query_slice(&f.positional, max_lines, context, ws.as_deref()) {
+            let started = std::time::Instant::now();
+            match query_slice_with(&f.positional, max_lines, context, max_tokens, ws.as_deref(), None) {
                 Ok(r) => {
-                    telemetry::record_query(
+                    telemetry::record_query_detailed(
                         session,
                         "cli",
                         &ws_str,
+                        "code_slice",
                         r.returned_bytes,
                         r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
                         None,
                     );
                     if f.json {
                         print_json(&json!({
                             "ok": true,
                             "targets": f.positional,
+                            "maxTokens": max_tokens,
+                            "workspace": ws_str,
+                            "text": r.text,
+                            "returnedBytes": r.returned_bytes,
+                            "avoidedBytes": r.avoided_bytes,
+                            "tokensSaved": tokens_saved_from_bytes(r.returned_bytes, r.avoided_bytes)
+                        }));
+                    } else {
+                        println!("{}", redact::sanitize_output(&r.text));
+                    }
+                    0
+                }
+                Err(e) => emit_error(f.json, 1, &e),
+            }
+        }
+        "outline" => {
+            let f = match Flags::parse(rest, &["workspace", "session", "max-symbols"], &[]) {
+                Ok(f) => f,
+                Err(e) => return emit_error(json_hint, 2, &e),
+            };
+            let Some(file) = f.positional.first().map(String::as_str).filter(|s| !s.trim().is_empty()) else {
+                return emit_error(f.json, 2, "Usage: super-desktop code-graph outline FILE");
+            };
+            if file.chars().any(char::is_control) {
+                return emit_error(f.json, 2, "file must not contain control characters");
+            }
+            if let Some(w) = f.get("workspace") {
+                if let Err(e) = validate_path_arg(w) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            if let Some(s) = f.get("session") {
+                if let Err(e) = validate_session_id(s) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            let max_symbols = match f.usize_opt("max-symbols") {
+                Ok(v) => v.unwrap_or(120).clamp(5, 250),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let ws = f.workspace();
+            let ws_str = workspace_key(ws.as_deref());
+            let session = f.get("session").unwrap_or("");
+            let started = std::time::Instant::now();
+            match query_outline(file, max_symbols, ws.as_deref()) {
+                Ok(r) => {
+                    telemetry::record_query_detailed(
+                        session,
+                        "cli",
+                        &ws_str,
+                        "code_outline",
+                        r.returned_bytes,
+                        r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
+                        None,
+                    );
+                    if f.json {
+                        print_json(&json!({
+                            "ok": true,
+                            "file": file,
+                            "workspace": ws_str,
+                            "text": r.text,
+                            "returnedBytes": r.returned_bytes,
+                            "avoidedBytes": r.avoided_bytes,
+                            "tokensSaved": tokens_saved_from_bytes(r.returned_bytes, r.avoided_bytes)
+                        }));
+                    } else {
+                        println!("{}", redact::sanitize_output(&r.text));
+                    }
+                    0
+                }
+                Err(e) => emit_error(f.json, 1, &e),
+            }
+        }
+        "diff-context" => {
+            let f = match Flags::parse(
+                rest,
+                &["workspace", "session", "base", "max-tokens"],
+                &["staged"],
+            ) {
+                Ok(f) => f,
+                Err(e) => return emit_error(json_hint, 2, &e),
+            };
+            if let Some(w) = f.get("workspace") {
+                if let Err(e) = validate_path_arg(w) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            if let Some(s) = f.get("session") {
+                if let Err(e) = validate_session_id(s) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            let base = f.get("base");
+            if let Some(b) = base {
+                if b.trim().is_empty() || b.trim().starts_with('-') || b.chars().any(char::is_control) {
+                    return emit_error(f.json, 2, "invalid --base ref");
+                }
+            }
+            let staged = f.has("staged");
+            let max_tokens = match f.usize_opt("max-tokens") {
+                Ok(v) => v.unwrap_or(DEFAULT_MAX_TOKENS).clamp(200, 16_000),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let ws = f.workspace();
+            let ws_str = workspace_key(ws.as_deref());
+            let session = f.get("session").unwrap_or("");
+            let started = std::time::Instant::now();
+            match query_diff_context(base, staged, max_tokens, ws.as_deref()) {
+                Ok(r) => {
+                    telemetry::record_query_detailed(
+                        session,
+                        "cli",
+                        &ws_str,
+                        "code_diff_context",
+                        r.returned_bytes,
+                        r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
+                        None,
+                    );
+                    if f.json {
+                        print_json(&json!({
+                            "ok": true,
+                            "staged": staged,
+                            "base": base,
+                            "maxTokens": max_tokens,
                             "workspace": ws_str,
                             "text": r.text,
                             "returnedBytes": r.returned_bytes,
@@ -931,14 +1290,17 @@ pub fn run(args: &[String]) -> i32 {
             let ws = f.workspace();
             let ws_str = workspace_key(ws.as_deref());
             let session = f.get("session").unwrap_or("");
+            let started = std::time::Instant::now();
             match query_impact(sym, depth, limit, ws.as_deref()) {
                 Ok(r) => {
-                    telemetry::record_query(
+                    telemetry::record_query_detailed(
                         session,
                         "cli",
                         &ws_str,
+                        "code_impact",
                         r.returned_bytes,
                         r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
                         None,
                     );
                     if f.json {
@@ -994,14 +1356,17 @@ pub fn run(args: &[String]) -> i32 {
             let ws = f.workspace();
             let ws_str = workspace_key(ws.as_deref());
             let session = f.get("session").unwrap_or("");
+            let started = std::time::Instant::now();
             match query_trace(src, dst, max_hops, ws.as_deref()) {
                 Ok(r) => {
-                    telemetry::record_query(
+                    telemetry::record_query_detailed(
                         session,
                         "cli",
                         &ws_str,
+                        "code_trace",
                         r.returned_bytes,
                         r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
                         None,
                     );
                     if f.json {

@@ -1210,7 +1210,7 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
                 serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
             ],
         );
-        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 7);
         assert_eq!(blocked[2]["result"]["isError"], true);
 
         // Enable, opt-in project & session, and exercise all CLI commands.
@@ -1229,6 +1229,12 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
 
         let exp = run_json(&["code-graph", "explore", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
         assert!(exp["text"].as_str().unwrap().contains("helper_calc"));
+        let exp_out = run_json(&["code-graph", "explore", "helper_calc", "--mode", "outline", "--max-tokens", "800", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert_eq!(exp_out["mode"], "outline");
+        assert!(exp_out["text"].as_str().unwrap().contains("helper_calc"));
+        let outl = run_json(&["code-graph", "outline", "src/main.rs", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(outl["text"].as_str().unwrap().contains("Outline ["));
+        assert!(outl["text"].as_str().unwrap().contains("helper_calc"));
         let slc = run_json(&["code-graph", "slice", "src/main.rs:L1-L3", "--workspace", repo_s, "--session", &sess_id, "--json"]);
         assert!(slc["text"].as_str().unwrap().contains("helper_calc"));
         let imp = run_json(&["code-graph", "impact", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
@@ -1246,6 +1252,18 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
         assert_eq!(s1["badgeColor"], "green");
         let stats = run_json(&["code-graph", "stats", "--json"]);
         assert!(stats["totals"]["queries"].as_u64().unwrap() >= 4);
+        assert_eq!(stats["windowDays"], 30);
+        assert_eq!(stats["daily"].as_array().unwrap().len(), 30);
+        assert!(stats["totals"].get("estUsdSaved").is_some());
+        assert!(stats["totals"].get("contextWindowsSaved").is_some());
+        assert!(stats["totals"].get("compressionRatio").is_some());
+        assert!(!stats["byHarness"].as_array().unwrap().is_empty());
+        assert!(stats["byTool"].as_array().unwrap().len() >= 4);
+        let stats7 = run_json(&["code-graph", "stats", "--days", "7", "--json"]);
+        assert_eq!(stats7["windowDays"], 7);
+        assert_eq!(stats7["daily"].as_array().unwrap().len(), 7);
+        let stats_all = run_json(&["code-graph", "stats", "--days", "all", "--json"]);
+        assert!(stats_all["windowDays"].is_null());
 
         // Standalone `code-graph serve` succeeds when enabled + opted in.
         let allowed = send_stdio(

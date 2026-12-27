@@ -1,11 +1,106 @@
-//! FTS5-backed explore, slice, impact, trace, and status queries with token-savings estimates.
+//! FTS5-backed explore, slice, outline, impact, trace, diff-context, and status queries
+//! with AND→OR ranking, path/repo/kind filtering, session-level deduplication, long-line
+//! truncation, hard token budgets, and token-savings estimates.
 use super::db::{open_db, sync_if_needed};
 use super::workspaces::resolve_workspace;
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::collections::{HashSet, VecDeque};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
+use std::process::Command;
+
+pub const DEFAULT_MAX_TOKENS: usize = 2500;
+const MAX_LINE_CHARS: usize = 240;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExploreMode {
+    #[default]
+    Full,
+    Outline,
+}
+
+impl ExploreMode {
+    pub fn parse(raw: &str) -> Result<Self, &'static str> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "full" => Ok(Self::Full),
+            "outline" | "compact" => Ok(Self::Outline),
+            _ => Err("mode must be 'full' or 'outline'"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ExploreOptions<'a> {
+    pub budget_lines: usize,
+    pub max_tokens: usize,
+    pub mode: ExploreMode,
+    pub path_filter: Option<&'a str>,
+    pub repo_filter: Option<&'a str>,
+    pub kind_filter: Option<&'a str>,
+}
+
+impl<'a> Default for ExploreOptions<'a> {
+    fn default() -> Self {
+        Self {
+            budget_lines: 160,
+            max_tokens: DEFAULT_MAX_TOKENS,
+            mode: ExploreMode::Full,
+            path_filter: None,
+            repo_filter: None,
+            kind_filter: None,
+        }
+    }
+}
+
+impl<'a> ExploreOptions<'a> {
+    pub fn with_budget(budget_lines: usize) -> Self {
+        Self {
+            budget_lines,
+            ..Default::default()
+        }
+    }
+}
+
+/// Stateful per-session cache of source slices already returned unchanged to the agent.
+#[derive(Clone, Debug, Default)]
+pub struct SessionSliceCache {
+    entries: HashMap<String, Vec<(usize, usize, i64)>>,
+}
+
+impl SessionSliceCache {
+    pub fn is_covered(
+        &self,
+        file_path: &str,
+        start_line: usize,
+        end_line: usize,
+        mtime_ns: i64,
+    ) -> bool {
+        self.entries.get(file_path).is_some_and(|ranges| {
+            ranges
+                .iter()
+                .any(|&(cs, ce, cm)| cm == mtime_ns && cs <= start_line && ce >= end_line)
+        })
+    }
+
+    pub fn record(&mut self, file_path: &str, start_line: usize, end_line: usize, mtime_ns: i64) {
+        let vec = self.entries.entry(file_path.to_string()).or_default();
+        if let Some(existing) = vec
+            .iter_mut()
+            .find(|(cs, ce, cm)| *cm == mtime_ns && *cs <= start_line && *ce >= end_line)
+        {
+            let _ = existing;
+            return;
+        }
+        vec.retain(|(cs, ce, cm)| !(*cm == mtime_ns && start_line <= *cs && end_line >= *ce));
+        vec.push((start_line, end_line, mtime_ns));
+        if vec.len() > 64 {
+            let drain = vec.len() - 64;
+            vec.drain(..drain);
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct QueryResult {
@@ -26,14 +121,17 @@ impl QueryResult {
     }
 }
 
+#[derive(Clone, Debug)]
 struct SymRow {
     file_path: String,
     repo: String,
     rel_path: String,
     qual_name: String,
     kind: String,
+    signature: String,
     start_line: usize,
     end_line: usize,
+    mtime_ns: i64,
 }
 
 fn read_lines(path: &str) -> (Vec<String>, usize) {
@@ -47,36 +145,118 @@ fn read_lines(path: &str) -> (Vec<String>, usize) {
     }
 }
 
+fn display_rel<'a>(repo: &str, rel_path: &'a str) -> &'a str {
+    let prefix = format!("{repo}:");
+    rel_path.strip_prefix(&prefix).unwrap_or(rel_path)
+}
+
+fn truncate_line(line: &str) -> Cow<'_, str> {
+    let total = line.chars().count();
+    if total <= MAX_LINE_CHARS {
+        Cow::Borrowed(line)
+    } else {
+        let mut s: String = line.chars().take(MAX_LINE_CHARS).collect();
+        s.push_str(&format!("…[+{} chars]", total - MAX_LINE_CHARS));
+        Cow::Owned(s)
+    }
+}
+
+fn overlap_covered(covered: &[(usize, usize)], s: usize, e: usize) -> bool {
+    let span = e.saturating_sub(s) + 1;
+    if span == 0 {
+        return true;
+    }
+    covered.iter().any(|&(cs, ce)| {
+        let os = s.max(cs);
+        let oe = e.min(ce);
+        if oe < os {
+            false
+        } else {
+            let ov = oe - os + 1;
+            ov * 100 >= span * 85
+        }
+    })
+}
+
+fn symbol_refs(conn: &Connection, file_path: &str, qual_name: &str, limit: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT DISTINCT target_name, target_member FROM edges
+         WHERE caller_file = ?1 AND caller_symbol = ?2 LIMIT ?3",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![file_path, qual_name, limit as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            out.extend(rows.flatten().map(|(t, m)| {
+                if m.is_empty() {
+                    t
+                } else {
+                    format!("{t}.{m}")
+                }
+            }));
+        }
+    }
+    out
+}
+
+fn format_outline_entry(conn: &Connection, row: &SymRow) -> String {
+    let disp = display_rel(&row.repo, &row.rel_path);
+    let sig: String = row.signature.trim().chars().take(72).collect();
+    let refs = symbol_refs(conn, &row.file_path, &row.qual_name, 5);
+    let refs_part = if refs.is_empty() {
+        String::new()
+    } else {
+        format!(" -> {}", refs.join(", "))
+    };
+    if sig.is_empty() {
+        format!(
+            "{disp}:L{}-L{} [{}] {}{refs_part}",
+            row.start_line, row.end_line, row.kind, row.qual_name
+        )
+    } else {
+        format!(
+            "{disp}:L{}-L{} [{}] {}  {sig}{refs_part}",
+            row.start_line, row.end_line, row.kind, row.qual_name
+        )
+    }
+}
+
 fn format_slice(
     conn: &Connection,
     row: &SymRow,
     context_lines: usize,
     max_lines: usize,
-) -> (String, usize, usize) {
+) -> (String, usize, usize, usize, usize) {
     let (lines, full_bytes) = read_lines(&row.file_path);
+    let disp = display_rel(&row.repo, &row.rel_path);
     if lines.is_empty() {
         return (
-            format!("=== [{}] {} (unreadable) ===", row.repo, row.rel_path),
+            format!("=== [{}] {disp} (unreadable) ===", row.repo),
             1,
             full_bytes,
+            row.start_line,
+            row.end_line,
         );
     }
     let s = row.start_line.saturating_sub(context_lines).max(1);
     let e = (row.end_line + context_lines).min(lines.len());
     let span = e.saturating_sub(s) + 1;
     let mut out = vec![format!(
-        "=== [{}] {}:L{}-L{} ({}L) · {} [{}] ===",
-        row.repo, row.rel_path, s, e, span, row.qual_name, row.kind
+        "=== [{}] {disp}:L{s}-L{e} ({span}L) · {} [{}] ===",
+        row.repo, row.qual_name, row.kind
     )];
     if span > max_lines {
         out.push(format!(
-            "(truncated: {span}L > max_lines={max_lines}; slice a specific symbol below)"
+            "(truncated: {span}L > max_lines={max_lines}; slice a narrower range/symbol below)"
         ));
+        let mut nested = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT name, kind, start_line, end_line, signature FROM symbols
-             WHERE file_path = ?1 ORDER BY start_line LIMIT 40",
+             WHERE file_path = ?1 AND end_line >= ?2 AND start_line <= ?3
+               AND NOT (start_line = ?2 AND end_line = ?3)
+             ORDER BY start_line LIMIT 25",
         ) {
-            if let Ok(rows) = stmt.query_map(params![row.file_path], |r| {
+            if let Ok(rows) = stmt.query_map(params![row.file_path, s as i64, e as i64], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -85,112 +265,300 @@ fn format_slice(
                     r.get::<_, String>(4)?,
                 ))
             }) {
-                for ch in rows.flatten() {
-                    let sig: String = ch.4.chars().take(80).collect();
-                    out.push(format!("  L{:4}-L{:<4} [{}] {}  {}", ch.2, ch.3, ch.1, ch.0, sig));
+                nested.extend(rows.flatten());
+            }
+        }
+        if !nested.is_empty() {
+            for ch in nested {
+                let sig: String = ch.4.chars().take(72).collect();
+                out.push(format!("  L{}-L{} [{}] {}  {sig}", ch.2, ch.3, ch.1, ch.0));
+            }
+        } else {
+            let head_n = (max_lines / 2).max(6).min(span);
+            let tail_n = (max_lines / 4).max(3).min(span.saturating_sub(head_n));
+            for ln in s..(s + head_n) {
+                out.push(format!("{ln}|{}", truncate_line(&lines[ln - 1])));
+            }
+            let omitted = span.saturating_sub(head_n + tail_n);
+            if omitted > 0 {
+                out.push(format!("  ... ({omitted} lines omitted) ..."));
+            }
+            if tail_n > 0 {
+                for ln in (e - tail_n + 1)..=e {
+                    out.push(format!("{ln}|{}", truncate_line(&lines[ln - 1])));
                 }
             }
         }
         let n = out.len();
-        return (out.join("\n"), n, full_bytes);
+        return (out.join("\n"), n, full_bytes, s, e);
     }
+    let mut prev_blank = false;
     for ln in s..=e {
-        out.push(format!("{ln:4} | {}", lines[ln - 1]));
-    }
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT DISTINCT target_name, target_member FROM edges
-         WHERE caller_file = ?1 AND caller_symbol = ?2 LIMIT 8",
-    ) {
-        if let Ok(rows) = stmt.query_map(params![row.file_path, row.qual_name], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        }) {
-            let refs: Vec<String> = rows
-                .flatten()
-                .map(|(t, m)| if m.is_empty() { t } else { format!("{t}.{m}") })
-                .collect();
-            if !refs.is_empty() {
-                out.push(format!("  -> refs: {}", refs.join(", ")));
+        let raw = &lines[ln - 1];
+        if raw.trim().is_empty() {
+            if prev_blank {
+                continue;
             }
+            prev_blank = true;
+            out.push(format!("{ln}|"));
+        } else {
+            prev_blank = false;
+            out.push(format!("{ln}|{}", truncate_line(raw)));
         }
     }
+    let refs = symbol_refs(conn, &row.file_path, &row.qual_name, 8);
+    if !refs.is_empty() {
+        out.push(format!("  -> refs: {}", refs.join(", ")));
+    }
     let n = out.len();
-    (out.join("\n"), n, full_bytes)
+    (out.join("\n"), n, full_bytes, s, e)
 }
 
-fn sanitize_fts_terms(query: &str) -> Vec<String> {
+fn is_source_ext_hint(tok: &str) -> bool {
+    const EXTS: &[&str] = &[
+        ".rs", ".gd", ".gdshader", ".tscn", ".cs", ".shader", ".hlsl", ".h", ".hpp", ".c", ".cpp",
+        ".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".go", ".java", ".kt", ".swift", ".php",
+        ".rb", ".lua", ".qml", ".wgsl", ".glsl", ".md",
+    ];
+    let lc = tok.to_ascii_lowercase();
+    EXTS.iter().any(|e| lc.ends_with(e))
+}
+
+fn split_query_terms(query: &str) -> (Vec<String>, Vec<String>) {
     let stop = [
         "the", "and", "for", "how", "does", "work", "what", "where", "when", "with", "from",
         "into", "this", "that", "about", "find", "show", "code", "file",
     ];
-    query
-        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '/')
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| s.len() >= 2 && !stop.contains(&s.as_str()))
-        .take(8)
-        .collect()
+    let mut path_hints = Vec::new();
+    let mut fts_terms = Vec::new();
+    for raw in query.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}')) {
+        let tok = raw.trim().trim_matches(|c: char| matches!(c, '"' | '\'' | '`'));
+        if tok.is_empty() {
+            continue;
+        }
+        if tok.contains('/') || is_source_ext_hint(tok) {
+            if !tok.contains("://") && !tok.starts_with("/api/v") {
+                path_hints.push(tok.trim_start_matches("./").to_string());
+                if let Some(stem) = tok.rsplit('/').next() {
+                    let stem = stem.split('.').next().unwrap_or(stem);
+                    if stem.len() >= 2 {
+                        let lc = stem.to_ascii_lowercase();
+                        if !stop.contains(&lc.as_str()) && !fts_terms.contains(&lc) {
+                            fts_terms.push(lc);
+                        }
+                    }
+                }
+                continue;
+            }
+        }
+        for part in tok.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            let lc = part.trim().to_ascii_lowercase();
+            if lc.len() >= 2 && !stop.contains(&lc.as_str()) && !fts_terms.contains(&lc) {
+                fts_terms.push(lc);
+            }
+        }
+    }
+    fts_terms.truncate(8);
+    path_hints.truncate(4);
+    (path_hints, fts_terms)
 }
 
-pub fn query_explore(
+fn is_test_candidate(rel_path: &str, qual_name: &str) -> bool {
+    let rel = rel_path.to_ascii_lowercase();
+    let qn = qual_name.to_ascii_lowercase();
+    rel.starts_with("tests/")
+        || rel.contains("/tests/")
+        || rel.contains("_test.")
+        || rel.contains(".test.")
+        || rel.contains(".spec.")
+        || qn.contains("::tests::")
+        || qn.starts_with("test_")
+}
+
+fn query_wants_tests(query_lc: &str) -> bool {
+    query_lc.contains("test")
+        || query_lc.contains("spec")
+        || query_lc.contains("mock")
+        || query_lc.contains("fixture")
+}
+
+fn query_wants_docs_or_other_repo(query_lc: &str) -> bool {
+    query_lc.contains("doc")
+        || query_lc.contains("readme")
+        || query_lc.contains("android")
+        || query_lc.contains("ios")
+        || query_lc.contains("kotlin")
+        || query_lc.contains("swift")
+        || query_lc.contains("plan")
+        || query_lc.contains(".md")
+}
+
+fn matches_filters(row: &SymRow, opts: &ExploreOptions<'_>) -> bool {
+    if let Some(rf) = opts.repo_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        if !row.repo.eq_ignore_ascii_case(rf) {
+            return false;
+        }
+    }
+    if let Some(kf) = opts.kind_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        if !row.kind.to_ascii_lowercase().contains(&kf.to_ascii_lowercase()) {
+            return false;
+        }
+    }
+    if let Some(pf) = opts.path_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        let pf_lc = pf.to_ascii_lowercase();
+        let disp_lc = display_rel(&row.repo, &row.rel_path).to_ascii_lowercase();
+        if !disp_lc.contains(&pf_lc) && !row.rel_path.to_ascii_lowercase().contains(&pf_lc) {
+            return false;
+        }
+    }
+    true
+}
+
+fn query_explore_inner(
     query: &str,
-    budget_lines: usize,
+    opts: &ExploreOptions<'_>,
     workspace: Option<&Path>,
+    mut cache: Option<&mut SessionSliceCache>,
 ) -> Result<QueryResult, String> {
     let ws = resolve_workspace(workspace);
     let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
     let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
 
-    let terms = sanitize_fts_terms(query);
+    let (path_hints, terms) = split_query_terms(query);
+    let query_lc = query.to_ascii_lowercase();
+    let wants_tests = query_wants_tests(&query_lc);
+    let wants_docs = query_wants_docs_or_other_repo(&query_lc);
+    let has_scope_filter = opts.repo_filter.is_some_and(|s| !s.trim().is_empty())
+        || opts.path_filter.is_some_and(|s| !s.trim().is_empty());
+    let primary_repo = ws.roots.first().map(|r| r.repo.as_str()).unwrap_or("");
+
     let mut scored: Vec<(i32, SymRow)> = Vec::new();
     let mut seen_keys = HashSet::new();
+    let push_hit = |scored: &mut Vec<(i32, SymRow)>,
+                    seen_keys: &mut HashSet<(String, usize)>,
+                    base_score: i32,
+                    row: SymRow| {
+        if !matches_filters(&row, opts) {
+            return;
+        }
+        let key = (row.file_path.clone(), row.start_line);
+        if !seen_keys.insert(key) {
+            return;
+        }
+        let mut score = base_score;
+        if !primary_repo.is_empty() && !has_scope_filter && !wants_docs {
+            if row.repo == primary_repo {
+                score += 30;
+            } else {
+                score -= 35;
+            }
+        }
+        if !wants_tests && is_test_candidate(&row.rel_path, &row.qual_name) {
+            score -= 45;
+        }
+        if !wants_docs && (row.rel_path.ends_with(".md") || row.kind == "doc_section") {
+            score -= 25;
+        }
+        scored.push((score, row));
+    };
 
-    // 1. Fast FTS5 match first
-    if !terms.is_empty() {
-        let fts_q = terms
+    let sym_select = "SELECT s.file_path, s.repo, s.rel_path, s.qual_name, s.kind, s.signature, s.start_line, s.end_line, COALESCE(f.mtime_ns, 0)";
+    let row_mapper = |r: &rusqlite::Row<'_>| -> rusqlite::Result<SymRow> {
+        Ok(SymRow {
+            file_path: r.get(0)?,
+            repo: r.get(1)?,
+            rel_path: r.get(2)?,
+            qual_name: r.get(3)?,
+            kind: r.get(4)?,
+            signature: r.get(5)?,
+            start_line: r.get::<_, i64>(6)?.max(1) as usize,
+            end_line: r.get::<_, i64>(7)?.max(1) as usize,
+            mtime_ns: r.get::<_, i64>(8)?,
+        })
+    };
+
+    // Phase 1: AND FTS5 match (strict high-precision)
+    if terms.len() >= 2 {
+        let fts_and = terms
             .iter()
-            .filter(|t| !t.contains('/'))
             .map(|t| format!("\"{t}\"*"))
             .collect::<Vec<_>>()
-            .join(" OR ");
-        if !fts_q.is_empty() {
-            if let Ok(mut stmt) = conn.prepare(
-                "SELECT s.file_path, s.repo, s.rel_path, s.qual_name, s.kind, s.start_line, s.end_line,
-                        bm25(symbols_fts, 4.0, 3.0, 2.0, 1.0) AS score
-                 FROM symbols_fts
-                 JOIN symbols s ON s.id = symbols_fts.rowid
-                 WHERE symbols_fts MATCH ?1
-                 ORDER BY score
-                 LIMIT 60",
-            ) {
-                if let Ok(rows) = stmt.query_map(params![fts_q], |r| {
-                    Ok((
-                        r.get::<_, f64>(7)?,
-                        SymRow {
-                            file_path: r.get(0)?,
-                            repo: r.get(1)?,
-                            rel_path: r.get(2)?,
-                            qual_name: r.get(3)?,
-                            kind: r.get(4)?,
-                            start_line: r.get::<_, i64>(5)?.max(1) as usize,
-                            end_line: r.get::<_, i64>(6)?.max(1) as usize,
-                        },
-                    ))
-                }) {
-                    for (rank_idx, item) in rows.flatten().enumerate() {
-                        let key = (item.1.file_path.clone(), item.1.start_line);
-                        if seen_keys.insert(key) {
-                            scored.push((100 - rank_idx as i32, item.1));
-                        }
-                    }
+            .join(" AND ");
+        let sql = format!(
+            "{sym_select}, bm25(symbols_fts, 4.0, 3.0, 2.0, 1.0) AS score
+             FROM symbols_fts
+             JOIN symbols s ON s.id = symbols_fts.rowid
+             LEFT JOIN files f ON f.path = s.file_path
+             WHERE symbols_fts MATCH ?1
+             ORDER BY score LIMIT 40"
+        );
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) = stmt.query_map(params![fts_and], |r| Ok((r.get::<_, f64>(9)?, row_mapper(r)?))) {
+                for (rank_idx, item) in rows.flatten().enumerate() {
+                    push_hit(&mut scored, &mut seen_keys, 140 - rank_idx as i32, item.1);
                 }
             }
         }
     }
 
-    // 2. Fallback / route edge lookup if query contains `/api/v`
+    // Phase 2: Path hint & explicit path_filter matching
+    let mut path_queries: Vec<String> = path_hints.clone();
+    if let Some(pf) = opts.path_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        path_queries.push(pf.to_string());
+    }
+    for ph in path_queries {
+        let like = format!("%{ph}%");
+        let sql = format!(
+            "{sym_select}
+             FROM symbols s
+             LEFT JOIN files f ON f.path = s.file_path
+             WHERE s.rel_path LIKE ?1
+             ORDER BY s.start_line ASC LIMIT 40"
+        );
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) = stmt.query_map(params![like], row_mapper) {
+                for row in rows.flatten() {
+                    push_hit(&mut scored, &mut seen_keys, 125, row);
+                }
+            }
+        }
+    }
+
+    // Phase 3: OR FTS5 fallback with matched-term coverage bonus
+    if scored.len() < 8 && !terms.is_empty() {
+        let fts_or = terms
+            .iter()
+            .map(|t| format!("\"{t}\"*"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let sql = format!(
+            "{sym_select}, bm25(symbols_fts, 4.0, 3.0, 2.0, 1.0) AS score
+             FROM symbols_fts
+             JOIN symbols s ON s.id = symbols_fts.rowid
+             LEFT JOIN files f ON f.path = s.file_path
+             WHERE symbols_fts MATCH ?1
+             ORDER BY score LIMIT 60"
+        );
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) = stmt.query_map(params![fts_or], |r| Ok((r.get::<_, f64>(9)?, row_mapper(r)?))) {
+                for (rank_idx, item) in rows.flatten().enumerate() {
+                    let hay = format!(
+                        "{} {} {} {}",
+                        item.1.qual_name, item.1.rel_path, item.1.signature, item.1.kind
+                    )
+                    .to_ascii_lowercase();
+                    let matched = terms.iter().filter(|t| hay.contains(t.as_str())).count() as i32;
+                    push_hit(&mut scored, &mut seen_keys, 70 + matched * 20 - rank_idx as i32, item.1);
+                }
+            }
+        }
+    }
+
+    // Phase 4: HTTP route edge lookup
     if query.contains("/api/v") {
         let like = format!("%{}%", query.trim());
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT DISTINCT f.path, f.repo, f.rel_path, e.caller_symbol, e.kind, e.caller_line
+            "SELECT DISTINCT f.path, f.repo, f.rel_path, e.caller_symbol, e.kind, e.caller_line, COALESCE(f.mtime_ns, 0)
              FROM edges e JOIN files f ON f.path = e.caller_file
              WHERE e.target_name LIKE ?1 LIMIT 20",
         ) {
@@ -202,63 +570,158 @@ pub fn query_explore(
                     rel_path: r.get(2)?,
                     qual_name: r.get(3)?,
                     kind: r.get(4)?,
+                    signature: String::new(),
                     start_line: ln.saturating_sub(3).max(1),
                     end_line: ln + 12,
+                    mtime_ns: r.get(6)?,
                 })
             }) {
                 for row in rows.flatten() {
-                    let key = (row.file_path.clone(), row.start_line);
-                    if seen_keys.insert(key) {
-                        scored.push((120, row));
-                    }
+                    push_hit(&mut scored, &mut seen_keys, 130, row);
                 }
             }
         }
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let max_bytes = opts.max_tokens.saturating_mul(4).max(400);
+    let mode_tag = match opts.mode {
+        ExploreMode::Full => "full",
+        ExploreMode::Outline => "outline",
+    };
     let mut parts = vec![format!(
-        "Explore '{}' in '{}' ({}, budget={}L):",
-        query, ws.name, ws.profile, budget_lines
+        "Explore '{query}' in '{}' ({}, mode={mode_tag}, budget={}L/{}t):",
+        ws.name, ws.profile, opts.budget_lines, opts.max_tokens
     )];
-    let mut used = 1usize;
+    let mut used_lines = 1usize;
+    let mut used_bytes = parts[0].len();
     let mut avoided_bytes = 0usize;
     let mut seen_files = HashSet::new();
+    let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
 
-    for (_, row) in scored.into_iter().take(20) {
-        if used >= budget_lines {
+    for (_, row) in scored.into_iter().take(40) {
+        if used_lines >= opts.budget_lines || used_bytes >= max_bytes {
             break;
         }
-        let max_here = (budget_lines.saturating_sub(used)).clamp(14, 65);
-        let (block, lines_n, full_bytes) = format_slice(&conn, &row, 0, max_here);
-        if seen_files.insert(row.file_path.clone()) {
-            avoided_bytes += full_bytes;
+        let file_cov = covered_ranges.entry(row.file_path.clone()).or_default();
+        if overlap_covered(file_cov, row.start_line, row.end_line) {
+            continue;
         }
-        parts.push(block);
-        used += lines_n + 1;
+
+        match opts.mode {
+            ExploreMode::Outline => {
+                let entry = format_outline_entry(&conn, &row);
+                if used_bytes + entry.len() + 1 > max_bytes && parts.len() > 1 {
+                    break;
+                }
+                if seen_files.insert(row.file_path.clone()) {
+                    if let Ok(m) = fs::metadata(&row.file_path) {
+                        avoided_bytes += m.len() as usize;
+                    }
+                }
+                used_bytes += entry.len() + 1;
+                used_lines += 1;
+                file_cov.push((row.start_line, row.end_line));
+                parts.push(entry);
+            }
+            ExploreMode::Full => {
+                if let Some(c) = cache.as_deref() {
+                    if c.is_covered(&row.file_path, row.start_line, row.end_line, row.mtime_ns) {
+                        let disp = display_rel(&row.repo, &row.rel_path);
+                        let stub = format!(
+                            "=== [{}] {disp}:L{}-L{} · {} [{}] (unchanged; already sent in session — call code_slice to re-read) ===",
+                            row.repo, row.start_line, row.end_line, row.qual_name, row.kind
+                        );
+                        if seen_files.insert(row.file_path.clone()) {
+                            if let Ok(m) = fs::metadata(&row.file_path) {
+                                avoided_bytes += m.len() as usize;
+                            }
+                        }
+                        used_bytes += stub.len() + 2;
+                        used_lines += 1;
+                        file_cov.push((row.start_line, row.end_line));
+                        parts.push(stub);
+                        continue;
+                    }
+                }
+                let max_here = opts.budget_lines.saturating_sub(used_lines).clamp(14, 65);
+                let (block, lines_n, full_bytes, s, e) = format_slice(&conn, &row, 0, max_here);
+                if used_bytes + block.len() + 2 > max_bytes && parts.len() > 1 {
+                    // Fallback to a compact outline line if full block exceeds remaining token budget.
+                    let entry = format_outline_entry(&conn, &row);
+                    if used_bytes + entry.len() + 1 <= max_bytes {
+                        if seen_files.insert(row.file_path.clone()) {
+                            avoided_bytes += full_bytes;
+                        }
+                        used_bytes += entry.len() + 1;
+                        used_lines += 1;
+                        parts.push(entry);
+                        continue;
+                    }
+                    break;
+                }
+                if seen_files.insert(row.file_path.clone()) {
+                    avoided_bytes += full_bytes;
+                }
+                if let Some(c) = cache.as_deref_mut() {
+                    c.record(&row.file_path, s, e, row.mtime_ns);
+                }
+                file_cov.push((s, e));
+                used_bytes += block.len() + 2;
+                used_lines += lines_n + 1;
+                parts.push(block);
+            }
+        }
     }
 
     if parts.len() == 1 {
         parts.push("No matching symbols found.".into());
     }
-    Ok(QueryResult::from_text(parts.join("\n\n"), avoided_bytes))
+    let sep = if opts.mode == ExploreMode::Outline { "\n" } else { "\n\n" };
+    Ok(QueryResult::from_text(parts.join(sep), avoided_bytes))
 }
 
-pub fn query_slice(
+pub fn query_explore_with(
+    query: &str,
+    opts: &ExploreOptions<'_>,
+    workspace: Option<&Path>,
+    cache: Option<&mut SessionSliceCache>,
+) -> Result<QueryResult, String> {
+    query_explore_inner(query, opts, workspace, cache)
+}
+
+pub fn query_explore(
+    query: &str,
+    budget_lines: usize,
+    workspace: Option<&Path>,
+) -> Result<QueryResult, String> {
+    query_explore_inner(query, &ExploreOptions::with_budget(budget_lines), workspace, None)
+}
+
+pub fn query_slice_with(
     targets: &[String],
     max_lines: usize,
     context_lines: usize,
+    max_tokens: usize,
     workspace: Option<&Path>,
+    mut cache: Option<&mut SessionSliceCache>,
 ) -> Result<QueryResult, String> {
     let ws = resolve_workspace(workspace);
     let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
     let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
 
+    let max_bytes = max_tokens.saturating_mul(4).max(400);
     let mut out = Vec::new();
+    let mut used_bytes = 0usize;
     let mut avoided_bytes = 0usize;
     let mut seen_files = HashSet::new();
+    let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
 
     for target in targets {
+        if used_bytes >= max_bytes && !out.is_empty() {
+            out.push(format!("(stopped at max_tokens={max_tokens} budget)"));
+            break;
+        }
         let t = target.trim();
         // file:L1-L2 range syntax
         if let Some((file_part, range_part)) = t.split_once(':') {
@@ -268,28 +731,38 @@ pub fn query_slice(
                     e_str.trim_start_matches('L').parse::<usize>(),
                 ) {
                     let like = format!("%{}", file_part.trim());
-                    let file_row: Option<(String, String, String)> = conn
+                    let file_row: Option<(String, String, String, i64)> = conn
                         .query_row(
-                            "SELECT path, repo, rel_path FROM files WHERE rel_path = ?1 OR rel_path LIKE ?2 LIMIT 1",
+                            "SELECT path, repo, rel_path, COALESCE(mtime_ns, 0) FROM files WHERE rel_path = ?1 OR rel_path LIKE ?2 LIMIT 1",
                             params![file_part.trim(), like],
-                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                         )
                         .ok();
-                    if let Some((fp, repo, rel)) = file_row {
+                    if let Some((fp, repo, rel, mtime_ns)) = file_row {
                         let row = SymRow {
                             file_path: fp.clone(),
                             repo,
                             rel_path: rel,
                             qual_name: format!("range:L{s}-L{e}"),
                             kind: "range".into(),
+                            signature: String::new(),
                             start_line: s.max(1),
                             end_line: e.max(s),
+                            mtime_ns,
                         };
-                        let (block, _, full) = format_slice(&conn, &row, context_lines, max_lines);
-                        if seen_files.insert(fp) {
-                            avoided_bytes += full;
+                        let (block, _, full, rs, re) = format_slice(&conn, &row, context_lines, max_lines);
+                        let file_cov = covered_ranges.entry(fp.clone()).or_default();
+                        if !overlap_covered(file_cov, rs, re) {
+                            if seen_files.insert(fp.clone()) {
+                                avoided_bytes += full;
+                            }
+                            if let Some(c) = cache.as_deref_mut() {
+                                c.record(&fp, rs, re, mtime_ns);
+                            }
+                            file_cov.push((rs, re));
+                            used_bytes += block.len() + 2;
+                            out.push(block);
                         }
-                        out.push(block);
                         continue;
                     }
                 }
@@ -299,10 +772,11 @@ pub fn query_slice(
         let norm_like = format!("%{}%", t.replace("::", "."));
         let mut found = false;
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT file_path, repo, rel_path, qual_name, kind, start_line, end_line
-             FROM symbols
-             WHERE qual_name = ?1 OR name = ?1 OR qual_name LIKE ?2 OR rel_path LIKE ?2
-             ORDER BY CASE WHEN qual_name = ?1 THEN 0 WHEN name = ?1 THEN 1 ELSE 2 END
+            "SELECT s.file_path, s.repo, s.rel_path, s.qual_name, s.kind, s.signature, s.start_line, s.end_line, COALESCE(f.mtime_ns, 0)
+             FROM symbols s
+             LEFT JOIN files f ON f.path = s.file_path
+             WHERE s.qual_name = ?1 OR s.name = ?1 OR s.qual_name LIKE ?2 OR s.rel_path LIKE ?2
+             ORDER BY CASE WHEN s.qual_name = ?1 THEN 0 WHEN s.name = ?1 THEN 1 ELSE 2 END
              LIMIT 4",
         ) {
             if let Ok(rows) = stmt.query_map(params![t, norm_like], |r| {
@@ -312,17 +786,32 @@ pub fn query_slice(
                     rel_path: r.get(2)?,
                     qual_name: r.get(3)?,
                     kind: r.get(4)?,
-                    start_line: r.get::<_, i64>(5)?.max(1) as usize,
-                    end_line: r.get::<_, i64>(6)?.max(1) as usize,
+                    signature: r.get(5)?,
+                    start_line: r.get::<_, i64>(6)?.max(1) as usize,
+                    end_line: r.get::<_, i64>(7)?.max(1) as usize,
+                    mtime_ns: r.get(8)?,
                 })
             }) {
                 for row in rows.flatten() {
+                    if used_bytes >= max_bytes && !out.is_empty() {
+                        break;
+                    }
                     found = true;
                     let fp = row.file_path.clone();
-                    let (block, _, full) = format_slice(&conn, &row, context_lines, max_lines);
-                    if seen_files.insert(fp) {
+                    let mtime_ns = row.mtime_ns;
+                    let (block, _, full, rs, re) = format_slice(&conn, &row, context_lines, max_lines);
+                    let file_cov = covered_ranges.entry(fp.clone()).or_default();
+                    if overlap_covered(file_cov, rs, re) {
+                        continue;
+                    }
+                    if seen_files.insert(fp.clone()) {
                         avoided_bytes += full;
                     }
+                    if let Some(c) = cache.as_deref_mut() {
+                        c.record(&fp, rs, re, mtime_ns);
+                    }
+                    file_cov.push((rs, re));
+                    used_bytes += block.len() + 2;
                     out.push(block);
                 }
             }
@@ -333,6 +822,357 @@ pub fn query_slice(
     }
 
     Ok(QueryResult::from_text(out.join("\n\n"), avoided_bytes))
+}
+
+pub fn query_slice(
+    targets: &[String],
+    max_lines: usize,
+    context_lines: usize,
+    workspace: Option<&Path>,
+) -> Result<QueryResult, String> {
+    query_slice_with(targets, max_lines, context_lines, DEFAULT_MAX_TOKENS, workspace, None)
+}
+
+pub fn query_outline(
+    file_spec: &str,
+    max_symbols: usize,
+    workspace: Option<&Path>,
+) -> Result<QueryResult, String> {
+    let ws = resolve_workspace(workspace);
+    let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
+    let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
+
+    let spec = file_spec.trim().trim_start_matches("./");
+    if spec.is_empty() {
+        return Err("File path must be non-empty.".into());
+    }
+    let primary_repo = ws.roots.first().map(|r| r.repo.as_str()).unwrap_or("");
+    let suffix_like = format!("%/{spec}");
+    let any_like = format!("%{spec}%");
+    let file_row: Option<(String, String, String, i64, i64)> = conn
+        .query_row(
+            "SELECT path, repo, rel_path, line_count, size
+             FROM files
+             WHERE rel_path = ?1 OR rel_path LIKE ?2 OR rel_path LIKE ?3
+             ORDER BY
+                CASE WHEN rel_path = ?1 THEN 0 WHEN rel_path LIKE ?2 THEN 1 ELSE 2 END,
+                CASE WHEN repo = ?4 THEN 0 ELSE 1 END,
+                LENGTH(rel_path) ASC
+             LIMIT 1",
+            params![spec, suffix_like, any_like, primary_repo],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .ok();
+    let Some((fp, repo, rel_path, line_count, file_size)) = file_row else {
+        return Ok(QueryResult::from_text(
+            format!("Outline '{spec}': file not found in index."),
+            0,
+        ));
+    };
+
+    let limit = max_symbols.clamp(5, 250);
+    let mut syms = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT file_path, repo, rel_path, qual_name, kind, signature, start_line, end_line, 0
+         FROM symbols
+         WHERE file_path = ?1
+         ORDER BY start_line ASC
+         LIMIT ?2",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![fp, limit as i64], |r| {
+            Ok(SymRow {
+                file_path: r.get(0)?,
+                repo: r.get(1)?,
+                rel_path: r.get(2)?,
+                qual_name: r.get(3)?,
+                kind: r.get(4)?,
+                signature: r.get(5)?,
+                start_line: r.get::<_, i64>(6)?.max(1) as usize,
+                end_line: r.get::<_, i64>(7)?.max(1) as usize,
+                mtime_ns: 0,
+            })
+        }) {
+            syms.extend(rows.flatten());
+        }
+    }
+
+    let disp = display_rel(&repo, &rel_path);
+    let mut out = vec![format!(
+        "Outline [{repo}] {disp} ({line_count}L, {} symbols):",
+        syms.len()
+    )];
+    if syms.is_empty() {
+        out.push("  (no indexed symbols)".into());
+    } else {
+        for sym in &syms {
+            let sig: String = sym.signature.trim().chars().take(72).collect();
+            let refs = symbol_refs(&conn, &sym.file_path, &sym.qual_name, 5);
+            let refs_part = if refs.is_empty() {
+                String::new()
+            } else {
+                format!(" -> {}", refs.join(", "))
+            };
+            out.push(format!(
+                "  L{}-L{} [{}] {}  {sig}{refs_part}",
+                sym.start_line, sym.end_line, sym.kind, sym.qual_name
+            ));
+        }
+    }
+    Ok(QueryResult::from_text(out.join("\n"), file_size.max(0) as usize))
+}
+
+fn parse_unified_zero_diff(diff_text: &str) -> BTreeMap<String, Vec<(usize, usize)>> {
+    let mut map: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut cur_file: Option<String> = None;
+    for line in diff_text.lines() {
+        if let Some(rest) = line.strip_prefix("+++ ") {
+            let raw = rest.trim();
+            if raw.is_empty() || raw == "/dev/null" {
+                cur_file = None;
+            } else {
+                let clean = raw
+                    .strip_prefix("b/")
+                    .or_else(|| raw.strip_prefix("w/"))
+                    .or_else(|| raw.strip_prefix("i/"))
+                    .unwrap_or(raw);
+                cur_file = Some(clean.to_string());
+            }
+            continue;
+        }
+        if let Some(ref f) = cur_file {
+            if let Some(hunk) = line.strip_prefix("@@ ") {
+                if let Some(plus_part) = hunk.split_whitespace().find(|p| p.starts_with('+')) {
+                    let nums = &plus_part[1..];
+                    let (start_s, count_s) = nums.split_once(',').unwrap_or((nums, "1"));
+                    if let (Ok(start), Ok(count)) = (start_s.parse::<usize>(), count_s.parse::<usize>()) {
+                        let s = start.max(1);
+                        let e = s + count.max(1) - 1;
+                        map.entry(f.clone()).or_default().push((s, e));
+                    }
+                }
+            }
+        }
+    }
+    map
+}
+
+pub fn query_diff_context(
+    base: Option<&str>,
+    staged: bool,
+    max_tokens: usize,
+    workspace: Option<&Path>,
+) -> Result<QueryResult, String> {
+    if let Some(b) = base {
+        let trimmed = b.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 128
+            || trimmed.starts_with('-')
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err("Invalid git base ref.".into());
+        }
+    }
+    let ws = resolve_workspace(workspace);
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(&ws.git_root)
+        .args([
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+        ]);
+    if staged {
+        cmd.arg("--cached");
+    } else if let Some(b) = base.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.arg(b);
+    } else {
+        // Prefer diff vs HEAD when HEAD exists so both staged and unstaged edits appear.
+        let has_head = Command::new("git")
+            .arg("-C")
+            .arg(&ws.git_root)
+            .args(["rev-parse", "--verify", "HEAD"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if has_head {
+            cmd.arg("HEAD");
+        }
+    }
+    let output = cmd.output().map_err(|e| format!("Failed to run git diff: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("git diff failed: {}", stderr.trim()));
+    }
+    let diff_text = String::from_utf8_lossy(&output.stdout);
+    let changed = parse_unified_zero_diff(&diff_text);
+    if changed.is_empty() {
+        return Ok(QueryResult::from_text("No git diff changes found.".into(), 0));
+    }
+
+    let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
+    let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
+
+    let max_bytes = max_tokens.saturating_mul(4).max(400);
+    let mut parts = vec![format!(
+        "Diff context in '{}' ({} changed files, max_tokens={max_tokens}):",
+        ws.name,
+        changed.len()
+    )];
+    let mut used_bytes = parts[0].len();
+    let mut avoided_bytes = 0usize;
+    let mut seen_files = HashSet::new();
+    let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut modified_symbols: Vec<String> = Vec::new();
+
+    for (rel, ranges) in &changed {
+        if used_bytes >= max_bytes {
+            parts.push(format!("(stopped at max_tokens={max_tokens} budget)"));
+            break;
+        }
+        let suffix_like = format!("%/{rel}");
+        let file_row: Option<(String, String, String, i64)> = conn
+            .query_row(
+                "SELECT path, repo, rel_path, COALESCE(mtime_ns, 0) FROM files
+                 WHERE rel_path = ?1 OR rel_path LIKE ?2
+                 LIMIT 1",
+                params![rel, suffix_like],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .ok();
+        let Some((fp, repo, db_rel, mtime_ns)) = file_row else {
+            continue;
+        };
+
+        let mut matched_rows: Vec<SymRow> = Vec::new();
+        for &(hs, he) in ranges {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT file_path, repo, rel_path, qual_name, kind, signature, start_line, end_line, ?4
+                 FROM symbols
+                 WHERE file_path = ?1 AND end_line >= ?2 AND start_line <= ?3
+                 ORDER BY (end_line - start_line) ASC
+                 LIMIT 3",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![fp, hs as i64, he as i64, mtime_ns], |r| {
+                    Ok(SymRow {
+                        file_path: r.get(0)?,
+                        repo: r.get(1)?,
+                        rel_path: r.get(2)?,
+                        qual_name: r.get(3)?,
+                        kind: r.get(4)?,
+                        signature: r.get(5)?,
+                        start_line: r.get::<_, i64>(6)?.max(1) as usize,
+                        end_line: r.get::<_, i64>(7)?.max(1) as usize,
+                        mtime_ns: r.get(8)?,
+                    })
+                }) {
+                    matched_rows.extend(rows.flatten());
+                }
+            }
+        }
+        if matched_rows.is_empty() {
+            for &(hs, he) in ranges.iter().take(4) {
+                matched_rows.push(SymRow {
+                    file_path: fp.clone(),
+                    repo: repo.clone(),
+                    rel_path: db_rel.clone(),
+                    qual_name: format!("hunk:L{hs}-L{he}"),
+                    kind: "hunk".into(),
+                    signature: String::new(),
+                    start_line: hs.saturating_sub(3).max(1),
+                    end_line: he + 3,
+                    mtime_ns,
+                });
+            }
+        }
+
+        for row in matched_rows {
+            if used_bytes >= max_bytes {
+                break;
+            }
+            let file_cov = covered_ranges.entry(fp.clone()).or_default();
+            if overlap_covered(file_cov, row.start_line, row.end_line) {
+                continue;
+            }
+            let (block, _, full, rs, re) = format_slice(&conn, &row, 0, 80);
+            if used_bytes + block.len() + 2 > max_bytes && parts.len() > 1 {
+                let entry = format_outline_entry(&conn, &row);
+                if used_bytes + entry.len() + 1 <= max_bytes {
+                    used_bytes += entry.len() + 1;
+                    parts.push(entry);
+                }
+                continue;
+            }
+            if seen_files.insert(fp.clone()) {
+                avoided_bytes += full;
+            }
+            if row.kind != "hunk" && !modified_symbols.contains(&row.qual_name) {
+                modified_symbols.push(row.qual_name.clone());
+            }
+            file_cov.push((rs, re));
+            used_bytes += block.len() + 2;
+            parts.push(block);
+        }
+    }
+
+    // Direct 1-hop callers of modified symbols
+    if !modified_symbols.is_empty() && used_bytes < max_bytes {
+        let mut callers = Vec::new();
+        let mut seen_callers = HashSet::new();
+        for sym in modified_symbols.iter().take(12) {
+            let short = sym.rsplit(&['.', '/', ':'][..]).next().unwrap_or(sym);
+            if short.len() < 2 {
+                continue;
+            }
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT DISTINCT f.path, f.repo, f.rel_path, e.caller_symbol, e.caller_line, e.kind
+                 FROM edges e
+                 JOIN files f ON f.path = e.caller_file
+                 WHERE e.target_name = ?1 OR e.target_name = ?2 OR e.target_member = ?2
+                 LIMIT 8",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![sym, short], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, String>(5)?,
+                    ))
+                }) {
+                    for (cfp, crepo, crel, csym, cln, ckind) in rows.flatten() {
+                        let disp = display_rel(&crepo, &crel);
+                        let line = format!("  {disp}:L{cln}  {csym} ({ckind}) -> {short}");
+                        if seen_callers.insert(line.clone()) {
+                            if seen_files.insert(cfp.clone()) {
+                                if let Ok(m) = fs::metadata(&cfp) {
+                                    avoided_bytes += m.len() as usize;
+                                }
+                            }
+                            callers.push(line);
+                        }
+                    }
+                }
+            }
+        }
+        if !callers.is_empty() {
+            let mut sec = vec!["=== Direct Callers (hop=1) ===".to_string()];
+            for c in callers.into_iter().take(30) {
+                if used_bytes + c.len() + 1 > max_bytes {
+                    break;
+                }
+                used_bytes += c.len() + 1;
+                sec.push(c);
+            }
+            if sec.len() > 1 {
+                parts.push(sec.join("\n"));
+            }
+        }
+    }
+
+    Ok(QueryResult::from_text(parts.join("\n\n"), avoided_bytes))
 }
 
 pub fn query_impact(
@@ -577,4 +1417,124 @@ pub fn query_status(workspace: Option<&Path>, force_rebuild: bool) -> Result<Str
         out.push(format!("  {:<14}: {} files", r.repo, r.files));
     }
     Ok(out.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_truncation_and_overlap_dedup_and_diff_parser_work() {
+        let long_line = "x".repeat(MAX_LINE_CHARS + 120);
+        let t = truncate_line(&long_line);
+        assert!(t.contains("…[+120 chars]"));
+        assert!(t.len() < long_line.len());
+        assert_eq!(truncate_line("short"), "short");
+
+        assert_eq!(display_rel("desktop", "desktop:src/main.rs"), "src/main.rs");
+        assert_eq!(display_rel("desktop", "src/main.rs"), "src/main.rs");
+
+        assert!(overlap_covered(&[(10, 40)], 12, 38));
+        assert!(!overlap_covered(&[(10, 15)], 10, 40));
+
+        let mut cache = SessionSliceCache::default();
+        assert!(!cache.is_covered("/a.rs", 10, 20, 100));
+        cache.record("/a.rs", 1, 50, 100);
+        assert!(cache.is_covered("/a.rs", 10, 20, 100));
+        // Invalidated when mtime changes
+        assert!(!cache.is_covered("/a.rs", 10, 20, 101));
+
+        let diff = "\
+diff --git a/src/app.rs b/src/app.rs
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -10,0 +11,3 @@
++fn added() {}
+";
+        let parsed = parse_unified_zero_diff(diff);
+        assert_eq!(parsed.get("src/app.rs").unwrap(), &vec![(11, 13)]);
+    }
+
+    #[test]
+    fn explore_outline_path_filter_session_cache_and_diff_context_work() {
+        let tmp = std::env::temp_dir().join(format!("sd-cg-opt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let repo = tmp.join("repo");
+        fs::create_dir_all(repo.join("src/alpha")).unwrap();
+        fs::create_dir_all(repo.join("tests")).unwrap();
+        let long_const = format!("const HUGE: &str = \"{}\";\n", "a".repeat(600));
+        fs::write(
+            repo.join("src/alpha/engine.rs"),
+            format!(
+                "pub fn compute_price(x: i32) -> i32 {{\n    x * 2\n}}\n{long_const}pub fn run_billing() -> i32 {{\n    engine::compute_price(21)\n}}\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            repo.join("tests/engine_test.rs"),
+            "fn test_compute_price() {\n    let _ = compute_price(2);\n}\n",
+        )
+        .unwrap();
+        let _ = Command::new("git").args(["init", "-q"]).current_dir(&repo).status();
+        let _ = Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(&repo).status();
+        let _ = Command::new("git").args(["config", "user.name", "Test"]).current_dir(&repo).status();
+        let _ = Command::new("git").args(["add", "."]).current_dir(&repo).status();
+        let _ = Command::new("git").args(["commit", "-q", "-m", "init"]).current_dir(&repo).status();
+
+        // Point XDG_CACHE_HOME nowhere global — use a temp path via query helpers directly against repo
+        let mut cache = SessionSliceCache::default();
+        let opts = ExploreOptions {
+            budget_lines: 120,
+            max_tokens: 500,
+            mode: ExploreMode::Full,
+            path_filter: None,
+            repo_filter: None,
+            kind_filter: None,
+        };
+        let r1 = query_explore_with("src/alpha/engine.rs compute_price", &opts, Some(&repo), Some(&mut cache)).unwrap();
+        assert!(r1.text.contains("compute_price"));
+        // Main source should appear before test file
+        let idx_src = r1.text.find("src/alpha/engine.rs").unwrap();
+        if let Some(idx_test) = r1.text.find("tests/engine_test.rs") {
+            assert!(idx_src < idx_test);
+        }
+        // Long line is truncated
+        if r1.text.contains("HUGE") {
+            assert!(r1.text.contains("…[+"));
+        }
+        // Second call hits session cache
+        let r2 = query_explore_with("src/alpha/engine.rs compute_price", &opts, Some(&repo), Some(&mut cache)).unwrap();
+        assert!(r2.text.contains("already sent in session"));
+
+        // Outline mode is compact
+        let ro = query_explore_with(
+            "compute_price",
+            &ExploreOptions { mode: ExploreMode::Outline, ..opts.clone() },
+            Some(&repo),
+            None,
+        )
+        .unwrap();
+        assert!(ro.text.contains("mode=outline"));
+        assert!(ro.text.contains("compute_price"));
+
+        // Single-file outline
+        let fo = query_outline("engine.rs", 50, Some(&repo)).unwrap();
+        assert!(fo.text.contains("Outline ["));
+        assert!(fo.text.contains("compute_price"));
+        assert!(fo.text.contains("run_billing"));
+
+        // Flag injection rejected for diff-context base
+        assert!(query_diff_context(Some("--stat"), false, 1000, Some(&repo)).is_err());
+
+        // Modify compute_price (with changed byte length to avoid same-ms racy-git stat)
+        let updated = format!(
+            "pub fn compute_price(x: i32) -> i32 {{\n    x * 3 + 1\n}}\n{long_const}pub fn run_billing() -> i32 {{\n    compute_price(21)\n}}\n"
+        );
+        fs::write(repo.join("src/alpha/engine.rs"), updated).unwrap();
+        let dc = query_diff_context(None, false, 1500, Some(&repo)).unwrap();
+        assert!(dc.text.contains("compute_price"), "diff context:\n{}", dc.text);
+        assert!(dc.text.contains("run_billing"), "diff context callers:\n{}", dc.text);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

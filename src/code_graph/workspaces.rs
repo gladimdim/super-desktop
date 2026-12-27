@@ -614,6 +614,16 @@ pub fn walk_root_files(root: &ScanRoot) -> Vec<(PathBuf, String, String)> {
         if super::redact::is_sensitive_filename(fn_str) {
             continue;
         }
+        let fn_lc = fn_str.to_ascii_lowercase();
+        if fn_lc.ends_with(".min.js")
+            || fn_lc.ends_with(".min.mjs")
+            || fn_lc.ends_with(".bundle.js")
+        {
+            continue;
+        }
+        if entry.metadata().is_ok_and(|m| m.len() > 512 * 1024) {
+            continue;
+        }
         let ext = if root.include_unity_meta && fn_str.ends_with(".cs.meta") {
             ".cs.meta".to_string()
         } else {
