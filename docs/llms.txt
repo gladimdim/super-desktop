@@ -90,6 +90,16 @@ SUPER DESKTOP includes a Bring-Your-Own-Bot (`@BotFather`) local `telegram-bot` 
 - [Telegram bot setup & usage guide](https://superdesktop.dmytrogladkyi.com/telegram/)
 - [Telegram setup Markdown](https://github.com/gladimdim/super-desktop/blob/master/guides/TELEGRAM.md)
 
+## Code Graph MCP
+
+Built-in native Rust SQLite FTS5 code-indexing and graph-query engine inside SUPER DESKTOP — no Python, Node.js, Docker, background daemon, or cloud service. Supports 18+ languages and game engines (Rust, Godot, Unity C#/prefabs/scenes/HLSL, Unreal C++, TypeScript/JavaScript, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, Markdown) with incremental `(mtime_ns, size)` sync. Observed real-session savings: ~1.4M tokens saved (87% net reduction, up to 94% on large game repos) across 82 queries.
+
+- Quick setup: `super-desktop code-graph enable --wire --json` (or **Settings → Code Graph → Enable**), then toggle the `◈ ●` card badge (desktop or Android/iOS) or run `super-desktop code-graph project-auto <repo> on --json`.
+- Tools & CLI: 5 strictly read-only MCP tools (`code_explore`, `code_slice`, `code_impact`, `code_trace`, `code_status`), 15 `--json` CLI subcommands, standalone `code-graph serve` (JSONL + `Content-Length`, 4 MiB cap), and optional integration on `super-desktop mcp serve` (**Settings → MCP → Use Code Graph**).
+- Security & privacy: 100% local stdio with zero network egress, read-only MCP annotations, automatic redaction of API keys / AWS keys / PEM private keys / auth headers / URL credentials / Telegram tokens before SQLite storage and output, dotfile and key-file skipping, symlink refusal with `O_NOFOLLOW` and 2 MiB file caps, owner-only `0700`/`0600` fail-closed storage, ANSI/control-sequence sanitization, and certificate-pinned Protocol v3 auth for mobile toggles and totals.
+
+- [Code Graph MCP setup tutorial, live savings & security reference](https://superdesktop.dmytrogladkyi.com/codegraph/)
+
 ## ESP32-S3 client
 
 A 240×240 ESP32-S3 board on the same LAN bridge (port 8759, mDNS `_omarchy-harness._tcp`). First boot opens a `SUPER-DESKTOP-XXXX` Wi-Fi setup hotspot. Pairing shows a 12-character code that you type on the PC under Pair a TV. The board stores up to 4 PCs. Hold BOOT to speak a voice prompt; a spoken answer from the PC plays on the speaker when voice tools are installed there.
