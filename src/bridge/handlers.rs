@@ -560,6 +560,7 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
                     ("POST", "keys") => return handle_keys(stream, req, id),
                     ("POST", "editor-action") => return handle_editor_action(stream, req, id),
                     ("POST", "relaunch") => return handle_relaunch_harness(stream, req, id),
+                    ("POST", "code-graph") => return handle_harness_code_graph(stream, req, id),
                     _ => {}
                 }
             }
@@ -706,6 +707,8 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
             }
             reply_json(stream, 200, &crate::transcribe::status_json());
         }
+        ("GET", "/api/v1/code-graph") => handle_get_code_graph(stream, req),
+        ("POST", "/api/v1/code-graph") => handle_set_code_graph(stream, req),
         // Full document on connect, then on every change (1s poll).
         ("GET", "/api/v1/harnesses/stream") => {
             if !require_pairing(stream, &req.headers, Envelope::Status) {
@@ -719,6 +722,150 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
         }
         _ => reply_error(stream, 404, Envelope::Plain, "not found"),
     }
+}
+
+/// `GET /api/v1/code-graph` — global Code Graph status, auto-enabled projects, and totals.
+fn handle_get_code_graph(stream: &mut Connection, req: &Request) {
+    if !require_pairing(stream, &req.headers, Envelope::Plain) {
+        return;
+    }
+    let cfg = match super_desktop::code_graph::settings::load() {
+        Ok(c) => c,
+        Err(_) => return reply_error(stream, 500, Envelope::Plain, "settings_unavailable"),
+    };
+    reply_json(
+        stream,
+        200,
+        &serde_json::json!({
+            "enabled": cfg.enabled,
+            "autoProjects": cfg.auto_projects,
+            "totals": harness_list::code_graph_summary_json(&cfg),
+        }),
+    );
+}
+
+/// `POST /api/v1/code-graph` — toggle global Code Graph or per-project Auto-ON.
+fn handle_set_code_graph(stream: &mut Connection, req: &Request) {
+    if !require_pairing(stream, &req.headers, Envelope::Plain) {
+        return;
+    }
+    let Ok(body) = serde_json::from_str::<serde_json::Value>(&req.body) else {
+        return reply_error(stream, 400, Envelope::Plain, "bad_json");
+    };
+    let enabled = match body.get("enabled") {
+        None => None,
+        Some(v) => match v.as_bool() {
+            Some(b) => Some(b),
+            None => return reply_error(stream, 400, Envelope::Plain, "invalid_enabled"),
+        },
+    };
+    let wire = match body.get("wire") {
+        None => true,
+        Some(v) => match v.as_bool() {
+            Some(b) => b,
+            None => return reply_error(stream, 400, Envelope::Plain, "invalid_wire"),
+        },
+    };
+    let project_update = match body.get("project") {
+        None => None,
+        Some(v) => {
+            let Some(project) = v.as_str().map(str::trim).filter(|s| !s.is_empty() && !s.chars().any(|c| c.is_control())) else {
+                return reply_error(stream, 400, Envelope::Plain, "invalid_project");
+            };
+            let Some(auto_on) = body.get("autoOn").and_then(|x| x.as_bool()) else {
+                return reply_error(stream, 400, Envelope::Plain, "invalid_auto_on");
+            };
+            Some((project.to_string(), auto_on))
+        }
+    };
+    if enabled.is_none() && project_update.is_none() {
+        return reply_error(stream, 400, Envelope::Plain, "invalid_request");
+    }
+    let mut cfg = match super_desktop::code_graph::settings::load() {
+        Ok(c) => c,
+        Err(_) => return reply_error(stream, 500, Envelope::Plain, "settings_unavailable"),
+    };
+    if let Some(value) = enabled {
+        cfg.enabled = value;
+    }
+    if let Some((project, auto_on)) = &project_update {
+        cfg.set_project_auto(project, *auto_on);
+    }
+    if super_desktop::code_graph::settings::save(&cfg).is_err() {
+        return reply_error(stream, 500, Envelope::Plain, "settings_save_failed");
+    }
+    if enabled == Some(true) && wire {
+        let exe = super_desktop::code_graph::settings::executable();
+        let _ = super_desktop::code_graph::settings::wire_harnesses(&exe);
+        super_desktop::code_graph::settings::wire_global_rules();
+    }
+    harness_list::invalidate();
+    reply_json(
+        stream,
+        200,
+        &serde_json::json!({
+            "ok": true,
+            "enabled": cfg.enabled,
+            "autoProjects": cfg.auto_projects,
+            "totals": harness_list::code_graph_summary_json(&cfg),
+        }),
+    );
+}
+
+/// `POST /api/v1/harnesses/<id>/code-graph` — toggle per-harness Code Graph opt-in.
+fn handle_harness_code_graph(stream: &mut Connection, req: &Request, id: &str) {
+    if !require_pairing(stream, &req.headers, Envelope::Plain) {
+        return;
+    }
+    if !crate::tmux::is_owned_session(id) {
+        return reply_error(stream, 404, Envelope::Plain, "no_such_session");
+    }
+    let Ok(body) = serde_json::from_str::<serde_json::Value>(&req.body) else {
+        return reply_error(stream, 400, Envelope::Plain, "bad_json");
+    };
+    let Some(enabled) = body.get("enabled").and_then(|v| v.as_bool()) else {
+        return reply_error(stream, 400, Envelope::Plain, "invalid_enabled");
+    };
+    let cfg = match super_desktop::code_graph::settings::load() {
+        Ok(c) => c,
+        Err(_) => return reply_error(stream, 500, Envelope::Plain, "settings_unavailable"),
+    };
+    if !cfg.enabled {
+        return reply_error(stream, 409, Envelope::Plain, "code_graph_disabled");
+    }
+    let state = load_state();
+    let (agent_type, workspace_dir) = state
+        .terminals
+        .iter()
+        .find(|t| t.session_name == id)
+        .map(|t| (t.agent_type.clone(), t.workspace_dir.clone()))
+        .unwrap_or_else(|| ("shell".to_string(), None));
+    let project_dir = resolve_workspace_dir(workspace_dir.as_deref());
+    super_desktop::code_graph::telemetry::set_session_opt_in(id, &agent_type, &project_dir, enabled);
+    if enabled && !project_dir.is_empty() {
+        let _ = super_desktop::code_graph::settings::ensure_project_instructions(&project_dir);
+    }
+    harness_list::invalidate();
+    let st = super_desktop::code_graph::telemetry::session_state(id, &project_dir, &cfg);
+    let color = match st.color {
+        super_desktop::code_graph::telemetry::BadgeColor::Green => "green",
+        super_desktop::code_graph::telemetry::BadgeColor::Yellow => "yellow",
+        super_desktop::code_graph::telemetry::BadgeColor::Red => "red",
+    };
+    reply_json(
+        stream,
+        200,
+        &serde_json::json!({
+            "ok": true,
+            "id": id,
+            "enabled": cfg.enabled,
+            "optedIn": st.opted_in,
+            "color": color,
+            "queries": st.queries,
+            "tokensSaved": st.tokens_saved,
+            "lastError": st.last_error,
+        }),
+    );
 }
 
 /// Blocking serve loop for `super-desktop harness-bridge`.

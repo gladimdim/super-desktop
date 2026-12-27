@@ -858,3 +858,90 @@ for i,line in enumerate(sys.stdin,1):
     });
     assert_eq!(received(), "first\nsecond\n");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn code_graph_bridge_routes_enforce_auth_validation_and_toggle_state() {
+    use crate::test_isolation::{private_root, rerun_in_private_root};
+    const ROOT: &str = "SD_TEST_CG_BRIDGE_ROOT";
+    let Some((root, _server)) = private_root(ROOT) else {
+        return rerun_in_private_root(
+            "bridge::tests::code_graph_bridge_routes_enforce_auth_validation_and_toggle_state",
+            ROOT,
+            |_, _| {},
+        );
+    };
+    let token = paired_token();
+    let project = root.join("repo");
+    fs::create_dir_all(&project).unwrap();
+    let id = "sd_term_test_cg_bridge";
+    let _session = TmuxSession::start(id, &[], &["sleep", "60"]);
+    let mut state = crate::state::AppState::default();
+    state.terminals.push(serde_json::from_value(serde_json::json!({
+        "id": "cg",
+        "session_name": id,
+        "agent_type": "codex",
+        "command": "codex",
+        "workspace_dir": project.to_string_lossy(),
+        "x": 0,
+        "y": 0,
+        "created_at": 0.0
+    })).unwrap());
+    crate::state::save_state(&state);
+
+    // Unauthenticated requests are rejected with 401.
+    assert_eq!(preview_request("GET", "/api/v1/code-graph", None, "").0, 401);
+    assert_eq!(preview_request("POST", "/api/v1/code-graph", None, r#"{"enabled":true}"#).0, 401);
+    let session_path = format!("/api/v1/harnesses/{id}/code-graph");
+    assert_eq!(preview_request("POST", &session_path, None, r#"{"enabled":true}"#).0, 401);
+
+    // GET returns defaults when Code Graph is disabled.
+    let (code, body) = preview_request("GET", "/api/v1/code-graph", Some(token), "");
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["enabled"], false);
+    assert!(body["totals"].is_object(), "{body}");
+
+    // Bad JSON / missing fields are rejected.
+    assert_eq!(preview_request("POST", "/api/v1/code-graph", Some(token), "not-json").0, 400);
+    assert_eq!(preview_request("POST", "/api/v1/code-graph", Some(token), "{}").0, 400);
+    assert_eq!(preview_request("POST", &session_path, Some(token), "not-json").0, 400);
+    assert_eq!(preview_request("POST", &session_path, Some(token), "{}").0, 400);
+    assert_eq!(
+        preview_request("POST", "/api/v1/harnesses/not_owned_session/code-graph", Some(token), r#"{"enabled":true}"#).0,
+        404
+    );
+
+    // Per-harness toggle refuses while global Code Graph is disabled.
+    let (code, body) = preview_request("POST", &session_path, Some(token), r#"{"enabled":true}"#);
+    assert_eq!(code, 409, "{body}");
+    assert_eq!(body["error"], "code_graph_disabled");
+
+    // Enable globally (skip wiring harness config files in test).
+    let (code, body) = preview_request("POST", "/api/v1/code-graph", Some(token), r#"{"enabled":true,"wire":false}"#);
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["enabled"], true);
+
+    // Per-harness opt-in toggles on and off and persists to telemetry.
+    let (code, body) = preview_request("POST", &session_path, Some(token), r#"{"enabled":true}"#);
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["optedIn"], true);
+    assert_eq!(body["color"], "yellow");
+    let cfg = super_desktop::code_graph::settings::load().unwrap();
+    let st = super_desktop::code_graph::telemetry::session_state(id, project.to_str().unwrap(), &cfg);
+    assert!(st.opted_in);
+
+    let (code, body) = preview_request("POST", &session_path, Some(token), r#"{"enabled":false}"#);
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["optedIn"], false);
+    assert_eq!(body["color"], "red");
+    let st = super_desktop::code_graph::telemetry::session_state(id, project.to_str().unwrap(), &cfg);
+    assert!(!st.opted_in);
+
+    // Disable globally again.
+    let (code, body) = preview_request("POST", "/api/v1/code-graph", Some(token), r#"{"enabled":false,"wire":false}"#);
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["enabled"], false);
+}

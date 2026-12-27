@@ -22,6 +22,7 @@ type LauncherSessionMeta = (String, String, Option<String>, u8, Option<String>);
 /// The Android snapshot and its live stream share one document contract.
 /// One `state.json` read and one tmux inventory per document.
 fn harness_document() -> serde_json::Value {
+    let cg_cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
     let mut doc = serde_json::json!({
         "protocolVersion": PROTOCOL_VERSION,
         "timestamp": utc_now_iso(),
@@ -29,11 +30,49 @@ fn harness_document() -> serde_json::Value {
         "usage": crate::usage::launcher_usage(),
         "theme": theme_document(),
         "wake": super::wake::wake_document(),
+        "codeGraph": code_graph_summary_json(&cg_cfg),
     });
     if let Some(local_ai) = crate::local_ai::bridge_document() {
         doc["localAi"] = local_ai;
     }
     doc
+}
+
+pub(super) fn code_graph_summary_json(
+    cfg: &super_desktop::code_graph::settings::CodeGraphSettings,
+) -> serde_json::Value {
+    let totals = super_desktop::code_graph::telemetry::total_stats();
+    let reduction_pct =
+        super_desktop::code_graph::telemetry::reduction_pct(totals.tokens_saved, totals.avoided_tokens);
+    serde_json::json!({
+        "enabled": cfg.enabled,
+        "queries": totals.queries,
+        "tokensSaved": totals.tokens_saved,
+        "returnedTokens": totals.returned_tokens,
+        "avoidedTokens": totals.avoided_tokens,
+        "reductionPct": reduction_pct,
+        "lastQueryAt": totals.last_query_at,
+    })
+}
+
+pub(super) fn harness_code_graph_json(
+    session: &str,
+    project_dir: &str,
+    cfg: &super_desktop::code_graph::settings::CodeGraphSettings,
+) -> serde_json::Value {
+    let st = super_desktop::code_graph::telemetry::session_state(session, project_dir, cfg);
+    let color = match st.color {
+        super_desktop::code_graph::telemetry::BadgeColor::Green => "green",
+        super_desktop::code_graph::telemetry::BadgeColor::Yellow => "yellow",
+        super_desktop::code_graph::telemetry::BadgeColor::Red => "red",
+    };
+    serde_json::json!({
+        "optedIn": st.opted_in,
+        "color": color,
+        "queries": st.queries,
+        "tokensSaved": st.tokens_saved,
+        "lastError": st.last_error,
+    })
 }
 
 /// Pick the directory the launcher should describe. Harness rows show the
@@ -318,6 +357,14 @@ fn hub() -> &'static Hub {
     HUB.get_or_init(|| Hub { state: Mutex::new(HubState::default()), changed: Condvar::new() })
 }
 
+/// Mark the cached document stale so the next GET or stream cycle collects fresh state.
+pub(super) fn invalidate() {
+    let mut state = hub().state.lock().unwrap_or_else(|e| e.into_inner());
+    state.produced_at = None;
+    drop(state);
+    hub().changed.notify_all();
+}
+
 fn ensure_running(state: &mut HubState) {
     if state.running {
         return;
@@ -515,6 +562,7 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
     if let Some(snapshot) = snapshot {
         crate::tmux::retain_captures(snapshot);
     }
+    let cg_cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
     let mut out = vec![];
     for session in live_sessions(state, snapshot) {
         let (agent_type, cmd_fallback, persisted_sid, tag, workspace_dir) = meta
@@ -623,7 +671,7 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
         } else {
             status.cmd.clone()
         };
-        out.push(serde_json::json!({
+        let mut entry = serde_json::json!({
             "id": session,
             "agentType": agent_type,
             "agentName": agent_name,
@@ -650,7 +698,11 @@ pub(super) fn collect(state: &crate::state::AppState, snapshot: Option<&PaneSnap
             "tag": tag,
             "tagColor": tag_color(tag),
             "updatedAt": utc_now_iso(),
-        }));
+        });
+        if cg_cfg.enabled {
+            entry["codeGraph"] = harness_code_graph_json(&session, &directory, &cg_cfg);
+        }
+        out.push(entry);
     }
     out
 }
@@ -873,6 +925,42 @@ mod tests {
 
         let mut doc3 = doc2.clone();
         doc3["localAi"]["servers"][0]["tokSpeedLive"] = serde_json::json!(81.2);
+        assert_ne!(content_key(&doc1), content_key(&doc3));
+    }
+
+    #[test]
+    fn code_graph_helpers_and_content_changes() {
+        let cfg = super_desktop::code_graph::settings::CodeGraphSettings {
+            enabled: true,
+            auto_projects: std::collections::BTreeMap::new(),
+        };
+        let summary = code_graph_summary_json(&cfg);
+        assert_eq!(summary["enabled"], true);
+        for field in [
+            "queries",
+            "tokensSaved",
+            "returnedTokens",
+            "avoidedTokens",
+            "reductionPct",
+            "lastQueryAt",
+        ] {
+            assert!(summary.get(field).is_some(), "missing summary field {field}");
+        }
+
+        let item = harness_code_graph_json("sd_term_missing_cg", "/tmp/nonexistent-cg", &cfg);
+        for field in ["optedIn", "color", "queries", "tokensSaved", "lastError"] {
+            assert!(item.get(field).is_some(), "missing harness codeGraph field {field}");
+        }
+        assert_eq!(item["color"], "red");
+
+        let mut doc1 = document("2026-12-27T10:00:00Z", "IDLE");
+        doc1["codeGraph"] = serde_json::json!({"enabled": true, "tokensSaved": 100});
+        let mut doc2 = doc1.clone();
+        doc2["codeGraph"]["tokensSaved"] = serde_json::json!(250);
+        assert_ne!(content_key(&doc1), content_key(&doc2));
+
+        let mut doc3 = doc1.clone();
+        doc3["harnesses"][0]["codeGraph"] = serde_json::json!({"optedIn": true, "color": "green"});
         assert_ne!(content_key(&doc1), content_key(&doc3));
     }
 }
