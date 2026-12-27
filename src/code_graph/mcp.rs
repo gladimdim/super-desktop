@@ -1,8 +1,9 @@
 //! Stdio JSON-RPC MCP server for the native Rust Code Graph engine.
 //! Supports both `Content-Length` and JSONL framing, per-terminal opt-in gating, and token tracking.
 use super::queries::{
-    query_diff_context, query_explore_with, query_impact, query_outline, query_slice_with,
-    query_status, query_trace, ExploreMode, ExploreOptions, SessionSliceCache, DEFAULT_MAX_TOKENS,
+    query_diff_context, query_explore_with, query_impact, query_outline, query_search,
+    query_slice_with, query_status, query_trace, ExploreMode, ExploreOptions, SearchOptions,
+    SessionSliceCache, DEFAULT_MAX_TOKENS,
 };
 use super::settings;
 use super::telemetry;
@@ -43,6 +44,28 @@ pub fn tools_list() -> Value {
                     "workspace": { "type": "string", "description": "Optional repo path." }
                 },
                 "required": ["query"]
+            },
+            "annotations": ann
+        },
+        {
+            "name": "code_search",
+            "description": "Regex/literal body search over indexed files, grouped by enclosing symbol (replaces rg/grep).",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "pattern": { "type": "string", "description": "Regex or literal pattern (e.g. foo|bar\\.baz)." },
+                    "path": { "type": "string", "description": "Optional path filter (supports subdir/ and ../sibling/)." },
+                    "repo": { "type": "string", "description": "Optional repo name filter." },
+                    "literal": { "type": "boolean", "description": "Treat pattern as literal text." },
+                    "ignore_case": { "type": "boolean", "description": "Case-insensitive match." },
+                    "context_lines": { "type": "integer", "description": "Extra context lines (0–5)." },
+                    "expand": { "type": "boolean", "description": "Return full enclosing symbol slices." },
+                    "max_matches": { "type": "integer", "description": "Max hits (default 40)." },
+                    "max_tokens": { "type": "integer", "description": "Max tokens (default 2500)." },
+                    "workspace": { "type": "string", "description": "Optional repo path." }
+                },
+                "required": ["pattern"]
             },
             "annotations": ann
         },
@@ -294,6 +317,26 @@ pub fn handle_tool_call_with_cache(
             };
             query_explore_with(query, &opts, Some(&ws_path), Some(cache))
         }
+        "code_search" => {
+            let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("");
+            if pattern.trim().is_empty() {
+                return tool_text("Argument 'pattern' must be a non-empty string.".into(), true);
+            }
+            let opts = SearchOptions {
+                path_filter: args.get("path").and_then(Value::as_str),
+                repo_filter: args.get("repo").and_then(Value::as_str),
+                literal: args.get("literal").and_then(Value::as_bool).unwrap_or(false),
+                ignore_case: args.get("ignore_case").and_then(Value::as_bool).unwrap_or(false),
+                context_lines: args.get("context_lines").and_then(Value::as_u64).unwrap_or(0) as usize,
+                expand: args.get("expand").and_then(Value::as_bool).unwrap_or(false),
+                max_matches: args.get("max_matches").and_then(Value::as_u64).unwrap_or(40) as usize,
+                max_tokens: args
+                    .get("max_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(DEFAULT_MAX_TOKENS as u64) as usize,
+            };
+            query_search(pattern, &opts, Some(&ws_path), Some(cache))
+        }
         "code_slice" => {
             let targets: Vec<String> = args
                 .get("targets")
@@ -484,15 +527,16 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_exposes_seven_read_only_tools_with_annotations() {
+    fn tools_list_exposes_eight_read_only_tools_with_annotations() {
         let tools = tools_list();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 7);
+        assert_eq!(arr.len(), 8);
         let names: Vec<&str> = arr.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
             vec![
                 "code_explore",
+                "code_search",
                 "code_slice",
                 "code_outline",
                 "code_impact",
@@ -538,7 +582,7 @@ mod tests {
         assert_eq!(replies.len(), 4);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
         assert_eq!(replies[1]["result"], json!({}));
-        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), 8);
         assert_eq!(replies[3]["error"]["code"], -32601);
 
         // Content-Length

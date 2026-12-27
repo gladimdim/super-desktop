@@ -393,7 +393,60 @@ fn query_wants_docs_or_other_repo(query_lc: &str) -> bool {
         || query_lc.contains(".md")
 }
 
-fn matches_filters(row: &SymRow, opts: &ExploreOptions<'_>) -> bool {
+fn lexical_normalize(path: &Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn path_matches_filter(
+    file_path: &str,
+    repo: &str,
+    rel_path: &str,
+    filter: &str,
+    git_root: &Path,
+) -> bool {
+    let norm = filter
+        .trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string();
+    if norm.is_empty() {
+        return true;
+    }
+    let norm_lc = norm.to_ascii_lowercase();
+    let rel_lc = rel_path.to_ascii_lowercase();
+    let disp_lc = display_rel(repo, rel_path).to_ascii_lowercase();
+    let fp_lc = file_path.replace('\\', "/").to_ascii_lowercase();
+    if rel_lc.contains(&norm_lc) || disp_lc.contains(&norm_lc) || fp_lc.contains(&norm_lc) {
+        return true;
+    }
+    // Resolve workspace-relative or sibling paths (e.g. `godot3d/scripts/...` or `../SichWorldServer/...`)
+    let joined = lexical_normalize(&git_root.join(&norm));
+    let joined_s = joined.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    if !joined_s.is_empty() && fp_lc.starts_with(&joined_s) {
+        return true;
+    }
+    if let Ok(canon) = fs::canonicalize(git_root.join(&norm)) {
+        let cs = canon.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        if fp_lc.starts_with(&cs) {
+            return true;
+        }
+    }
+    false
+}
+
+fn matches_filters(row: &SymRow, opts: &ExploreOptions<'_>, git_root: &Path) -> bool {
     if let Some(rf) = opts.repo_filter.map(str::trim).filter(|s| !s.is_empty()) {
         if !row.repo.eq_ignore_ascii_case(rf) {
             return false;
@@ -405,9 +458,7 @@ fn matches_filters(row: &SymRow, opts: &ExploreOptions<'_>) -> bool {
         }
     }
     if let Some(pf) = opts.path_filter.map(str::trim).filter(|s| !s.is_empty()) {
-        let pf_lc = pf.to_ascii_lowercase();
-        let disp_lc = display_rel(&row.repo, &row.rel_path).to_ascii_lowercase();
-        if !disp_lc.contains(&pf_lc) && !row.rel_path.to_ascii_lowercase().contains(&pf_lc) {
+        if !path_matches_filter(&row.file_path, &row.repo, &row.rel_path, pf, git_root) {
             return false;
         }
     }
@@ -438,7 +489,7 @@ fn query_explore_inner(
                     seen_keys: &mut HashSet<(String, usize)>,
                     base_score: i32,
                     row: SymRow| {
-        if !matches_filters(&row, opts) {
+        if !matches_filters(&row, opts, &ws.git_root) {
             return;
         }
         let key = (row.file_path.clone(), row.start_line);
@@ -477,6 +528,41 @@ fn query_explore_inner(
         })
     };
 
+    // Phase 0: Exact symbol name / qual_name match (always outranks fuzzy primary-repo hits)
+    {
+        let mut exact_cands: Vec<String> = Vec::new();
+        for tok in query.split_whitespace() {
+            let clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')'));
+            if clean.len() < 2 {
+                continue;
+            }
+            if !exact_cands.iter().any(|c| c == clean) {
+                exact_cands.push(clean.to_string());
+            }
+            let short = clean.rsplit(&['.', ':'][..]).next().unwrap_or(clean);
+            if short.len() >= 2 && !exact_cands.iter().any(|c| c == short) {
+                exact_cands.push(short.to_string());
+            }
+        }
+        exact_cands.truncate(8);
+        for cand in exact_cands {
+            let sql = format!(
+                "{sym_select}
+                 FROM symbols s
+                 LEFT JOIN files f ON f.path = s.file_path
+                 WHERE s.qual_name = ?1 OR s.name = ?1
+                 LIMIT 20"
+            );
+            if let Ok(mut stmt) = conn.prepare(&sql) {
+                if let Ok(rows) = stmt.query_map(params![cand], row_mapper) {
+                    for row in rows.flatten() {
+                        push_hit(&mut scored, &mut seen_keys, 220, row);
+                    }
+                }
+            }
+        }
+    }
+
     // Phase 1: AND FTS5 match (strict high-precision)
     if terms.len() >= 2 {
         let fts_and = terms
@@ -508,15 +594,21 @@ fn query_explore_inner(
     }
     for ph in path_queries {
         let like = format!("%{ph}%");
+        let joined_like = format!(
+            "{}%",
+            lexical_normalize(&ws.git_root.join(&ph))
+                .to_string_lossy()
+                .replace('\\', "/")
+        );
         let sql = format!(
             "{sym_select}
              FROM symbols s
              LEFT JOIN files f ON f.path = s.file_path
-             WHERE s.rel_path LIKE ?1
+             WHERE s.rel_path LIKE ?1 OR s.file_path LIKE ?2
              ORDER BY s.start_line ASC LIMIT 40"
         );
         if let Ok(mut stmt) = conn.prepare(&sql) {
-            if let Ok(rows) = stmt.query_map(params![like], row_mapper) {
+            if let Ok(rows) = stmt.query_map(params![like, joined_like], row_mapper) {
                 for row in rows.flatten() {
                     push_hit(&mut scored, &mut seen_keys, 125, row);
                 }
@@ -730,11 +822,18 @@ pub fn query_slice_with(
                     s_str.parse::<usize>(),
                     e_str.trim_start_matches('L').parse::<usize>(),
                 ) {
-                    let like = format!("%{}", file_part.trim());
+                    let fspec = file_part.trim().replace('\\', "/");
+                    let resolved = lexical_normalize(&ws.git_root.join(&fspec))
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let like = format!("%{fspec}");
                     let file_row: Option<(String, String, String, i64)> = conn
                         .query_row(
-                            "SELECT path, repo, rel_path, COALESCE(mtime_ns, 0) FROM files WHERE rel_path = ?1 OR rel_path LIKE ?2 LIMIT 1",
-                            params![file_part.trim(), like],
+                            "SELECT path, repo, rel_path, COALESCE(mtime_ns, 0) FROM files
+                             WHERE rel_path = ?1 OR path = ?2 OR rel_path LIKE ?3
+                             ORDER BY CASE WHEN rel_path = ?1 THEN 0 WHEN path = ?2 THEN 1 ELSE 2 END
+                             LIMIT 1",
+                            params![fspec, resolved, like],
                             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                         )
                         .ok();
@@ -842,10 +941,13 @@ pub fn query_outline(
     let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
     let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
 
-    let spec = file_spec.trim().trim_start_matches("./");
+    let spec = file_spec.trim().replace('\\', "/").trim_start_matches("./").to_string();
     if spec.is_empty() {
         return Err("File path must be non-empty.".into());
     }
+    let resolved = lexical_normalize(&ws.git_root.join(&spec))
+        .to_string_lossy()
+        .replace('\\', "/");
     let primary_repo = ws.roots.first().map(|r| r.repo.as_str()).unwrap_or("");
     let suffix_like = format!("%/{spec}");
     let any_like = format!("%{spec}%");
@@ -853,13 +955,13 @@ pub fn query_outline(
         .query_row(
             "SELECT path, repo, rel_path, line_count, size
              FROM files
-             WHERE rel_path = ?1 OR rel_path LIKE ?2 OR rel_path LIKE ?3
+             WHERE rel_path = ?1 OR path = ?2 OR rel_path LIKE ?3 OR rel_path LIKE ?4
              ORDER BY
-                CASE WHEN rel_path = ?1 THEN 0 WHEN rel_path LIKE ?2 THEN 1 ELSE 2 END,
-                CASE WHEN repo = ?4 THEN 0 ELSE 1 END,
+                CASE WHEN rel_path = ?1 THEN 0 WHEN path = ?2 THEN 1 WHEN rel_path LIKE ?3 THEN 2 ELSE 3 END,
+                CASE WHEN repo = ?5 THEN 0 ELSE 1 END,
                 LENGTH(rel_path) ASC
              LIMIT 1",
-            params![spec, suffix_like, any_like, primary_repo],
+            params![spec, resolved, suffix_like, any_like, primary_repo],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .ok();
@@ -1419,6 +1521,254 @@ pub fn query_status(workspace: Option<&Path>, force_rebuild: bool) -> Result<Str
     Ok(out.join("\n"))
 }
 
+#[derive(Clone, Debug)]
+pub struct SearchOptions<'a> {
+    pub path_filter: Option<&'a str>,
+    pub repo_filter: Option<&'a str>,
+    pub literal: bool,
+    pub ignore_case: bool,
+    pub context_lines: usize,
+    pub expand: bool,
+    pub max_matches: usize,
+    pub max_tokens: usize,
+}
+
+impl<'a> Default for SearchOptions<'a> {
+    fn default() -> Self {
+        Self {
+            path_filter: None,
+            repo_filter: None,
+            literal: false,
+            ignore_case: false,
+            context_lines: 0,
+            expand: false,
+            max_matches: 40,
+            max_tokens: DEFAULT_MAX_TOKENS,
+        }
+    }
+}
+
+/// Graph-aware regex/literal body search over indexed files, grouped by enclosing symbol.
+pub fn query_search(
+    pattern: &str,
+    opts: &SearchOptions<'_>,
+    workspace: Option<&Path>,
+    mut cache: Option<&mut SessionSliceCache>,
+) -> Result<QueryResult, String> {
+    let raw_pat = pattern.trim();
+    if raw_pat.is_empty() {
+        return Err("Search pattern must be non-empty.".into());
+    }
+    let pat_src = if opts.literal {
+        regex::escape(raw_pat)
+    } else {
+        raw_pat.to_string()
+    };
+    let rx = regex::RegexBuilder::new(&pat_src)
+        .case_insensitive(opts.ignore_case)
+        .size_limit(2 * 1024 * 1024)
+        .build()
+        .map_err(|e| format!("Invalid search regex: {e}"))?;
+
+    let ws = resolve_workspace(workspace);
+    let mut conn = open_db(&ws.db_path).map_err(|e| e.to_string())?;
+    let _ = sync_if_needed(&mut conn, &ws, false).map_err(|e| e.to_string())?;
+
+    let primary_repo = ws.roots.first().map(|r| r.repo.as_str()).unwrap_or("");
+    let max_matches = opts.max_matches.clamp(1, 200);
+    let max_bytes = opts.max_tokens.saturating_mul(4).max(400);
+    let ctx = opts.context_lines.min(5);
+
+    let mut files = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT path, repo, rel_path, size, COALESCE(mtime_ns, 0)
+         FROM files
+         ORDER BY CASE WHEN repo = ?1 THEN 0 ELSE 1 END, rel_path ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![primary_repo], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?.max(0) as usize,
+                r.get::<_, i64>(4)?,
+            ))
+        }) {
+            files.extend(rows.flatten());
+        }
+    }
+
+    let mut parts = vec![format!(
+        "Search '{raw_pat}' in '{}' ({}, max_matches={max_matches}/{}t):",
+        ws.name, ws.profile, opts.max_tokens
+    )];
+    let mut used_bytes = parts[0].len();
+    let mut total_hits = 0usize;
+    let mut matched_files = 0usize;
+    let mut avoided_bytes = 0usize;
+    let mut seen_files = HashSet::new();
+    let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut truncated = false;
+
+    for (fp, repo, rel, file_size, mtime_ns) in files {
+        if total_hits >= max_matches || used_bytes >= max_bytes {
+            truncated = true;
+            break;
+        }
+        if let Some(rf) = opts.repo_filter.map(str::trim).filter(|s| !s.is_empty()) {
+            if !repo.eq_ignore_ascii_case(rf) {
+                continue;
+            }
+        }
+        if let Some(pf) = opts.path_filter.map(str::trim).filter(|s| !s.is_empty()) {
+            if !path_matches_filter(&fp, &repo, &rel, pf, &ws.git_root) {
+                continue;
+            }
+        }
+
+        let (lines, full_bytes) = read_lines(&fp);
+        if lines.is_empty() {
+            continue;
+        }
+        let mut hit_lines = Vec::new();
+        for (idx, line) in lines.iter().enumerate() {
+            if rx.is_match(line) {
+                hit_lines.push(idx + 1);
+                if total_hits + hit_lines.len() >= max_matches {
+                    truncated = true;
+                    break;
+                }
+            }
+        }
+        if hit_lines.is_empty() {
+            continue;
+        }
+        matched_files += 1;
+        if seen_files.insert(fp.clone()) {
+            avoided_bytes += full_bytes.max(file_size);
+        }
+
+        // Group matched lines by tightest enclosing symbol
+        let mut groups: Vec<(SymRow, Vec<usize>)> = Vec::new();
+        for ln in hit_lines {
+            let sym: Option<SymRow> = conn
+                .query_row(
+                    "SELECT file_path, repo, rel_path, qual_name, kind, signature, start_line, end_line, ?3
+                     FROM symbols
+                     WHERE file_path = ?1 AND start_line <= ?2 AND end_line >= ?2
+                     ORDER BY (end_line - start_line) ASC
+                     LIMIT 1",
+                    params![fp, ln as i64, mtime_ns],
+                    |r| {
+                        Ok(SymRow {
+                            file_path: r.get(0)?,
+                            repo: r.get(1)?,
+                            rel_path: r.get(2)?,
+                            qual_name: r.get(3)?,
+                            kind: r.get(4)?,
+                            signature: r.get(5)?,
+                            start_line: r.get::<_, i64>(6)?.max(1) as usize,
+                            end_line: r.get::<_, i64>(7)?.max(1) as usize,
+                            mtime_ns: r.get(8)?,
+                        })
+                    },
+                )
+                .ok();
+            let row = sym.unwrap_or_else(|| SymRow {
+                file_path: fp.clone(),
+                repo: repo.clone(),
+                rel_path: rel.clone(),
+                qual_name: format!("file:L{ln}"),
+                kind: "match".into(),
+                signature: String::new(),
+                start_line: ln,
+                end_line: ln,
+                mtime_ns,
+            });
+            if let Some(last) = groups
+                .iter_mut()
+                .find(|(g, _)| g.qual_name == row.qual_name && g.start_line == row.start_line)
+            {
+                last.1.push(ln);
+            } else {
+                groups.push((row, vec![ln]));
+            }
+            total_hits += 1;
+        }
+
+        for (row, lns) in groups {
+            if used_bytes >= max_bytes {
+                truncated = true;
+                break;
+            }
+            if opts.expand {
+                let file_cov = covered_ranges.entry(row.file_path.clone()).or_default();
+                if overlap_covered(file_cov, row.start_line, row.end_line) {
+                    continue;
+                }
+                if let Some(c) = cache.as_deref() {
+                    if c.is_covered(&row.file_path, row.start_line, row.end_line, row.mtime_ns) {
+                        let disp = display_rel(&row.repo, &row.rel_path);
+                        let stub = format!(
+                            "=== [{}] {disp}:L{}-L{} · {} [{}] (unchanged; already sent in session — call code_slice to re-read) ===",
+                            row.repo, row.start_line, row.end_line, row.qual_name, row.kind
+                        );
+                        used_bytes += stub.len() + 2;
+                        file_cov.push((row.start_line, row.end_line));
+                        parts.push(stub);
+                        continue;
+                    }
+                }
+                let (block, _, _, rs, re) = format_slice(&conn, &row, 0, 80);
+                if used_bytes + block.len() + 2 > max_bytes && parts.len() > 1 {
+                    truncated = true;
+                    break;
+                }
+                if let Some(c) = cache.as_deref_mut() {
+                    c.record(&row.file_path, rs, re, row.mtime_ns);
+                }
+                file_cov.push((rs, re));
+                used_bytes += block.len() + 2;
+                parts.push(block);
+            } else {
+                let disp = display_rel(&row.repo, &row.rel_path);
+                let mut block = vec![format!(
+                    "=== [{}] {disp}:L{}-L{} · {} [{}] ===",
+                    row.repo, row.start_line, row.end_line, row.qual_name, row.kind
+                )];
+                let hit_set: HashSet<usize> = lns.iter().copied().collect();
+                let mut emitted: HashSet<usize> = HashSet::new();
+                for &ln in &lns {
+                    let s = ln.saturating_sub(ctx).max(1);
+                    let e = (ln + ctx).min(lines.len());
+                    for k in s..=e {
+                        if emitted.insert(k) {
+                            let mark = if hit_set.contains(&k) { ">" } else { "" };
+                            block.push(format!("{k}{mark}|{}", truncate_line(&lines[k - 1])));
+                        }
+                    }
+                }
+                let joined = block.join("\n");
+                if used_bytes + joined.len() + 2 > max_bytes && parts.len() > 1 {
+                    truncated = true;
+                    break;
+                }
+                used_bytes += joined.len() + 2;
+                parts.push(joined);
+            }
+        }
+    }
+
+    if total_hits == 0 {
+        parts.push("No matches found.".into());
+    } else if truncated {
+        parts.push(format!(
+            "(showing {total_hits} hits across {matched_files} files; refine path/repo or raise max_tokens/max_matches)"
+        ));
+    }
+    Ok(QueryResult::from_text(parts.join("\n\n"), avoided_bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1534,6 +1884,54 @@ diff --git a/src/app.rs b/src/app.rs
         let dc = query_diff_context(None, false, 1500, Some(&repo)).unwrap();
         assert!(dc.text.contains("compute_price"), "diff context:\n{}", dc.text);
         assert!(dc.text.contains("run_billing"), "diff context callers:\n{}", dc.text);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn code_search_groups_by_symbol_supports_regex_expand_and_path_filter() {
+        let tmp = std::env::temp_dir().join(format!("sd-cg-search-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let repo = tmp.join("repo");
+        fs::create_dir_all(repo.join("src/multiplayer")).unwrap();
+        fs::write(
+            repo.join("src/multiplayer/cannons.rs"),
+            "pub fn can_fire(active_id: i32) -> bool {\n    let held = cannons.held(active_id);\n    held > 0\n}\npub fn other() -> i32 { 1 }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("src/unrelated.rs"),
+            "pub fn unrelated() -> i32 { let active_id = 9; active_id }\n",
+        )
+        .unwrap();
+        let _ = Command::new("git").args(["init", "-q"]).current_dir(&repo).status();
+
+        let opts = SearchOptions {
+            path_filter: Some("src/multiplayer/"),
+            ..Default::default()
+        };
+        let res = query_search(r"active_id|cannons\.held", &opts, Some(&repo), None).unwrap();
+        assert!(res.text.contains("can_fire"), "search:\n{}", res.text);
+        assert!(res.text.contains("2>|    let held = cannons.held(active_id);"), "search:\n{}", res.text);
+        assert!(!res.text.contains("unrelated.rs"), "path filter failed:\n{}", res.text);
+
+        // Literal mode treats dot literally without regex errors
+        let lit = query_search("cannons.held", &SearchOptions { literal: true, ..opts.clone() }, Some(&repo), None).unwrap();
+        assert!(lit.text.contains("cannons.held"));
+
+        // Invalid regex returns an error
+        assert!(query_search("[unclosed", &opts, Some(&repo), None).is_err());
+
+        // Expand mode uses SessionSliceCache
+        let mut cache = SessionSliceCache::default();
+        let e1 = query_search("cannons.held", &SearchOptions { expand: true, literal: true, ..opts.clone() }, Some(&repo), Some(&mut cache)).unwrap();
+        assert!(e1.text.contains("pub fn can_fire"));
+        let e2 = query_search("cannons.held", &SearchOptions { expand: true, literal: true, ..opts }, Some(&repo), Some(&mut cache)).unwrap();
+        assert!(e2.text.contains("already sent in session"));
+
+        // Workspace-relative path matching works for outline & slice
+        let outl = query_outline("src/multiplayer/cannons.rs", 20, Some(&repo)).unwrap();
+        assert!(outl.text.contains("can_fire"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -1,8 +1,9 @@
 //! CLI entry point for `super-desktop code-graph ...`.
 use super::mcp;
 use super::queries::{
-    query_diff_context, query_explore_with, query_impact, query_outline, query_slice_with,
-    query_status_data, query_trace, ExploreMode, ExploreOptions, DEFAULT_MAX_TOKENS,
+    query_diff_context, query_explore_with, query_impact, query_outline, query_search,
+    query_slice_with, query_status_data, query_trace, ExploreMode, ExploreOptions, SearchOptions,
+    DEFAULT_MAX_TOKENS,
 };
 use super::redact;
 use super::settings;
@@ -31,6 +32,8 @@ const USAGE: &str = "usage: super-desktop code-graph <command> [options]
                                       toggle per-session opt-in override
   explore QUERY [--workspace PATH] [--mode full|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID] [--json]
                                       search symbols and return ranked source slices or compact outline
+  search PATTERN [--workspace PATH] [--path P] [--repo R] [--context N] [--expand] [--literal] [--ignore-case] [--max-matches N] [--max-tokens N] [--session ID] [--json]
+                                      regex/literal body search grouped by enclosing symbol (replaces rg/grep)
   slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID] [--json]
                                       return exact numbered source slices
   outline FILE [--workspace PATH] [--max-symbols N] [--session ID] [--json]
@@ -1046,6 +1049,89 @@ pub fn run(args: &[String]) -> i32 {
                             "ok": true,
                             "query": q,
                             "mode": match mode { ExploreMode::Full => "full", ExploreMode::Outline => "outline" },
+                            "maxTokens": max_tokens,
+                            "workspace": ws_str,
+                            "text": r.text,
+                            "returnedBytes": r.returned_bytes,
+                            "avoidedBytes": r.avoided_bytes,
+                            "tokensSaved": tokens_saved_from_bytes(r.returned_bytes, r.avoided_bytes)
+                        }));
+                    } else {
+                        println!("{}", redact::sanitize_output(&r.text));
+                    }
+                    0
+                }
+                Err(e) => emit_error(f.json, 1, &e),
+            }
+        }
+        "search" => {
+            let f = match Flags::parse(
+                rest,
+                &["workspace", "session", "path", "repo", "context", "max-matches", "max-tokens"],
+                &["expand", "literal", "ignore-case"],
+            ) {
+                Ok(f) => f,
+                Err(e) => return emit_error(json_hint, 2, &e),
+            };
+            let pattern = f.positional.join(" ");
+            if pattern.trim().is_empty() {
+                return emit_error(f.json, 2, "Usage: super-desktop code-graph search PATTERN");
+            }
+            if pattern.chars().any(char::is_control) {
+                return emit_error(f.json, 2, "pattern must not contain control characters");
+            }
+            if let Some(w) = f.get("workspace") {
+                if let Err(e) = validate_path_arg(w) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            if let Some(s) = f.get("session") {
+                if let Err(e) = validate_session_id(s) {
+                    return emit_error(f.json, 2, e);
+                }
+            }
+            let context_lines = match f.usize_opt("context") {
+                Ok(v) => v.unwrap_or(0).min(5),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let max_matches = match f.usize_opt("max-matches") {
+                Ok(v) => v.unwrap_or(40).clamp(1, 200),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let max_tokens = match f.usize_opt("max-tokens") {
+                Ok(v) => v.unwrap_or(DEFAULT_MAX_TOKENS).clamp(200, 16_000),
+                Err(e) => return emit_error(f.json, 2, &e),
+            };
+            let ws = f.workspace();
+            let ws_str = workspace_key(ws.as_deref());
+            let session = f.get("session").unwrap_or("");
+            let opts = SearchOptions {
+                path_filter: f.get("path"),
+                repo_filter: f.get("repo"),
+                literal: f.has("literal"),
+                ignore_case: f.has("ignore-case"),
+                context_lines,
+                expand: f.has("expand"),
+                max_matches,
+                max_tokens,
+            };
+            let started = std::time::Instant::now();
+            match query_search(&pattern, &opts, ws.as_deref(), None) {
+                Ok(r) => {
+                    telemetry::record_query_detailed(
+                        session,
+                        "cli",
+                        &ws_str,
+                        "code_search",
+                        r.returned_bytes,
+                        r.avoided_bytes,
+                        started.elapsed().as_millis() as u64,
+                        None,
+                    );
+                    if f.json {
+                        print_json(&json!({
+                            "ok": true,
+                            "pattern": pattern,
                             "maxTokens": max_tokens,
                             "workspace": ws_str,
                             "text": r.text,

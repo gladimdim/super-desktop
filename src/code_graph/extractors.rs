@@ -182,6 +182,7 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
     static IMPL_RE: OnceLock<Regex> = OnceLock::new();
     static QUAL_CALL: OnceLock<Regex> = OnceLock::new();
     static MOD_CALL: OnceLock<Regex> = OnceLock::new();
+    static DOT_CALL: OnceLock<Regex> = OnceLock::new();
     static PATH_MOD: OnceLock<Regex> = OnceLock::new();
     static MCP_TOOL: OnceLock<Regex> = OnceLock::new();
 
@@ -190,11 +191,28 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
     let impl_re = re(&IMPL_RE, r"^\s*impl(?:<[^>]*>)?\s+(?:[A-Z]\w*\s+for\s+)?([A-Z]\w*)");
     let qual_re = re(&QUAL_CALL, r"\b([A-Z]\w+)::([a-z_]\w*)\s*\(");
     let mod_re = re(&MOD_CALL, r"\b([a-z_]\w*)::([a-z_]\w*)\s*\(");
+    let dot_re = re(&DOT_CALL, r"\.([a-z_][a-z0-9_]{2,})\s*\(");
     let path_re = re(&PATH_MOD, r#"#\[path\s*=\s*"([^"]+)"\]"#);
     let mcp_re = re(&MCP_TOOL, r#"^\s*\("([a-z][a-z0-9_]+)",\s*""#);
 
     let skip_types = ["Vec", "String", "Option", "Result", "Box", "Arc", "Mutex", "RwLock", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Value", "Path", "PathBuf", "Self", "Err", "Ok", "Some", "None", "Json"];
     let skip_mods = ["std", "core", "alloc", "serde", "serde_json", "tokio", "fmt", "str", "fs", "io", "env", "time", "thread", "sync", "cmp", "iter"];
+    let skip_methods = [
+        "len", "is_empty", "push", "pop", "get", "get_mut", "insert", "remove", "iter", "iter_mut",
+        "into_iter", "collect", "map", "filter", "filter_map", "flat_map", "flatten", "for_each",
+        "any", "all", "find", "position", "count", "sum", "fold", "take", "skip", "rev", "zip",
+        "enumerate", "cloned", "copied", "unwrap", "unwrap_or", "unwrap_or_else", "unwrap_or_default",
+        "expect", "clone", "to_string", "to_owned", "to_vec", "as_str", "as_ref", "as_mut",
+        "as_slice", "as_bytes", "as_deref", "trim", "trim_start", "trim_end", "contains",
+        "starts_with", "ends_with", "strip_prefix", "strip_suffix", "split", "rsplit", "split_once",
+        "join", "lines", "chars", "bytes", "parse", "min", "max", "clamp", "ok", "err", "is_some",
+        "is_none", "is_ok", "is_err", "and_then", "or_else", "map_err", "ok_or", "ok_or_else",
+        "borrow", "borrow_mut", "lock", "push_str", "extend", "sort", "sort_by", "retain", "clear",
+        "drain", "replace", "exists", "is_file", "is_dir", "display", "to_lowercase",
+        "to_ascii_lowercase", "to_uppercase", "to_ascii_uppercase", "saturating_sub",
+        "saturating_add", "saturating_mul", "entry", "or_insert", "or_insert_with", "or_default",
+        "first", "last",
+    ];
 
     let lines: Vec<&str> = text.lines().collect();
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
@@ -245,6 +263,11 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
                 for c in mod_re.captures_iter(bl) {
                     if !skip_mods.contains(&&c[1]) {
                         push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], &c[2], "call");
+                    }
+                }
+                for c in dot_re.captures_iter(bl) {
+                    if !skip_methods.contains(&&c[1]) {
+                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], &c[1], "call");
                     }
                 }
             }
@@ -885,5 +908,13 @@ mod tests {
         let (_, rb, _) = extract_file(Path::new("a.rb"), "a.rb", ".rb", "class Bot\n  def run\n  end\nend\n", &BTreeMap::new());
         assert!(rb.iter().any(|s| s.0 == "Bot"));
         assert!(rb.iter().any(|s| s.0 == "run"));
+    }
+
+    #[test]
+    fn extracts_rust_dot_method_calls_and_skips_std_methods() {
+        let rs = "fn tick(w: &mut Wagon, items: &[i32]) {\n    w.prune_occupants();\n    let _ = items.iter().count();\n    let _ = Some(1).unwrap();\n}\n";
+        let (_, _, edges) = extract_file(Path::new("tick.rs"), "src/tick.rs", ".rs", rs, &BTreeMap::new());
+        assert!(edges.iter().any(|e| e.2 == "prune_occupants" && e.3 == "prune_occupants" && e.4 == "call"));
+        assert!(!edges.iter().any(|e| e.2 == "iter" || e.2 == "unwrap" || e.2 == "count"));
     }
 }

@@ -516,8 +516,9 @@ const PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
 const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
 ## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
 
-Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or static code catalogs on source files. Call these exact signatures directly (no need to read schema JSON files first):
+Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or `rg` on source files (sibling repos like `server:`, `android:`, `ios:` are already indexed in the same graph). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Call these exact signatures directly (no need to read schema JSON files first):
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
+- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/ or ../sibling/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
 - `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`

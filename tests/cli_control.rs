@@ -1210,7 +1210,7 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
                 serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
             ],
         );
-        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 8);
         assert_eq!(blocked[2]["result"]["isError"], true);
 
         // Enable, opt-in project & session, and exercise all CLI commands.
@@ -1232,6 +1232,8 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
         let exp_out = run_json(&["code-graph", "explore", "helper_calc", "--mode", "outline", "--max-tokens", "800", "--workspace", repo_s, "--session", &sess_id, "--json"]);
         assert_eq!(exp_out["mode"], "outline");
         assert!(exp_out["text"].as_str().unwrap().contains("helper_calc"));
+        let srch = run_json(&["code-graph", "search", "helper_calc", "--workspace", repo_s, "--session", &sess_id, "--json"]);
+        assert!(srch["text"].as_str().unwrap().contains("helper_calc"));
         let outl = run_json(&["code-graph", "outline", "src/main.rs", "--workspace", repo_s, "--session", &sess_id, "--json"]);
         assert!(outl["text"].as_str().unwrap().contains("Outline ["));
         assert!(outl["text"].as_str().unwrap().contains("helper_calc"));

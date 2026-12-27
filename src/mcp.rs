@@ -10,6 +10,7 @@ use std::io::{self, BufRead, Write};
 const MAX_LINE: usize = 64 * 1024;
 const CODE_GRAPH_TOOLS: &[&str] = &[
     "code_explore",
+    "code_search",
     "code_slice",
     "code_outline",
     "code_impact",
@@ -175,6 +176,26 @@ fn code_graph_tool_def(name: &str) -> Value {
                 "required": ["query"]
             }),
         ),
+        "code_search" => (
+            "Regex/literal body search over indexed files, grouped by enclosing symbol (replaces rg/grep).",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "pattern": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Regex or literal pattern." },
+                    "path": { "type": "string", "minLength": 1, "maxLength": 512, "description": "Optional path filter." },
+                    "repo": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Optional repo filter." },
+                    "literal": { "type": "boolean", "default": false, "description": "Treat pattern as literal." },
+                    "ignore_case": { "type": "boolean", "default": false, "description": "Case-insensitive." },
+                    "context_lines": { "type": "integer", "minimum": 0, "maximum": 5, "default": 0, "description": "Context lines (0–5)." },
+                    "expand": { "type": "boolean", "default": false, "description": "Return enclosing symbol slices." },
+                    "max_matches": { "type": "integer", "minimum": 1, "maximum": 200, "default": 40, "description": "Max hits." },
+                    "max_tokens": { "type": "integer", "minimum": 200, "maximum": 16000, "default": 2500, "description": "Max tokens." },
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Optional repo path." }
+                },
+                "required": ["pattern"]
+            }),
+        ),
         "code_slice" => (
             "Exact numbered slices for symbols, Type::method, file:L1-L2, or routes.",
             json!({
@@ -299,6 +320,18 @@ enum CodeGraphCall {
         kind_filter: Option<String>,
         workspace: Option<String>,
     },
+    Search {
+        pattern: String,
+        path_filter: Option<String>,
+        repo_filter: Option<String>,
+        literal: bool,
+        ignore_case: bool,
+        context_lines: usize,
+        expand: bool,
+        max_matches: usize,
+        max_tokens: usize,
+        workspace: Option<String>,
+    },
     Slice {
         targets: Vec<String>,
         max_lines: usize,
@@ -381,6 +414,58 @@ fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'st
                 path_filter,
                 repo_filter,
                 kind_filter,
+                workspace,
+            })
+        }
+        "code_search" => {
+            check_keys(&["pattern", "path", "repo", "literal", "ignore_case", "context_lines", "expand", "max_matches", "max_tokens", "workspace"])?;
+            let pattern = validate_code_graph_str(
+                map.get("pattern").ok_or("Required argument missing; inspect the tool schema")?,
+                1024,
+                "pattern",
+            )?;
+            let path_filter = match map.get("path") {
+                Some(v) => Some(validate_code_graph_str(v, 512, "path")?),
+                None => None,
+            };
+            let repo_filter = match map.get("repo") {
+                Some(v) => Some(validate_code_graph_str(v, 128, "repo")?),
+                None => None,
+            };
+            let literal = match map.get("literal") {
+                Some(v) => v.as_bool().ok_or("Expected a boolean argument")?,
+                None => false,
+            };
+            let ignore_case = match map.get("ignore_case") {
+                Some(v) => v.as_bool().ok_or("Expected a boolean argument")?,
+                None => false,
+            };
+            let context_lines = match map.get("context_lines") {
+                Some(v) => validate_code_graph_u64(v, 0, 5)?,
+                None => 0,
+            };
+            let expand = match map.get("expand") {
+                Some(v) => v.as_bool().ok_or("Expected a boolean argument")?,
+                None => false,
+            };
+            let max_matches = match map.get("max_matches") {
+                Some(v) => validate_code_graph_u64(v, 1, 200)?,
+                None => 40,
+            };
+            let max_tokens = match map.get("max_tokens") {
+                Some(v) => validate_code_graph_u64(v, 200, 16_000)?,
+                None => crate::code_graph::queries::DEFAULT_MAX_TOKENS,
+            };
+            Ok(CodeGraphCall::Search {
+                pattern,
+                path_filter,
+                repo_filter,
+                literal,
+                ignore_case,
+                context_lines,
+                expand,
+                max_matches,
+                max_tokens,
                 workspace,
             })
         }
@@ -577,6 +662,33 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
             };
             let res = queries::query_explore_with(&query, &opts, Some(PathBuf::from(&ws_str).as_path()), None);
             finish_query("code_explore", ws_str, started.elapsed().as_millis() as u64, res)
+        }
+        CodeGraphCall::Search {
+            pattern,
+            path_filter,
+            repo_filter,
+            literal,
+            ignore_case,
+            context_lines,
+            expand,
+            max_matches,
+            max_tokens,
+            workspace,
+        } => {
+            let ws_str = ws_string(workspace);
+            let started = std::time::Instant::now();
+            let opts = queries::SearchOptions {
+                path_filter: path_filter.as_deref(),
+                repo_filter: repo_filter.as_deref(),
+                literal,
+                ignore_case,
+                context_lines,
+                expand,
+                max_matches,
+                max_tokens,
+            };
+            let res = queries::query_search(&pattern, &opts, Some(PathBuf::from(&ws_str).as_path()), None);
+            finish_query("code_search", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Slice {
             targets,
@@ -1635,7 +1747,7 @@ mod tests {
         assert_eq!(default_names.len(), 14);
         assert_eq!(
             TOOLS.len() + CODE_GRAPH_TOOLS.len() + mcp_operations::OPS.len() + mcp_client_tools::NAMES.len(),
-            101
+            102
         );
         let blocked = s
             .handle(

@@ -283,6 +283,7 @@ fn cli_code_graph_help_schema_and_negative_argument_checks() {
         "project-auto",
         "session-opt-in",
         "explore",
+        "search",
         "slice",
         "outline",
         "impact",
