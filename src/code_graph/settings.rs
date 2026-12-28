@@ -497,9 +497,11 @@ fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
 const GLOBAL_START: &str = "<!-- code-graph-mcp:start -->";
 const GLOBAL_END: &str = "<!-- code-graph-mcp:end -->";
 const GLOBAL_RULE_BLOCK: &str = r#"<!-- code-graph-mcp:start -->
-## Native Code Graph MCP (Use First Before `read_file` / `grep`)
+## Native Code Graph MCP (Use First When Enabled)
 
-On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP **before** reading source files with `read_file` or running broad `grep`/`rg` scans. Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Each repository is strictly isolated in its own gitignored `.codegraphtool/index.sqlite`. Do NOT read schema JSON files first — call these exact signatures directly:
+When `code-graph` MCP is enabled for the current repository (opted-in repos have `.codegraphtool/` or a `code-graph` section in their project `AGENTS.md`/`CLAUDE.md`, or `code-graph` tools are active in this terminal), call `code-graph` MCP **before** reading source files with `read_file` or running broad `grep`/`rg` scans. Skip `code-graph` in non-opted-in folders, and if any `code-graph` tool reports that it is disabled or not enabled for this terminal window, do **not** retry it or run the CLI fallback — use normal file/search tools instead.
+
+Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Each enabled repository is strictly isolated in its own gitignored `.codegraphtool/index.sqlite`. Do NOT read schema JSON files first — call these exact signatures directly:
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
 - `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
@@ -507,7 +509,7 @@ On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
 - `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
-- CLI fallback: `super-desktop code-graph explore "<query>"`
+- CLI fallback (only when Code Graph is enabled for this project): `super-desktop code-graph explore "<query>"`
 
 Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`, `.cs`), Unity (`.cs`, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TS/JS, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, and Markdown. The SQLite FTS5 index auto-syncs by `(mtime_ns, size)` — never ask to re-index it.
 <!-- code-graph-mcp:end -->"#;
@@ -517,7 +519,7 @@ const PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
 const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
 ## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
 
-Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or `rg` on source files. Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
+When `code-graph` MCP is enabled in this terminal, query it **before** calling `read_file`, `grep`, or `rg` on source files (if it reports disabled or not enabled for this terminal, skip it and use normal tools without retrying or running the CLI fallback). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
 - `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
@@ -525,7 +527,7 @@ Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or `rg
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
 - `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
-- CLI fallback: `super-desktop code-graph explore "<query>"`
+- CLI fallback (only when enabled): `super-desktop code-graph explore "<query>"`
 <!-- super-desktop-code-graph:end -->"#;
 
 fn upsert_marked_block(existing: &str, start_marker: &str, end_marker: &str, block: &str) -> String {
@@ -635,7 +637,7 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
     let agents = git_root.join("AGENTS.md");
     if !fs::symlink_metadata(&agents).is_ok_and(|m| m.file_type().is_symlink()) {
         let prev = fs::read_to_string(&agents).unwrap_or_default();
-        if !prev.contains("code_explore") {
+        if prev.contains(PROJECT_START) || !prev.contains("code_explore") {
             let next = insert_project_block(&prev);
             if next != prev && atomic_write_text(&agents, &next, 0o644).is_ok() {
                 changed = true;
@@ -647,7 +649,9 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
     if let Ok(meta) = fs::symlink_metadata(&claude) {
         if meta.is_file() && !meta.file_type().is_symlink() {
             let prev = fs::read_to_string(&claude).unwrap_or_default();
-            if prev.trim() != "@AGENTS.md" && !prev.contains("code_explore") {
+            if prev.trim() != "@AGENTS.md"
+                && (prev.contains(PROJECT_START) || !prev.contains("code_explore"))
+            {
                 let next = insert_project_block(&prev);
                 if next != prev && atomic_write_text(&claude, &next, 0o644).is_ok() {
                     changed = true;
@@ -857,13 +861,43 @@ mod tests {
         // Idempotent on second call
         assert!(!ensure_project_instructions_with_home(repo.to_str().unwrap(), &fake_home));
 
-        // Global rule block updates cleanly
+        // Global rule block updates cleanly with conditional wording
         let gm = fake_home.join(".gemini/config/GEMINI.md");
         fs::write(&gm, "# Global\n<!-- code-graph-mcp:start -->\nold\n<!-- code-graph-mcp:end -->\n").unwrap();
         wire_global_rules_in(&fake_home);
         let gm_txt = fs::read_to_string(&gm).unwrap();
         assert!(gm_txt.contains("code_explore"));
+        assert!(gm_txt.contains("not enabled for this terminal"));
+        assert!(!gm_txt.contains("On **every** code"));
         assert!(!gm_txt.contains("\nold\n"));
+
+        // Stale managed project blocks in AGENTS.md and non-@AGENTS.md CLAUDE.md upgrade in-place
+        let stale_block = format!(
+            "# Stale Repo\n\n{PROJECT_START}\nold `code_explore` only\n{PROJECT_END}\n\nKeep me.\n"
+        );
+        let stale_repo = fake_home.join("GitHub/stale_repo");
+        fs::create_dir_all(stale_repo.join(".git")).unwrap();
+        fs::write(stale_repo.join("AGENTS.md"), &stale_block).unwrap();
+        fs::write(stale_repo.join("CLAUDE.md"), &stale_block).unwrap();
+        assert!(ensure_project_instructions_with_home(stale_repo.to_str().unwrap(), &fake_home));
+        for fname in ["AGENTS.md", "CLAUDE.md"] {
+            let txt = fs::read_to_string(stale_repo.join(fname)).unwrap();
+            assert!(txt.contains("code_search"), "{fname} missing code_search");
+            assert!(txt.contains("code_outline"), "{fname} missing code_outline");
+            assert!(txt.contains("code_diff_context"), "{fname} missing code_diff_context");
+            assert!(txt.contains("Keep me."), "{fname} dropped surrounding text");
+            assert!(!txt.contains("old `code_explore` only"), "{fname} kept stale block");
+        }
+        assert!(!ensure_project_instructions_with_home(stale_repo.to_str().unwrap(), &fake_home));
+
+        // Manually written AGENTS.md mentioning code_explore without markers is untouched
+        let manual_repo = fake_home.join("GitHub/manual_repo");
+        fs::create_dir_all(manual_repo.join(".git")).unwrap();
+        let manual_txt = "# Manual Repo\n\nUse `code_explore` here.\n";
+        fs::write(manual_repo.join("AGENTS.md"), manual_txt).unwrap();
+        assert!(ensure_project_instructions_with_home(manual_repo.to_str().unwrap(), &fake_home)); // .gitignore created
+        assert_eq!(fs::read_to_string(manual_repo.join("AGENTS.md")).unwrap(), manual_txt);
+        assert!(!ensure_project_instructions_with_home(manual_repo.to_str().unwrap(), &fake_home));
 
         let _ = fs::remove_dir_all(&tmp);
     }

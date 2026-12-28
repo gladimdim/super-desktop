@@ -3,12 +3,15 @@
 <!-- super-desktop-code-graph:start -->
 ## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
 
-Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or static code catalogs on source files. Call these exact signatures directly (no need to read schema JSON files first):
-- `code_explore`: `{"query": "<keywords/symbol/route>", "budget_lines": 160}`
-- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220}`
+When `code-graph` MCP is enabled in this terminal, query it **before** calling `read_file`, `grep`, or `rg` on source files (if it reports disabled or not enabled for this terminal, skip it and use normal tools without retrying or running the CLI fallback). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
+- `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
+- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
+- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
+- `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
-- CLI fallback: `super-desktop code-graph explore "<query>"`
+- `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
+- CLI fallback (only when enabled): `super-desktop code-graph explore "<query>"`
 <!-- super-desktop-code-graph:end -->
 
 When a change in this repository adds, changes, or removes a feature exposed to
