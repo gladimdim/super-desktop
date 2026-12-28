@@ -286,6 +286,78 @@ fn has_file_with_ext(dir: &Path, ext: &str) -> bool {
         })
 }
 
+fn add_companion_subdirs_inside_root(
+    git_root: &Path,
+    skip_names: &[&str],
+    roots: &mut Vec<ScanRoot>,
+) {
+    let skip_set: HashSet<&str> = SKIP_DIRS.iter().copied().collect();
+    let ignore = GitIgnoreRules::from_dir(git_root);
+    let Ok(rd) = fs::read_dir(git_root) else {
+        return;
+    };
+    let mut dirs: Vec<(String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_symlink() || !ft.is_dir() {
+                return None;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.')
+                || skip_set.contains(name.as_str())
+                || skip_names.contains(&name.as_str())
+                || ignore.is_ignored(&name, true)
+            {
+                return None;
+            }
+            Some((name, e.path()))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    let exts = ext_set(ALL_SUPPORTED_EXTS);
+    for (_, path) in dirs {
+        roots.push(ScanRoot {
+            path,
+            repo: "repo".into(),
+            exts: exts.clone(),
+            rel_base: git_root.to_path_buf(),
+            prefix: String::new(),
+            include_unity_meta: false,
+        });
+    }
+}
+
+fn find_godot_project_dir(git_root: &Path) -> Option<PathBuf> {
+    if git_root.join("project.godot").is_file() {
+        return Some(git_root.to_path_buf());
+    }
+    let skip_set: HashSet<&str> = SKIP_DIRS.iter().copied().collect();
+    let ignore = GitIgnoreRules::from_dir(git_root);
+    let rd = fs::read_dir(git_root).ok()?;
+    let mut children: Vec<(String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_symlink() || !ft.is_dir() {
+                return None;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.')
+                || skip_set.contains(name.as_str())
+                || ignore.is_ignored(&name, true)
+            {
+                return None;
+            }
+            Some((name, e.path()))
+        })
+        .collect();
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+    children
+        .into_iter()
+        .find_map(|(_, p)| p.join("project.godot").is_file().then_some(p))
+}
+
 pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
     let raw = start
         .map(Path::to_path_buf)
@@ -306,14 +378,11 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
         && (git_root.join("ProjectSettings/ProjectVersion.txt").is_file()
             || has_file_with_ext(&git_root, "csproj"))
     {
-        let unity_exts = ext_set(&[
-            ".cs", ".shader", ".hlsl", ".cginc", ".compute", ".asmdef", ".unity", ".prefab",
-            ".uxml", ".uss",
-        ]);
+        let all_exts = ext_set(ALL_SUPPORTED_EXTS);
         let mut roots = vec![ScanRoot {
             path: assets_dir,
             repo: "unity".into(),
-            exts: unity_exts.clone(),
+            exts: all_exts.clone(),
             rel_base: git_root.clone(),
             prefix: String::new(),
             include_unity_meta: true,
@@ -323,12 +392,26 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
             roots.push(ScanRoot {
                 path: pkgs,
                 repo: "unity_pkg".into(),
-                exts: unity_exts,
+                exts: all_exts,
                 rel_base: git_root.clone(),
                 prefix: String::new(),
                 include_unity_meta: true,
             });
         }
+        add_companion_subdirs_inside_root(
+            &git_root,
+            &[
+                "Assets",
+                "Packages",
+                "ProjectSettings",
+                "Library",
+                "Temp",
+                "Obj",
+                "Logs",
+                "UserSettings",
+            ],
+            &mut roots,
+        );
         return WorkspaceConfig {
             profile: "unity",
             name,
@@ -343,7 +426,7 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
 
     // Unreal Engine detection: *.uproject in root
     if has_file_with_ext(&git_root, "uproject") {
-        let ue_exts = ext_set(&[".h", ".hpp", ".hh", ".inl", ".c", ".cc", ".cpp", ".cxx", ".cs", ".usf", ".ush"]);
+        let all_exts = ext_set(ALL_SUPPORTED_EXTS);
         let mut roots = Vec::new();
         for (sub, repo) in [("Source", "unreal"), ("Plugins", "unreal_plugin"), ("Shaders", "shader")] {
             let p = git_root.join(sub);
@@ -351,13 +434,27 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
                 roots.push(ScanRoot {
                     path: p,
                     repo: repo.into(),
-                    exts: ue_exts.clone(),
+                    exts: all_exts.clone(),
                     rel_base: git_root.clone(),
                     prefix: String::new(),
                     include_unity_meta: false,
                 });
             }
         }
+        add_companion_subdirs_inside_root(
+            &git_root,
+            &[
+                "Source",
+                "Plugins",
+                "Shaders",
+                "Content",
+                "Intermediate",
+                "Binaries",
+                "Saved",
+                "DerivedDataCache",
+            ],
+            &mut roots,
+        );
         let mut extra_files = Vec::new();
         if let Ok(rd) = fs::read_dir(&git_root) {
             for e in rd.flatten() {
@@ -379,56 +476,32 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
         };
     }
 
-    // Godot detection: project.godot in root, game/, godot3d/, godot/, client/
-    for sub in ["", "game", "godot3d", "godot", "client"] {
-        let godot_dir = if sub.is_empty() {
-            git_root.clone()
-        } else {
-            git_root.join(sub)
-        };
-        if godot_dir.join("project.godot").is_file() {
-            let mut roots = vec![ScanRoot {
-                path: godot_dir.clone(),
-                repo: "godot".into(),
-                exts: ext_set(&[".gd", ".gdshader", ".gdshaderinc", ".tscn", ".js", ".py"]),
-                rel_base: godot_dir.clone(),
-                prefix: String::new(),
-                include_unity_meta: false,
-            }];
-            let native_dir = git_root.join("native");
-            if native_dir.is_dir() {
-                roots.push(ScanRoot {
-                    path: native_dir,
-                    repo: "native".into(),
-                    exts: ext_set(&[".c", ".h", ".cpp", ".hpp"]),
-                    rel_base: git_root.clone(),
-                    prefix: String::new(),
-                    include_unity_meta: false,
-                });
+    // Godot detection: project.godot in git root or any direct non-hidden child directory
+    if let Some(godot_dir) = find_godot_project_dir(&git_root) {
+        let mut roots = vec![ScanRoot {
+            path: godot_dir.clone(),
+            repo: "godot".into(),
+            exts: ext_set(ALL_SUPPORTED_EXTS),
+            rel_base: godot_dir.clone(),
+            prefix: String::new(),
+            include_unity_meta: false,
+        }];
+        if godot_dir != git_root {
+            if let Some(gname) = godot_dir.file_name().and_then(|s| s.to_str()) {
+                add_companion_subdirs_inside_root(&git_root, &[gname], &mut roots);
             }
-            let crates_dir = git_root.join("crates");
-            if crates_dir.is_dir() {
-                roots.push(ScanRoot {
-                    path: crates_dir,
-                    repo: "rust".into(),
-                    exts: ext_set(&[".rs"]),
-                    rel_base: git_root.clone(),
-                    prefix: String::new(),
-                    include_unity_meta: false,
-                });
-            }
-            let autoloads = parse_godot_autoloads(&godot_dir);
-            return WorkspaceConfig {
-                profile: "godot",
-                name,
-                git_root,
-                db_path,
-                roots,
-                extra_files: Vec::new(),
-                autoloads,
-                godot_dir: Some(godot_dir),
-            };
         }
+        let autoloads = parse_godot_autoloads(&godot_dir);
+        return WorkspaceConfig {
+            profile: "godot",
+            name,
+            git_root,
+            db_path,
+            roots,
+            extra_files: Vec::new(),
+            autoloads,
+            godot_dir: Some(godot_dir),
+        };
     }
 
     // Rust workspace detection
@@ -660,6 +733,37 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, sym_repo.join(".codegraphtool")).unwrap();
         assert!(ensure_repo_infrastructure_with_home(&sym_repo, &fake_home).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn godot_profile_detects_arbitrary_subdir_includes_csharp_and_companion_dirs() {
+        let tmp = std::env::temp_dir().join(format!("sd-cg-godot-gen-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let repo = tmp.join("my_godot_game");
+        let gd_sub = repo.join("my_custom_godot_dir");
+        let tools_sub = repo.join("tools");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir_all(&gd_sub).unwrap();
+        fs::create_dir_all(&tools_sub).unwrap();
+        fs::write(gd_sub.join("project.godot"), "[application]\n").unwrap();
+        fs::write(gd_sub.join("Player.cs"), "public class Player {}\n").unwrap();
+        fs::write(tools_sub.join("helper.py"), "def run(): pass\n").unwrap();
+
+        let ws = resolve_workspace(Some(&repo));
+        assert_eq!(ws.profile, "godot");
+        assert!(ws.roots.iter().any(|r| r.path == gd_sub && r.exts.contains(".cs")));
+        assert!(ws.roots.iter().any(|r| r.path == tools_sub));
+
+        let files: Vec<String> = ws
+            .roots
+            .iter()
+            .flat_map(walk_root_files)
+            .map(|(_, rel, _)| rel)
+            .collect();
+        assert!(files.iter().any(|f| f == "Player.cs"), "files: {files:?}");
+        assert!(files.iter().any(|f| f == "tools/helper.py"), "files: {files:?}");
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -382,14 +382,10 @@ fn query_wants_tests(query_lc: &str) -> bool {
         || query_lc.contains("fixture")
 }
 
-fn query_wants_docs_or_other_repo(query_lc: &str) -> bool {
+fn query_wants_docs(query_lc: &str) -> bool {
     query_lc.contains("doc")
         || query_lc.contains("readme")
-        || query_lc.contains("android")
-        || query_lc.contains("ios")
-        || query_lc.contains("kotlin")
-        || query_lc.contains("swift")
-        || query_lc.contains("plan")
+        || query_lc.contains("guide")
         || query_lc.contains(".md")
 }
 
@@ -483,7 +479,7 @@ fn query_explore_inner(
     let (path_hints, terms) = split_query_terms(query);
     let query_lc = query.to_ascii_lowercase();
     let wants_tests = query_wants_tests(&query_lc);
-    let wants_docs = query_wants_docs_or_other_repo(&query_lc);
+    let wants_docs = query_wants_docs(&query_lc);
     let has_scope_filter = opts.repo_filter.is_some_and(|s| !s.trim().is_empty())
         || opts.path_filter.is_some_and(|s| !s.trim().is_empty());
     let primary_repo = ws.roots.first().map(|r| r.repo.as_str()).unwrap_or("");

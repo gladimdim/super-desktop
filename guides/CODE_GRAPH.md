@@ -12,10 +12,10 @@ Web overview with interactive tool examples and savings estimator: **[superdeskt
 
 | Project | Queries | Avoided | Returned | Saved | Reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `SichWorld` (Godot + Rust + Web) | 20 | ~663.4k | ~39.2k | **~624.2k** | **94%** |
-| `super-desktop` (Rust + Kotlin + Swift + C++) | 17 | ~608.3k | ~60.5k | **~547.8k** | **90%** |
-| `DefendUSVR` (Unity C# + Prefabs + Scenes + HLSL) | 44 | ~314.9k | ~93.6k | **~221.3k** | **70%** |
-| `eastern_wars` (Godot) | 1 | ~5.1k | ~1.1k | **~4.0k** | **79%** |
+| Multiplayer 3D Game (Godot + Rust + Web) | 20 | ~663.4k | ~39.2k | **~624.2k** | **94%** |
+| Desktop Overlay (Rust + C++ + QML) | 17 | ~608.3k | ~60.5k | **~547.8k** | **90%** |
+| VR Action Game (Unity C# + Prefabs + HLSL) | 44 | ~314.9k | ~93.6k | **~221.3k** | **70%** |
+| Strategy Game (Godot) | 1 | ~5.1k | ~1.1k | **~4.0k** | **79%** |
 | **Total (4 repositories)** | **82** | **~1.6M** | **~194.4k** | **~1.4M** (`1,397,329`) | **87%** |
 
 Counts are recorded locally from live agent sessions (~4 bytes/token) inside an owner-only SQLite WAL telemetry database.
@@ -59,7 +59,7 @@ super-desktop code-graph init-project /path/to/repo
 
 ### Step 3 (Optional) — Expose on the main `mcp serve` server
 
-If your MCP client already connects to `super-desktop mcp serve`, enable **⚙ Settings → MCP → Use Code Graph**. This exposes the five read-only Code Graph tools directly on the main server without needing a separate MCP entry.
+If your MCP client already connects to `super-desktop mcp serve`, enable **⚙ Settings → MCP → Use Code Graph**. This exposes the eight read-only Code Graph tools directly on the main server without needing a separate MCP entry.
 
 To re-wire harness configs later:
 
@@ -82,20 +82,23 @@ You can also view live per-project and per-session savings in **⚙ Settings →
 
 | Tool | Purpose |
 | --- | --- |
-| `code_explore` | BM25-ranked SQLite FTS5 search returning exact numbered source slices within `budget_lines`. |
+| `code_explore` | AND→OR BM25-ranked SQLite FTS5 search returning exact numbered slices (`mode: "full"\|"outline"`) within `budget_lines`/`max_tokens`. |
+| `code_search` | Regex/literal body search over indexed files, grouped by enclosing symbol (replaces `rg`/`grep`). |
 | `code_slice` | Exact numbered slices for `Type::method`, `Class.method`, or `file:L1-L2` targets. |
+| `code_outline` | Compact symbol map (names, line ranges, signatures, refs) for one file before reading. |
 | `code_impact` | Multi-hop reverse callers, Unity prefab/scene links, Godot scene attachments, C++ includes, and HTTP routes (1–4 hops). |
 | `code_trace` | Shortest BFS call, import, include, or scene path between two symbols, files, or routes (1–6 hops). |
+| `code_diff_context` | Modified symbols from `git diff` plus direct 1-hop callers in one compact call. |
 | `code_status` (`code_graph_status` on main `mcp serve`) | Index sync counts, timing, DB size, repo profile, and supported languages. |
 
-15 scriptable CLI subcommands (`serve`, `status`, `config`, `stats`, `sessions`, `enable`, `disable`, `wire`, `init-project`, `project-auto`, `session-opt-in`, `explore`, `slice`, `impact`, `trace`) support `--json` / `--format text|json`. See **[CLI.md#code-graph](../CLI.md#code-graph)** for flags and examples.
+18 scriptable CLI subcommands (`serve`, `status`, `config`, `stats`, `sessions`, `enable`, `disable`, `wire`, `init-project`, `project-auto`, `session-opt-in`, `explore`, `search`, `slice`, `outline`, `impact`, `trace`, `diff-context`) support `--json` / `--format text|json`. See **[CLI.md#code-graph](../CLI.md#code-graph)** for flags and examples.
 
 ---
 
 ## Security & privacy guarantees
 
 1. **100% local, zero network egress:** `code-graph serve` runs strictly over stdio (JSONL and `Content-Length` framing capped at 4 MiB). No listening ports, no cloud index, no third-party relay, and no telemetry leaving the machine.
-2. **Strictly read-only query tools:** all 5 MCP tools declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`. They never modify files or execute shell commands. Management commands on the main `mcp serve` server remain separately gated behind **Administration** and exclude `code-graph serve`.
+2. **Strictly read-only query tools:** all 8 MCP tools declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`. They never modify files or execute shell commands. Management commands on the main `mcp serve` server remain separately gated behind **Administration** and exclude `code-graph serve`.
 3. **Automatic secret & token redaction:** scrubs API keys (`sk-`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `AIza`, `glpat-`, `npm_`, `pypi_`, `hf_`, `gsk_`, `xox*`), AWS keys (`AKIA`/`ASIA`), PEM private key blocks, Bearer/Basic auth headers, URL credentials, and Telegram bot tokens before SQLite indexing and before returning output. Recorded telemetry errors are also redacted and sanitized.
 4. **Sensitive file & dotfile exclusion:** automatically skips dotfiles (`.env`, `.env.*`, `.secrets*`) and key/credential files (`id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `secrets.*`, `credentials.*`).
 5. **Symlink & file-size protection:** skips symlinks during repository walks, opens source files with `O_NOFOLLOW`, caps per-file reads at 2 MiB, and refuses symlinked config or database targets.
