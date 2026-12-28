@@ -138,11 +138,23 @@ pub fn start(prepared: &Prepared, session: &str, deadline: Instant) -> Result<Te
     }
     let command = crate::shell_title::launch_command(&prepared.harness, &prepared.command);
     let launch = crate::harness_metadata::prepare(session, &prepared.harness, &command);
+    let cg_settings = super_desktop::code_graph::settings::load().unwrap_or_default();
+    let cg_default_opt_in =
+        cg_settings.enabled && cg_settings.is_project_auto_enabled(&prepared.directory);
+    super_desktop::code_graph::telemetry::ensure_session(
+        session,
+        &prepared.harness,
+        &prepared.directory,
+        cg_default_opt_in,
+    );
     // tmux may fall back when -c disappears. Guard the actual launcher too so
     // a directory removed after validation cannot execute it elsewhere.
     let guarded = format!(
-        "cd -- {} || exit 1; {}",
+        "cd -- {} || exit 1; export SD_CODE_GRAPH_SESSION={} SD_CODE_GRAPH_WORKSPACE={} SD_CODE_GRAPH_HARNESS={}; {}",
         crate::launch_args::quote(&prepared.directory),
+        crate::launch_args::quote(session),
+        crate::launch_args::quote(&prepared.directory),
+        crate::launch_args::quote(&prepared.harness),
         launch.command
     );
     let exact_session = format!("={session}:");
@@ -168,6 +180,18 @@ pub fn start(prepared: &Prepared, session: &str, deadline: Instant) -> Result<Te
         &["set-option", "-t", &exact_session, "detach-on-destroy", "on"],
         deadline,
     )?;
+    let _ = tmux(
+        &["set-environment", "-t", &exact_session, "SD_CODE_GRAPH_SESSION", session],
+        deadline,
+    );
+    let _ = tmux(
+        &["set-environment", "-t", &exact_session, "SD_CODE_GRAPH_WORKSPACE", &prepared.directory],
+        deadline,
+    );
+    let _ = tmux(
+        &["set-environment", "-t", &exact_session, "SD_CODE_GRAPH_HARNESS", &prepared.harness],
+        deadline,
+    );
     launch.register(session);
     crate::tmux_clipboard::install_session(session);
     Ok(TerminalData {

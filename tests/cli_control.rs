@@ -1210,17 +1210,41 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
                 serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
             ],
         );
-        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(blocked[1]["result"]["tools"].as_array().unwrap().len(), 0);
         assert_eq!(blocked[2]["result"]["isError"], true);
 
-        // Enable, opt-in project & session, and exercise all CLI commands.
+        // Enable globally, verify an opted-out session still gets 0 tools and isError=true.
         assert_eq!(run_json(&["code-graph", "enable", "--json"])["enabled"], true);
+        assert_eq!(run_json(&["code-graph", "project-auto", repo_s, "off", "--json"])["autoOn"], false);
+        let opted_out = send_stdio(
+            &["code-graph", "serve", "--session", "sd_term_opted_out", "--workspace", repo_s],
+            &[
+                cg_init.clone(),
+                cg_initialized.clone(),
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+                serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"code_explore","arguments":{"query":"helper_calc"}}}),
+            ],
+        );
+        assert_eq!(opted_out[1]["result"]["tools"].as_array().unwrap().len(), 0);
+        assert_eq!(opted_out[2]["result"]["isError"], true);
+
+        // Opt-in project & session, verify tools/list now exposes all 8 tools.
         assert_eq!(run_json(&["code-graph", "project-auto", repo_s, "on", "--json"])["autoOn"], true);
         let init_p = run_json(&["code-graph", "init-project", repo_s, "--json"]);
         assert_eq!(init_p["ok"], true);
         let opt = run_json(&["code-graph", "session-opt-in", &sess_id, "on", "--workspace", repo_s, "--harness", "claude", "--json"]);
         assert_eq!(opt["optedIn"], true);
         assert_eq!(opt["badgeColor"], "yellow");
+
+        let opted_in = send_stdio(
+            &["code-graph", "serve", "--session", &sess_id, "--workspace", repo_s],
+            &[
+                cg_init.clone(),
+                cg_initialized.clone(),
+                serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+            ],
+        );
+        assert_eq!(opted_in[1]["result"]["tools"].as_array().unwrap().len(), 8);
 
         let status = run_json(&["code-graph", "status", "--workspace", repo_s, "--rebuild", "--json"]);
         assert_eq!(status["ok"], true);

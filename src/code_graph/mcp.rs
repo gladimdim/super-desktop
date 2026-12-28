@@ -447,6 +447,23 @@ pub fn handle_tool_call_with_cache(
     }
 }
 
+fn tools_available_for(session: &str, workspace: Option<&str>) -> bool {
+    let cfg = settings::load().unwrap_or_default();
+    if !cfg.enabled {
+        return false;
+    }
+    if session.is_empty() {
+        return true;
+    }
+    let ws_str = workspace
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| ".".into());
+    telemetry::is_session_opted_in(session, &ws_str, &cfg)
+}
+
 pub fn run_stdio(
     reader: &mut impl BufRead,
     writer: &mut impl Write,
@@ -473,13 +490,20 @@ pub fn run_stdio(
                     "id": id_val,
                     "result": {
                         "protocolVersion": proto,
-                        "capabilities": { "tools": {} },
+                        "capabilities": { "tools": { "listChanged": true } },
                         "serverInfo": { "name": "super-desktop-code-graph", "version": env!("CARGO_PKG_VERSION") }
                     }
                 })
             }
             "ping" => json!({ "jsonrpc": "2.0", "id": id_val, "result": {} }),
-            "tools/list" => json!({ "jsonrpc": "2.0", "id": id_val, "result": { "tools": tools_list() } }),
+            "tools/list" => {
+                let tools = if tools_available_for(session, workspace) {
+                    tools_list()
+                } else {
+                    json!([])
+                };
+                json!({ "jsonrpc": "2.0", "id": id_val, "result": { "tools": tools } })
+            }
             "tools/call" => {
                 let name = msg.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
                 let args = msg.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
@@ -582,7 +606,8 @@ mod tests {
         assert_eq!(replies.len(), 4);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
         assert_eq!(replies[1]["result"], json!({}));
-        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), 8);
+        let expected_tools = if tools_available_for("", None) { 8 } else { 0 };
+        assert_eq!(replies[2]["result"]["tools"].as_array().unwrap().len(), expected_tools);
         assert_eq!(replies[3]["error"]["code"], -32601);
 
         // Content-Length

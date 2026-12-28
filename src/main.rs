@@ -1005,10 +1005,23 @@ fn ensure_harness_integrations() {
                 let _ = hermes::connect_plugin();
             }
             if super_desktop::code_graph::settings::load().is_ok_and(|s| s.enabled) {
+                super_desktop::code_graph::settings::wire_global_rules();
                 let exe = super_desktop::code_graph::settings::executable();
                 let needs_wire = super_desktop::code_graph::settings::detect_harness_wiring(&exe)
                     .iter()
-                    .any(|st| st.config_exists && !st.wired_to_sd);
+                    .any(|st| {
+                        let dir_present = if st.id == "claude" {
+                            st.config_exists
+                                || st
+                                    .config_path
+                                    .parent()
+                                    .is_some_and(|h| h.join(".claude").is_dir())
+                        } else {
+                            st.config_exists
+                                || st.config_path.parent().is_some_and(std::path::Path::is_dir)
+                        };
+                        dir_present && !st.wired_to_sd && !st.wired_other
+                    });
                 if needs_wire {
                     let _ = super_desktop::code_graph::settings::wire_harnesses(&exe);
                 }

@@ -421,8 +421,9 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
     let (wired_to_sd, wired_other) = if cx_path.is_file() {
         let text = fs::read_to_string(&cx_path).unwrap_or_default();
         if let Some(block) = extract_toml_section(&text, "mcp_servers.code-graph") {
-            let is_sd = block.contains("super-desktop") && block.contains("\"code-graph\"");
-            (is_sd, !is_sd)
+            let has_cmd = block.contains("super-desktop") && block.contains("\"code-graph\"");
+            let has_env = block.contains("env_vars") && block.contains("SD_CODE_GRAPH_SESSION");
+            (has_cmd && has_env, !has_cmd)
         } else {
             (false, false)
         }
@@ -460,7 +461,7 @@ fn extract_toml_section<'a>(text: &'a str, section: &str) -> Option<&'a str> {
 fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
     let escaped_exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
     let new_block = format!(
-        "[mcp_servers.code-graph]\ncommand = \"{escaped_exe}\"\nargs = [\"code-graph\", \"serve\"]\n"
+        "[mcp_servers.code-graph]\ncommand = \"{escaped_exe}\"\nargs = [\"code-graph\", \"serve\"]\nenv_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]\n"
     );
     let header = "[mcp_servers.code-graph]";
     if let Some((start, _)) = text
@@ -692,14 +693,23 @@ pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
 
     // Claude Code
     let cl_path = home.join(".claude.json");
-    results.push(wire_json_file(
-        "claude",
-        "Claude Code",
-        &cl_path,
-        "mcpServers",
-        json!({ "type": "stdio", "command": exe_str, "args": ["code-graph", "serve"], "env": {} }),
-        0o600,
-    ));
+    if cl_path.is_file() || home.join(".claude").is_dir() {
+        results.push(wire_json_file(
+            "claude",
+            "Claude Code",
+            &cl_path,
+            "mcpServers",
+            json!({ "type": "stdio", "command": exe_str, "args": ["code-graph", "serve"], "env": {} }),
+            0o600,
+        ));
+    } else {
+        results.push(HarnessWireResult {
+            id: "claude",
+            label: "Claude Code",
+            ok: false,
+            message: "Config directory not found".into(),
+        });
+    }
 
     // Codex
     let cx_path = home.join(".codex/config.toml");
@@ -829,10 +839,16 @@ mod tests {
         assert!(added.contains("[mcp_servers.blender]"));
         assert!(added.contains("[mcp_servers.code-graph]"));
         assert!(added.contains("command = \"/usr/bin/super-desktop-client\""));
+        assert!(added.contains(
+            "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"
+        ));
 
         let replaced = upsert_toml_code_graph(&added, "/home/u/.local/bin/super-desktop");
         assert_eq!(replaced.matches("[mcp_servers.code-graph]").count(), 1);
         assert!(replaced.contains("/home/u/.local/bin/super-desktop"));
+        assert!(replaced.contains(
+            "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"
+        ));
         assert!(replaced.contains("[mcp_servers.blender]"));
     }
 
