@@ -77,7 +77,7 @@
         "ESP32-S3 client: a 1.54 inch board that lists agents and sends prompts over Wi-Fi, paired with a TV code",
         "Bring-your-own Telegram bot with a live Telegram Mini Web App plus 1-card-1-topic Forum groups",
         "100% CLI and local stdio MCP support (99 tools, idempotent --request-id receipts)",
-        "Built-in Rust SQLite FTS5 Code Graph MCP (code_explore, code_slice, code_impact, code_trace, code_status) across 18+ languages and game engines (Godot, Unity, Unreal, Rust, TS/JS, Python, Go, Swift, Kotlin) with per-terminal Green/Yellow/Red badges, Statistics Usage token-savings tracking, auto-configured harness wiring, and built-in secret redaction",
+        "Built-in Rust SQLite FTS5 Code Graph MCP (code_explore, code_search, code_slice, code_outline, code_impact, code_trace, code_diff_context, code_status) across 30+ languages and game engines with strict per-repo .codegraphtool/index.sqlite isolation, per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret redaction",
         "Plugins written by your own AI agent in QML",
         "SD Editor for files your agents write",
         "4K and HiDPI terminal typography engine with manual pixel-grid hinting, panel presets (Crisp 4K, QD-OLED, IPS LCD, 4K Retina, Sharp Grid), Current vs After live VTE preview, 3-step A/B Eye Test, variable weight, subpixel layouts, anti-halation OLED contrast, per-monitor profiles, live Ctrl+=/−/0 zoom, and CLI preferences",
@@ -1102,7 +1102,7 @@
       <div class="section-head">
         <p class="eyebrow">Built-in Rust Code Graph MCP</p>
         <h2>Cut agent token usage by up to 94% with exact symbol slices.</h2>
-        <p>No extra Python or Node daemon. SUPER DESKTOP ships a native Rust SQLite FTS5 Code Graph engine with BM25 search, multi-hop call/scene impact, live Green/Yellow/Red terminal badges, and automatic secret redaction across 18+ languages and game engines.</p>
+        <p>No extra Python or Node daemon. SUPER DESKTOP ships a native Rust SQLite FTS5 Code Graph engine isolated per repo in <code>.codegraphtool/index.sqlite</code>, with BM25 search, multi-hop call/scene impact, daily savings history, API cost estimates, live Green/Yellow/Red terminal badges, and automatic secret redaction across 30+ languages and game engines.</p>
       </div>
 
       <div class="cg-kpi-strip" aria-label="Observed Code Graph token savings">
@@ -1123,22 +1123,22 @@
         </div>
         <div class="cg-kpi-box">
           <div class="k-lbl">Languages</div>
-          <div class="k-val plain">18+</div>
-          <div class="k-sub">Godot, Unity, Unreal, Rust, TS…</div>
+          <div class="k-val plain">30+</div>
+          <div class="k-sub">Rust, Godot, Unity, Unreal, TS, SQL…</div>
         </div>
       </div>
 
       <div class="cg-mini-repos" aria-label="Observed savings per repository">
-        <div class="cg-mini-repo"><strong>SichWorld</strong><span class="pct">94%</span></div>
+        <div class="cg-mini-repo"><strong>godot-rust-game</strong><span class="pct">94%</span></div>
         <div class="cg-mini-repo"><strong>super-desktop</strong><span class="pct">90%</span></div>
-        <div class="cg-mini-repo"><strong>DefendUSVR</strong><span class="pct">70%</span></div>
-        <div class="cg-mini-repo"><strong>eastern_wars</strong><span class="pct">79%</span></div>
+        <div class="cg-mini-repo"><strong>unity-vr-project</strong><span class="pct">70%</span></div>
+        <div class="cg-mini-repo"><strong>godot-strategy</strong><span class="pct">79%</span></div>
       </div>
 
       <div class="pillars">
         <div class="pillar">
-          <h3>Exact slices &amp; multi-hop impact</h3>
-          <p><code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, and <code>code_status</code> with incremental <code>(mtime_ns, size)</code> sync and Unity GUID / Godot scene edges.</p>
+          <h3>8 read-only tools &amp; multi-hop impact</h3>
+          <p><code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>, and <code>code_status</code> with incremental <code>(mtime_ns, size)</code> sync and isolated <code>.codegraphtool/index.sqlite</code>.</p>
         </div>
         <div class="pillar">
           <h3>Live badges &amp; Statistics Usage</h3>

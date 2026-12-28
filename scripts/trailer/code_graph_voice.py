@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate a scene-synced English voiceover for the 28s Code Graph MCP trailer
-and mux it into ~/SynologyDrive/GameDevFiles/super-desktop/code-graph{,-square}.mp4.
+and mux it into out/code-graph{,-square}.mp4 (override with CG_TRAILER_OUT).
 
 Run:
     uv run --with edge-tts python3 scripts/trailer/code_graph_voice.py
@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import edge_tts
@@ -20,10 +21,9 @@ DURATION = 28.0
 VOICE_PRIMARY = "en-US-BrianNeural"
 VOICE_FALLBACK = "en-US-GuyNeural"
 SCRATCH = Path(
-    "/home/gladimdim/.gemini/antigravity-cli/brain/"
-    "9e514e34-3c9e-49d8-b211-543f4343c1c1/scratch/cg-voice"
+    os.environ.get("CG_VOICE_SCRATCH", Path(tempfile.gettempdir()) / "sd-cg-voice")
 )
-OUT_DIR = Path.home() / "SynologyDrive/GameDevFiles/super-desktop"
+OUT_DIR = Path(os.environ.get("CG_TRAILER_OUT", ROOT / "out"))
 VIDEOS = [
     OUT_DIR / "code-graph.mp4",
     OUT_DIR / "code-graph-square.mp4",

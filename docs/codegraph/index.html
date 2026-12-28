@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>Code Graph MCP — Built-in Rust SQLite FTS5 Engine &amp; Live Token Savings | SUPER DESKTOP</title>
-<meta name="description" content="Built-in native Rust SQLite FTS5 Code Graph MCP for SUPER DESKTOP. Exact symbol slices, multi-hop impact, and cross-file traces across 18+ languages and game engines with up to 94% observed token savings.">
+<meta name="description" content="Built-in native Rust SQLite FTS5 Code Graph MCP for SUPER DESKTOP. Exact symbol slices, regex search, multi-hop impact, and cross-file traces across 30+ languages and game engines with strict per-repo .codegraphtool isolation.">
 <link rel="canonical" href="https://superdesktop.dmytrogladkyi.com/codegraph/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SUPER DESKTOP">
 <meta property="og:url" content="https://superdesktop.dmytrogladkyi.com/codegraph/">
 <meta property="og:title" content="Code Graph MCP — Built-in Rust Code Graph &amp; Live Token Savings">
-<meta property="og:description" content="Observed ~1.4M tokens saved (87% reduction) across 82 real agent queries in Godot, Unity, and Rust repos. Zero Python/Node daemons, automatic secret redaction, 15 CLI commands and dual MCP servers.">
+<meta property="og:description" content="Observed ~1.4M tokens saved (87% reduction) across 82 real agent queries. Zero Python/Node daemons, automatic secret redaction, 8 read-only MCP tools, 18 CLI commands, and per-repo .codegraphtool isolation.">
 <meta property="og:image" content="https://superdesktop.dmytrogladkyi.com/media/social-card.jpg">
 <meta name="theme-color" content="#0c0e11">
 <link rel="icon" href="../favicon.ico">
@@ -39,11 +39,11 @@
   "url": "https://superdesktop.dmytrogladkyi.com/codegraph/",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "isAccessibleForFree": true,
-  "description": "Built-in native Rust SQLite FTS5 Code Graph MCP server for SUPER DESKTOP. Returns exact symbol slices, multi-hop call and game-engine scene impact, and cross-file traces across 18+ languages with automatic secret redaction, O_NOFOLLOW symlink protection, owner-only 0700/0600 storage, and live token-savings tracking.",
+  "description": "Built-in native Rust SQLite FTS5 Code Graph MCP server for SUPER DESKTOP. Returns exact symbol slices, grouped body search, file outlines, diff context, multi-hop call and game-engine scene impact, and cross-file traces across 30+ languages with strict per-repo .codegraphtool isolation, automatic secret redaction, O_NOFOLLOW symlink protection, owner-only 0700/0600 storage, and live daily token-savings analytics.",
   "featureList": [
     "Native Rust SQLite FTS5 incremental code index (mtime_ns, size)",
-    "Five read-only MCP tools: code_explore, code_slice, code_impact, code_trace, code_status",
-    "15 scriptable CLI commands with strict --json output",
+    "Eight read-only MCP tools: code_explore, code_search, code_slice, code_outline, code_impact, code_trace, code_diff_context, code_status",
+    "18 scriptable CLI commands with strict --json output",
     "Support for Rust, Godot, Unity, Unreal C++, TypeScript/JavaScript, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, and Markdown",
     "Automatic redaction of API keys, AWS keys, PEM private keys, Bearer/Basic auth, URL credentials, and Telegram tokens",
     "Skips dotfiles and key files, refuses symlinks via O_NOFOLLOW, and enforces 0700/0600 owner-only config and database files",
@@ -142,7 +142,7 @@
             <tbody>
               <tr>
                 <td>
-                  <span class="repo-name">SichWorld</span>
+                  <span class="repo-name">godot-rust-game</span>
                   <span class="repo-stack">Godot (.gd, .tscn, .gdshader) + Rust + Web</span>
                 </td>
                 <td class="num">20</td>
@@ -159,7 +159,7 @@
               <tr>
                 <td>
                   <span class="repo-name">super-desktop</span>
-                  <span class="repo-stack">Rust + Kotlin + Swift + C++ constellation</span>
+                  <span class="repo-stack">Rust + QML + C++ (GTK4 / Qt Quick)</span>
                 </td>
                 <td class="num">17</td>
                 <td class="num">~608.3k</td>
@@ -174,7 +174,7 @@
               </tr>
               <tr>
                 <td>
-                  <span class="repo-name">DefendUSVR</span>
+                  <span class="repo-name">unity-vr-project</span>
                   <span class="repo-stack">Unity C# + Prefabs + Scenes + HLSL Shaders</span>
                 </td>
                 <td class="num">44</td>
@@ -190,7 +190,7 @@
               </tr>
               <tr>
                 <td>
-                  <span class="repo-name">eastern_wars</span>
+                  <span class="repo-name">godot-strategy</span>
                   <span class="repo-stack">Godot game repository</span>
                 </td>
                 <td class="num">1</td>
@@ -277,7 +277,7 @@
         <div class="how-card">
           <div class="how-step">02 · Query precisely</div>
           <h3>Exact Symbol &amp; Graph Slices</h3>
-          <p>Agents call <code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, or <code>code_trace</code> to get line-numbered code ranges, reverse callers, and shortest BFS paths inside a strict line budget — cutting ~87% of input tokens.</p>
+          <p>Agents call <code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>, or <code>code_diff_context</code> to get line-numbered code ranges, reverse callers, and shortest BFS paths inside a strict line/token budget — cutting ~87% of input tokens.</p>
         </div>
         <div class="how-card">
           <div class="how-step">03 · Track &amp; control</div>
@@ -325,7 +325,7 @@
             <span class="step-num">3</span>
             <h3>Optional: expose on the main <code>mcp serve</code> server</h3>
           </div>
-          <p>If an agent already connects to <code>super-desktop mcp serve</code>, enable <strong>Settings → MCP → Use Code Graph</strong>. This adds the five read-only tools (<code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_graph_status</code>) directly on the main server without a separate MCP entry.</p>
+          <p>If an agent already connects to <code>super-desktop mcp serve</code>, enable <strong>Settings → MCP → Use Code Graph</strong>. This adds the eight read-only tools (<code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>, <code>code_graph_status</code>) directly on the main server without a separate MCP entry.</p>
           <div class="cmd-row">
             <code id="cg-tut-3">super-desktop code-graph wire --json</code>
             <button type="button" class="copy-btn" data-copy="cg-tut-3">Copy</button>
@@ -354,7 +354,7 @@
   <section id="tools">
     <div class="wrap">
       <div class="section-head">
-        <p class="eyebrow">5 read-only MCP tools</p>
+        <p class="eyebrow">8 read-only MCP tools</p>
         <h2>One call instead of ten <code>grep</code> and <code>read_file</code> round-trips.</h2>
         <p>Every tool exposes strict JSON schemas with read-only MCP annotations, incremental auto-sync by <code>(mtime_ns, size)</code>, and bounded output budgets.</p>
       </div>
@@ -542,7 +542,7 @@ Languages: Rust · GDScript/Godot · Unity C# · Unreal C++ · ...</pre>
     <div class="wrap">
       <div class="section-head">
         <p class="eyebrow">CLI &amp; MCP quick start</p>
-        <h2>15 scriptable CLI commands with strict <code>--json</code> output.</h2>
+        <h2>18 scriptable CLI commands with strict <code>--json</code> output.</h2>
         <p>Every read and management subcommand supports <code>--json</code> / <code>--format text|json</code> and exits cleanly with non-zero codes on invalid arguments or insecure configs.</p>
       </div>
 
@@ -586,10 +586,10 @@ Languages: Rust · GDScript/Godot · Unity C# · Unreal C++ · ...</pre>
 
       <div class="agent-summary">
         <h3>What it is</h3>
-        <p><strong>SUPER DESKTOP Code Graph MCP</strong> is a built-in, open-source (GPL-3.0), native Rust code-indexing and graph-query engine shipped inside SUPER DESKTOP for Omarchy Linux (Arch Linux + Hyprland). It indexes multi-language software and game repositories into a local SQLite FTS5 WAL database and serves five strictly read-only MCP tools (<code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_status</code>) plus 15 <code>--json</code> CLI subcommands. It requires no Python, Node.js, Docker, background indexer daemon, API keys, accounts, or cloud services. Observed real-session savings total <strong>1,397,329 tokens (~1.4M)</strong> across <strong>82 queries</strong> in 4 repositories — an <strong>87% net reduction</strong> (up to 94% on large Godot/Rust projects).</p>
+        <p><strong>SUPER DESKTOP Code Graph MCP</strong> is a built-in, open-source (GPL-3.0), native Rust code-indexing and graph-query engine shipped inside SUPER DESKTOP for Omarchy Linux (Arch Linux + Hyprland). Each enabled repository is strictly isolated in its own gitignored <code>.codegraphtool/index.sqlite</code> WAL database. It serves eight strictly read-only MCP tools (<code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>, <code>code_status</code>) plus 18 <code>--json</code> CLI subcommands, daily savings history, and per-harness API cost estimates. It requires no Python, Node.js, Docker, background indexer daemon, API keys, accounts, or cloud services.</p>
         <div class="agent-facts">
-          <div class="agent-fact"><strong>Engine</strong><span>Native Rust + SQLite FTS5 WAL</span></div>
-          <div class="agent-fact"><strong>Languages</strong><span>Rust, Godot, Unity C#, Unreal C++, TS/JS, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, Markdown</span></div>
+          <div class="agent-fact"><strong>Engine</strong><span>Native Rust + SQLite FTS5 WAL (<code>.codegraphtool/</code>)</span></div>
+          <div class="agent-fact"><strong>Languages</strong><span>30+: Rust, Godot, Unity C#, Unreal C++, TS/JS, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, Markdown</span></div>
           <div class="agent-fact"><strong>MCP servers</strong><span>Standalone <code>code-graph serve</code> (JSONL + <code>Content-Length</code>) &amp; main <code>mcp serve</code> (opt-in)</span></div>
           <div class="agent-fact"><strong>Mobile &amp; Desktop</strong><span>Per-card Green/Yellow/Red toggles + 4-slot <code>Code Graph · Total saved</code> tile (Android &amp; iOS, Protocol v3)</span></div>
         </div>

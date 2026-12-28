@@ -2379,13 +2379,16 @@ lease when explicit sizing is needed.</p>
 multi-language codebases. Two stdio MCP entry points expose it:</p>
 <ul>
 <li><strong><code>super-desktop code-graph serve [--session ID] [--workspace PATH]</code></strong> — the
-  standalone Code Graph MCP server wired into installed harnesses. Exposes 5
-  read-only tools (<code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>,
-  <code>code_status</code>), supports both JSONL and <code>Content-Length</code> framing, and is
-  gated by <strong>Settings → Code Graph</strong> plus per-session opt-in.</li>
+  standalone Code Graph MCP server wired into installed harnesses. Exposes 8
+  read-only tools (<code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>,
+  <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>, <code>code_status</code>), supports
+  both JSONL and <code>Content-Length</code> framing, returns <code>tools: []</code> when disabled or
+  when the card is not opted in, and is gated by <strong>Settings → Code Graph</strong> plus
+  per-session opt-in.</li>
 <li><strong><code>super-desktop mcp serve</code></strong> — the main SUPER DESKTOP MCP server. Exposes
-  the 5 direct offline read-only tools (<code>code_explore</code>, <code>code_slice</code>,
-  <code>code_impact</code>, <code>code_trace</code>, <code>code_graph_status</code>) under <strong>Settings → MCP →
+  the 8 direct offline read-only tools (<code>code_explore</code>, <code>code_search</code>,
+  <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>,
+  <code>code_diff_context</code>, <code>code_graph_status</code>) under <strong>Settings → MCP →
   Use Code Graph</strong> (<code>codeGraph</code>), plus <code>code_graph_command</code> under
   <strong>Administer this desktop</strong> (<code>administration</code>) for non-blocking <code>code-graph</code>
   CLI workflows.</li>
@@ -2412,8 +2415,8 @@ multi-language codebases. Two stdio MCP entry points expose it:</p>
 <td>Show settings, harness wiring status and copyable MCP JSON</td>
 </tr>
 <tr>
-<td><code>code-graph stats</code></td>
-<td>Show token-savings totals, projects and harness sessions</td>
+<td><code>code-graph stats [--days N|all]</code></td>
+<td>Show daily savings history, harness API value estimates, tool stats, projects and sessions</td>
 </tr>
 <tr>
 <td><code>code-graph sessions</code></td>
@@ -2444,12 +2447,20 @@ multi-language codebases. Two stdio MCP entry points expose it:</p>
 <td>Toggle per-session opt-in override</td>
 </tr>
 <tr>
-<td><code>code-graph explore QUERY [--workspace PATH] [--budget N] [--session ID]</code></td>
-<td>Search symbols and return ranked source slices</td>
+<td><code>code-graph explore QUERY [--workspace PATH] [--mode full\|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID]</code></td>
+<td>Search symbols and return ranked source slices or compact outline</td>
 </tr>
 <tr>
-<td><code>code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--session ID]</code></td>
+<td><code>code-graph search PATTERN [--workspace PATH] [--path P] [--repo R] [--context N] [--expand] [--literal] [--ignore-case] [--max-matches N] [--max-tokens N] [--session ID]</code></td>
+<td>Regex/literal body search grouped by enclosing symbol (replaces <code>rg</code>/<code>grep</code>)</td>
+</tr>
+<tr>
+<td><code>code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID]</code></td>
 <td>Return exact numbered source slices</td>
+</tr>
+<tr>
+<td><code>code-graph outline FILE [--workspace PATH] [--max-symbols N] [--session ID]</code></td>
+<td>List symbols, lines, signatures and refs of one file</td>
 </tr>
 <tr>
 <td><code>code-graph impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]</code></td>
@@ -2458,6 +2469,10 @@ multi-language codebases. Two stdio MCP entry points expose it:</p>
 <tr>
 <td><code>code-graph trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]</code></td>
 <td>Find shortest call, import or scene path</td>
+</tr>
+<tr>
+<td><code>code-graph diff-context [--workspace PATH] [--base REF] [--staged] [--max-tokens N] [--session ID]</code></td>
+<td>Show modified symbols from <code>git diff</code> plus 1-hop callers</td>
 </tr>
 </tbody>
 </table></div>

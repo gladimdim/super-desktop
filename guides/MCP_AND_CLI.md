@@ -20,7 +20,7 @@ Configure an MCP client to launch the local server:
 Use an absolute executable path if your client does not inherit your shell's
 PATH. The server uses stdio and supports MCP 2025-11-25 and 2025-03-26.
 Fresh preferences expose 14 metadata tools. Enabling every permission exposes
-99 tools covering terminal input and output, prompts and history, files, notes,
+102 tools covering terminal input and output, prompts and history, files, notes,
 workspace layouts, SD Editor buffers, plugins, Telegram, peers, optional
 **Use Code Graph** tools, and desktop administration. Discovery works offline.
 For the built-in Rust Code Graph MCP server, setup tutorial, and security model,

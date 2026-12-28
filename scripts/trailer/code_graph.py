@@ -4,8 +4,8 @@
 Shows what Code Graph does, how it indexes source code locally on the user's
 machine, how it saves tokens, and how users control it across desktop & mobile.
 
-python3 scripts/trailer/code_graph.py wide ~/SynologyDrive/GameDevFiles/super-desktop/code-graph.mp4
-python3 scripts/trailer/code_graph.py square ~/SynologyDrive/GameDevFiles/super-desktop/code-graph-square.mp4
+python3 scripts/trailer/code_graph.py wide out/code-graph.mp4
+python3 scripts/trailer/code_graph.py square out/code-graph-square.mp4
 Requires Pycairo, PyGObject with PangoCairo, Adwaita Sans/Mono, rsvg-convert and ffmpeg.
 Use --still SECONDS with a PNG output to render a single frame, or --proof DIR for keyframes.
 """
@@ -677,10 +677,10 @@ def draw_stats_stage(t):
     center("=", 607, 152, 34, MINT, 900, alpha=p_kpi)
 
     rows = [
-        ("SichWorld", "Godot + Rust + Web", 20, "~624.2k", 0.94),
-        ("super-desktop", "Rust + Kotlin + Swift + C++", 17, "~547.8k", 0.90),
-        ("DefendUSVR", "Unity C# + Prefabs + HLSL", 44, "~221.3k", 0.70),
-        ("eastern_wars", "Godot game repo", 1, "~4.0k", 0.79),
+        ("godot-rust-game", "Godot + Rust + Web", 20, "~624.2k", 0.94),
+        ("super-desktop", "Rust + QML + C++", 17, "~547.8k", 0.90),
+        ("unity-vr-project", "Unity C# + Prefabs + HLSL", 44, "~221.3k", 0.70),
+        ("godot-strategy", "Godot game repo", 1, "~4.0k", 0.79),
     ]
     for i, (repo, stack, q, saved, pct) in enumerate(rows):
         ry = 246 + i * 86

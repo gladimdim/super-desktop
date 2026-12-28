@@ -1455,13 +1455,16 @@ SUPER DESKTOP ships a built-in, GTK-free Rust SQLite FTS5 Code Graph engine for
 multi-language codebases. Two stdio MCP entry points expose it:
 
 - **`super-desktop code-graph serve [--session ID] [--workspace PATH]`** — the
-  standalone Code Graph MCP server wired into installed harnesses. Exposes 5
-  read-only tools (`code_explore`, `code_slice`, `code_impact`, `code_trace`,
-  `code_status`), supports both JSONL and `Content-Length` framing, and is
-  gated by **Settings → Code Graph** plus per-session opt-in.
+  standalone Code Graph MCP server wired into installed harnesses. Exposes 8
+  read-only tools (`code_explore`, `code_search`, `code_slice`, `code_outline`,
+  `code_impact`, `code_trace`, `code_diff_context`, `code_status`), supports
+  both JSONL and `Content-Length` framing, returns `tools: []` when disabled or
+  when the card is not opted in, and is gated by **Settings → Code Graph** plus
+  per-session opt-in.
 - **`super-desktop mcp serve`** — the main SUPER DESKTOP MCP server. Exposes
-  the 5 direct offline read-only tools (`code_explore`, `code_slice`,
-  `code_impact`, `code_trace`, `code_graph_status`) under **Settings → MCP →
+  the 8 direct offline read-only tools (`code_explore`, `code_search`,
+  `code_slice`, `code_outline`, `code_impact`, `code_trace`,
+  `code_diff_context`, `code_graph_status`) under **Settings → MCP →
   Use Code Graph** (`codeGraph`), plus `code_graph_command` under
   **Administer this desktop** (`administration`) for non-blocking `code-graph`
   CLI workflows.
