@@ -1,15 +1,21 @@
-//! Universal workspace resolver with `.gitignore`-aware walking and gamedev profiles
-//! (Godot, Unity, Unreal Engine, Rust, and generic polyglot repositories).
+//! Universal, strictly per-repository workspace resolver with `.gitignore`-aware walking
+//! and self-contained `<repo>/.codegraphtool/index.sqlite` storage.
 use super::settings::home_dir;
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
+/// Hidden, auto-gitignored directory inside each repository holding its isolated index DB.
+pub const REPO_STATE_DIR: &str = ".codegraphtool";
+/// SQLite index filename stored inside `<repo>/.codegraphtool/`.
+pub const REPO_DB_FILE: &str = "index.sqlite";
+
 pub const SKIP_DIRS: &[&str] = &[
     ".git",
+    REPO_STATE_DIR,
     ".godot",
     ".import",
     ".vscode",
@@ -38,7 +44,6 @@ pub const SKIP_DIRS: &[&str] = &[
     "managed_components",
     "godot-cpp",
     "addons",
-    "legacy_2d",
     ".test_logs",
     "captures",
     ".gradle",
@@ -139,21 +144,106 @@ pub fn find_git_root(start: &Path) -> PathBuf {
     cur.to_path_buf()
 }
 
-fn cache_db_path(name: &str, unique_key: &str) -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home_dir().join(".cache"))
-        .join("super-desktop/code-graph");
-    let mut hasher = Sha256::new();
-    hasher.update(unique_key.as_bytes());
-    let digest = hasher.finalize();
-    let short_hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-    let safe_name: String = name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    base.join(format!("{safe_name}-{short_hex}.sqlite"))
+/// Return the isolated SQLite index path for a repository: `<git_root>/.codegraphtool/index.sqlite`.
+pub fn repo_db_path(git_root: &Path) -> PathBuf {
+    git_root.join(REPO_STATE_DIR).join(REPO_DB_FILE)
+}
+
+fn ensure_repo_gitignore_entry(git_root: &Path) -> io::Result<bool> {
+    if !git_root.join(".git").exists() {
+        return Ok(false);
+    }
+    let gi_path = git_root.join(".gitignore");
+    if let Ok(meta) = fs::symlink_metadata(&gi_path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Refusing to modify symlinked or non-regular .gitignore",
+            ));
+        }
+    }
+    let prev = match fs::read_to_string(&gi_path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let already_ignored = prev.lines().any(|line| {
+        matches!(
+            line.trim(),
+            ".codegraphtool" | ".codegraphtool/" | "/.codegraphtool" | "/.codegraphtool/"
+        )
+    });
+    if already_ignored {
+        return Ok(false);
+    }
+    let mut next = prev;
+    if !next.is_empty() && !next.ends_with('\n') {
+        next.push('\n');
+    }
+    next.push_str(".codegraphtool/\n");
+    crate::platform::fs::atomic_write_private(&gi_path, next.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&gi_path, fs::Permissions::from_mode(0o644));
+    }
+    Ok(true)
+}
+
+/// Ensure `<git_root>/.codegraphtool/` exists with private `0700` permissions, a self-ignoring
+/// `.codegraphtool/.gitignore` (`*\n`), and a `.codegraphtool/` entry in `<git_root>/.gitignore`.
+/// Refuses `/`, `$HOME`, non-directories, and symlinks.
+pub fn ensure_repo_infrastructure(git_root: &Path) -> io::Result<PathBuf> {
+    ensure_repo_infrastructure_with_home(git_root, &home_dir())
+}
+
+pub fn ensure_repo_infrastructure_with_home(git_root: &Path, home: &Path) -> io::Result<PathBuf> {
+    if !git_root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Repository directory does not exist: {}", git_root.display()),
+        ));
+    }
+    let canon_root = fs::canonicalize(git_root).unwrap_or_else(|_| git_root.to_path_buf());
+    let canon_home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    if canon_root == Path::new("/") || canon_root == canon_home {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Refusing to create .codegraphtool inside / or $HOME",
+        ));
+    }
+
+    let state_dir = canon_root.join(REPO_STATE_DIR);
+    if let Ok(meta) = fs::symlink_metadata(&state_dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Refusing non-directory or symlinked {}", state_dir.display()),
+            ));
+        }
+    }
+    crate::platform::fs::ensure_private_dir(&state_dir)?;
+
+    let inner_gi = state_dir.join(".gitignore");
+    if let Ok(meta) = fs::symlink_metadata(&inner_gi) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Refusing non-regular or symlinked {}", inner_gi.display()),
+            ));
+        }
+    }
+    if !inner_gi.exists() {
+        crate::platform::fs::atomic_write_private(&inner_gi, b"*\n")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&inner_gi, fs::Permissions::from_mode(0o644));
+        }
+    }
+
+    ensure_repo_gitignore_entry(&canon_root)?;
+    Ok(repo_db_path(&canon_root))
 }
 
 pub fn parse_godot_autoloads(godot_dir: &Path) -> BTreeMap<String, String> {
@@ -196,121 +286,6 @@ fn has_file_with_ext(dir: &Path, ext: &str) -> bool {
         })
 }
 
-fn build_super_desktop_constellation(git_root: &Path) -> WorkspaceConfig {
-    let parent = git_root.parent().unwrap_or(git_root);
-    let mut roots = Vec::new();
-    let mut extra_files = Vec::new();
-
-    let sd = parent.join("super-desktop");
-    if sd.is_dir() {
-        roots.push(ScanRoot {
-            path: sd.join("src"),
-            repo: "desktop".into(),
-            exts: ext_set(&[".rs"]),
-            rel_base: sd.clone(),
-            prefix: "desktop:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: sd.join("tests"),
-            repo: "desktop_tests".into(),
-            exts: ext_set(&[".rs"]),
-            rel_base: sd.clone(),
-            prefix: "desktop:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: sd.join("qml-host"),
-            repo: "qml_host".into(),
-            exts: ext_set(&[".cpp", ".h", ".hpp", ".qml"]),
-            rel_base: sd.clone(),
-            prefix: "desktop:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: sd.join("skills"),
-            repo: "desktop_qml".into(),
-            exts: ext_set(&[".qml"]),
-            rel_base: sd,
-            prefix: "desktop:".into(),
-            include_unity_meta: false,
-        });
-    }
-    let om = parent.join("OmarchyAILauncher");
-    if om.is_dir() {
-        roots.push(ScanRoot {
-            path: om.join("android"),
-            repo: "android".into(),
-            exts: ext_set(&[".kt"]),
-            rel_base: om.clone(),
-            prefix: "android:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: om.join("designs"),
-            repo: "docs".into(),
-            exts: ext_set(&[".md"]),
-            rel_base: om.clone(),
-            prefix: "omarchy:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: om.join("desktop-docs"),
-            repo: "docs".into(),
-            exts: ext_set(&[".md"]),
-            rel_base: om.clone(),
-            prefix: "omarchy:".into(),
-            include_unity_meta: false,
-        });
-        let proto = om.join("PROTOCOL.md");
-        if proto.is_file() {
-            extra_files.push((proto, "docs".into(), om, "omarchy:".into()));
-        }
-    }
-    let ios = parent.join("super-desktop-ios");
-    if ios.is_dir() {
-        roots.push(ScanRoot {
-            path: ios.join("SuperDesktop"),
-            repo: "ios".into(),
-            exts: ext_set(&[".swift"]),
-            rel_base: ios.clone(),
-            prefix: "ios:".into(),
-            include_unity_meta: false,
-        });
-        roots.push(ScanRoot {
-            path: ios.join("Tests"),
-            repo: "ios_tests".into(),
-            exts: ext_set(&[".swift"]),
-            rel_base: ios,
-            prefix: "ios:".into(),
-            include_unity_meta: false,
-        });
-    }
-    let esp = parent.join("super-desktop-esp32");
-    if esp.is_dir() {
-        roots.push(ScanRoot {
-            path: esp.join("main"),
-            repo: "esp32".into(),
-            exts: ext_set(&[".c", ".h", ".cpp"]),
-            rel_base: esp,
-            prefix: "esp32:".into(),
-            include_unity_meta: false,
-        });
-    }
-
-    let db_path = cache_db_path("super-desktop", "super-desktop-constellation");
-    WorkspaceConfig {
-        profile: "super-desktop",
-        name: "super-desktop".into(),
-        git_root: git_root.to_path_buf(),
-        db_path,
-        roots,
-        extra_files,
-        autoloads: BTreeMap::new(),
-        godot_dir: None,
-    }
-}
-
 pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
     let raw = start
         .map(Path::to_path_buf)
@@ -323,15 +298,7 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
         .and_then(|s| s.to_str())
         .unwrap_or("repo")
         .to_string();
-    let db_path = cache_db_path(&name, &git_root.to_string_lossy());
-
-    // Optional constellation auto-detect for Super Desktop's 4 sibling repos
-    if matches!(
-        name.as_str(),
-        "super-desktop" | "OmarchyAILauncher" | "super-desktop-ios" | "super-desktop-esp32"
-    ) {
-        return build_super_desktop_constellation(&git_root);
-    }
+    let db_path = repo_db_path(&git_root);
 
     // Unity detection: Assets/ + (ProjectSettings/ProjectVersion.txt or *.csproj)
     let assets_dir = git_root.join("Assets");
@@ -449,31 +416,6 @@ pub fn resolve_workspace(start: Option<&Path>) -> WorkspaceConfig {
                     prefix: String::new(),
                     include_unity_meta: false,
                 });
-            }
-            if name == "SichWorld" {
-                let server_src = git_root.parent().map(|p| p.join("SichWorldServer/src"));
-                if let Some(ss) = server_src.filter(|p| p.is_dir()) {
-                    let sroot = ss.parent().unwrap().to_path_buf();
-                    roots.push(ScanRoot {
-                        path: ss,
-                        repo: "rust".into(),
-                        exts: ext_set(&[".rs"]),
-                        rel_base: sroot,
-                        prefix: "server:".into(),
-                        include_unity_meta: false,
-                    });
-                }
-                let war_js = git_root.join("website/war/js");
-                if war_js.is_dir() {
-                    roots.push(ScanRoot {
-                        path: war_js,
-                        repo: "web".into(),
-                        exts: ext_set(&[".js", ".mjs", ".ts"]),
-                        rel_base: git_root.clone(),
-                        prefix: String::new(),
-                        include_unity_meta: false,
-                    });
-                }
             }
             let autoloads = parse_godot_autoloads(&godot_dir);
             return WorkspaceConfig {
@@ -646,4 +588,79 @@ pub fn walk_root_files(root: &ScanRoot) -> Vec<(PathBuf, String, String)> {
         out.push((path.to_path_buf(), rel, ext));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspaces_are_strictly_isolated_per_repo_with_no_hardcoded_siblings() {
+        let tmp = std::env::temp_dir().join(format!("sd-cg-iso-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let repo_a = tmp.join("alpha");
+        let repo_b = tmp.join("beta");
+        fs::create_dir_all(repo_a.join(".git")).unwrap();
+        fs::create_dir_all(repo_a.join("src")).unwrap();
+        fs::create_dir_all(repo_b.join(".git")).unwrap();
+        fs::create_dir_all(repo_b.join("src")).unwrap();
+        fs::write(repo_a.join("Cargo.toml"), "[package]\nname=\"alpha\"\n").unwrap();
+        fs::write(repo_b.join("project.godot"), "[application]\n").unwrap();
+
+        let ws_a = resolve_workspace(Some(&repo_a));
+        let ws_b = resolve_workspace(Some(&repo_b));
+        assert_eq!(ws_a.db_path, repo_a.join(".codegraphtool/index.sqlite"));
+        assert_eq!(ws_b.db_path, repo_b.join(".codegraphtool/index.sqlite"));
+        assert_ne!(ws_a.db_path, ws_b.db_path);
+        assert!(ws_a.roots.iter().all(|r| r.path.starts_with(&repo_a)));
+        assert!(ws_b.roots.iter().all(|r| r.path.starts_with(&repo_b)));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ensure_repo_infrastructure_creates_private_dir_and_gitignore_and_fails_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = std::env::temp_dir().join(format!("sd-cg-infra-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let fake_home = tmp.join("home");
+        let repo = fake_home.join("work/my_repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+
+        // Refuses / and $HOME
+        assert!(ensure_repo_infrastructure_with_home(Path::new("/"), &fake_home).is_err());
+        assert!(ensure_repo_infrastructure_with_home(&fake_home, &fake_home).is_err());
+
+        let db_path = ensure_repo_infrastructure_with_home(&repo, &fake_home).unwrap();
+        assert_eq!(db_path, repo.join(".codegraphtool/index.sqlite"));
+        let dir_mode = fs::metadata(repo.join(".codegraphtool"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(
+            fs::read_to_string(repo.join(".codegraphtool/.gitignore")).unwrap(),
+            "*\n"
+        );
+        let gi = fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert!(gi.contains("target/\n"));
+        assert_eq!(gi.matches(".codegraphtool/").count(), 1);
+
+        // Idempotent second call
+        ensure_repo_infrastructure_with_home(&repo, &fake_home).unwrap();
+        let gi2 = fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert_eq!(gi2.matches(".codegraphtool/").count(), 1);
+
+        // Refuses symlinked .codegraphtool
+        let sym_repo = fake_home.join("work/sym_repo");
+        let outside = tmp.join("outside_dir");
+        fs::create_dir_all(sym_repo.join(".git")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, sym_repo.join(".codegraphtool")).unwrap();
+        assert!(ensure_repo_infrastructure_with_home(&sym_repo, &fake_home).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

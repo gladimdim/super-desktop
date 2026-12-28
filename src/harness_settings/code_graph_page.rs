@@ -1627,9 +1627,9 @@ mod tests {
     #[test]
     #[ignore = "renders a visual preview PNG for user inspection"]
     fn render_code_graph_stats_preview_png() {
-        let out_path = std::path::PathBuf::from(
-            "/home/gladimdim/.gemini/antigravity-cli/brain/dbd14077-fa00-48f4-a7de-09a808ff38cb/scratch/code_graph_stats_chart.png",
-        );
+        let out_path = std::env::var_os("SD_PREVIEW_PNG")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("sd-code-graph-stats-preview.png"));
         if let Some(parent) = out_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }

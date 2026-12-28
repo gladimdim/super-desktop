@@ -431,16 +431,21 @@ fn path_matches_filter(
     if rel_lc.contains(&norm_lc) || disp_lc.contains(&norm_lc) || fp_lc.contains(&norm_lc) {
         return true;
     }
-    // Resolve workspace-relative or sibling paths (e.g. `godot3d/scripts/...` or `../SichWorldServer/...`)
+    // Resolve workspace-relative paths inside git_root only (e.g. `src/sub/...`)
+    let canon_root = lexical_normalize(git_root);
     let joined = lexical_normalize(&git_root.join(&norm));
-    let joined_s = joined.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-    if !joined_s.is_empty() && fp_lc.starts_with(&joined_s) {
-        return true;
+    if joined.starts_with(&canon_root) {
+        let joined_s = joined.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        if !joined_s.is_empty() && fp_lc.starts_with(&joined_s) {
+            return true;
+        }
     }
     if let Ok(canon) = fs::canonicalize(git_root.join(&norm)) {
-        let cs = canon.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-        if fp_lc.starts_with(&cs) {
-            return true;
+        if canon.starts_with(&canon_root) {
+            let cs = canon.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+            if fp_lc.starts_with(&cs) {
+                return true;
+            }
         }
     }
     false

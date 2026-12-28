@@ -90,6 +90,21 @@ pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
     }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
+            if parent
+                .file_name()
+                .is_some_and(|n| n == super::workspaces::REPO_STATE_DIR)
+            {
+                if let Some(repo_root) = parent.parent() {
+                    if !repo_root.as_os_str().is_empty() {
+                        super::workspaces::ensure_repo_infrastructure(repo_root).map_err(|e| {
+                            rusqlite::Error::SqliteFailure(
+                                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                                Some(e.to_string()),
+                            )
+                        })?;
+                    }
+                }
+            }
             crate::platform::fs::ensure_private_dir(parent).map_err(|e| {
                 rusqlite::Error::SqliteFailure(
                     rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),

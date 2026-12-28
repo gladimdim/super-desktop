@@ -55,7 +55,7 @@ pub fn tools_list() -> Value {
                 "additionalProperties": false,
                 "properties": {
                     "pattern": { "type": "string", "description": "Regex or literal pattern (e.g. foo|bar\\.baz)." },
-                    "path": { "type": "string", "description": "Optional path filter (supports subdir/ and ../sibling/)." },
+                    "path": { "type": "string", "description": "Optional path filter (e.g. subdir/)." },
                     "repo": { "type": "string", "description": "Optional repo name filter." },
                     "literal": { "type": "boolean", "description": "Treat pattern as literal text." },
                     "ignore_case": { "type": "boolean", "description": "Case-insensitive match." },

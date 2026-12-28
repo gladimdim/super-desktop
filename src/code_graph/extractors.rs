@@ -211,7 +211,11 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
         "drain", "replace", "exists", "is_file", "is_dir", "display", "to_lowercase",
         "to_ascii_lowercase", "to_uppercase", "to_ascii_uppercase", "saturating_sub",
         "saturating_add", "saturating_mul", "entry", "or_insert", "or_insert_with", "or_default",
-        "first", "last",
+        "first", "last", "file_type", "is_symlink", "parent", "as_os_str", "file_stem", "to_str",
+        "to_string_lossy", "into_owned", "captures", "captures_iter", "find_iter", "replace_all",
+        "get_or_init", "into", "from", "default", "query_row", "query_map", "prepare", "execute",
+        "execute_batch", "is_some_and", "is_ok_and", "to_path_buf", "ancestors",
+        "eq_ignore_ascii_case", "is_ascii_alphanumeric",
     ];
 
     let lines: Vec<&str> = text.lines().collect();
@@ -267,7 +271,7 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
                 }
                 for c in dot_re.captures_iter(bl) {
                     if !skip_methods.contains(&&c[1]) {
-                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], &c[1], "call");
+                        push_edge(&mut seen, &mut edges, &qname, lidx + 1, &c[1], "", "call");
                     }
                 }
             }
@@ -914,7 +918,7 @@ mod tests {
     fn extracts_rust_dot_method_calls_and_skips_std_methods() {
         let rs = "fn tick(w: &mut Wagon, items: &[i32]) {\n    w.prune_occupants();\n    let _ = items.iter().count();\n    let _ = Some(1).unwrap();\n}\n";
         let (_, _, edges) = extract_file(Path::new("tick.rs"), "src/tick.rs", ".rs", rs, &BTreeMap::new());
-        assert!(edges.iter().any(|e| e.2 == "prune_occupants" && e.3 == "prune_occupants" && e.4 == "call"));
+        assert!(edges.iter().any(|e| e.2 == "prune_occupants" && e.3 == "" && e.4 == "call"));
         assert!(!edges.iter().any(|e| e.2 == "iter" || e.2 == "unwrap" || e.2 == "count"));
     }
 }

@@ -499,8 +499,9 @@ const GLOBAL_END: &str = "<!-- code-graph-mcp:end -->";
 const GLOBAL_RULE_BLOCK: &str = r#"<!-- code-graph-mcp:start -->
 ## Native Code Graph MCP (Use First Before `read_file` / `grep`)
 
-On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP **before** reading source files with `read_file` or running broad `grep` scans. Do NOT read schema JSON files first — call these exact signatures directly:
+On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP **before** reading source files with `read_file` or running broad `grep`/`rg` scans. Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Each repository is strictly isolated in its own gitignored `.codegraphtool/index.sqlite`. Do NOT read schema JSON files first — call these exact signatures directly:
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
+- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
 - `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
@@ -516,9 +517,9 @@ const PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
 const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
 ## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
 
-Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or `rg` on source files (sibling repos like `server:`, `android:`, `ios:` are already indexed in the same graph). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Call these exact signatures directly (no need to read schema JSON files first):
+Always query the `code-graph` MCP **before** calling `read_file`, `grep`, or `rg` on source files. Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
-- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/ or ../sibling/>", "expand": false, "max_tokens": 2500}`
+- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
 - `code_outline`: `{"file": "<path>", "max_symbols": 120}`
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
@@ -622,6 +623,14 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
         return false;
     }
     let mut changed = false;
+
+    // Create isolated per-repo `.codegraphtool/` and ensure `.gitignore` ignores it.
+    let gi_before = fs::read_to_string(git_root.join(".gitignore")).unwrap_or_default();
+    let _ = super::workspaces::ensure_repo_infrastructure_with_home(&git_root, home);
+    let gi_after = fs::read_to_string(git_root.join(".gitignore")).unwrap_or_default();
+    if gi_after != gi_before {
+        changed = true;
+    }
 
     let agents = git_root.join("AGENTS.md");
     if !fs::symlink_metadata(&agents).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -796,16 +805,16 @@ mod tests {
 
         let mut s = CodeGraphSettings::default();
         s.enabled = true;
-        s.set_project_auto("/home/user/GitHub/eastern_wars", true);
-        s.set_project_auto("/home/user/GitHub/eastern_wars/private", false);
+        s.set_project_auto("/home/user/projects/my_app", true);
+        s.set_project_auto("/home/user/projects/my_app/private", false);
         save_at(&file, &s).unwrap();
 
         let loaded = load_at(&file).unwrap();
         assert!(loaded.enabled);
-        assert!(loaded.is_project_auto_enabled("/home/user/GitHub/eastern_wars"));
-        assert!(loaded.is_project_auto_enabled("/home/user/GitHub/eastern_wars/game"));
-        assert!(!loaded.is_project_auto_enabled("/home/user/GitHub/eastern_wars/private"));
-        assert!(!loaded.is_project_auto_enabled("/home/user/GitHub/other"));
+        assert!(loaded.is_project_auto_enabled("/home/user/projects/my_app"));
+        assert!(loaded.is_project_auto_enabled("/home/user/projects/my_app/game"));
+        assert!(!loaded.is_project_auto_enabled("/home/user/projects/my_app/private"));
+        assert!(!loaded.is_project_auto_enabled("/home/user/projects/other"));
         let _ = fs::remove_dir_all(&tmp);
     }
 
