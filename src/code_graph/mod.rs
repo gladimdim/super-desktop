@@ -19,6 +19,7 @@ pub use telemetry::{
 
 /// Human-readable list of supported languages shown in Settings and status output.
 pub const SUPPORTED_LANGUAGES: &str =
-    "Rust · GDScript/Godot (.gd, .tscn, .gdshader) · Unity C#/HLSL/ShaderLab/Prefab/Scene/Asmdef · \
-     Unreal C++/UCLASS/UFUNCTION/USF/Build.cs · TypeScript/JavaScript · Python · Go · Java · Kotlin · \
-     Swift · PHP · Ruby · Lua · QML · WGSL/GLSL · Markdown";
+    "Rust · GDScript/Godot (.gd, .tscn, .gdshader, .cs) · Unity C#/HLSL/ShaderLab/Prefab/Scene/Asmdef · \
+     Unreal C++/UCLASS/UFUNCTION/USF/Build.cs · TypeScript/JavaScript · Vue/Svelte/Astro · HTML/CSS/SCSS · \
+     Python · Go · Java · Kotlin · Scala · Swift · Dart · Zig · Elixir · PHP · Ruby · Lua · SQL · \
+     Protobuf · GraphQL · Shell · Terraform · Dockerfile · QML · WGSL/GLSL · Markdown";

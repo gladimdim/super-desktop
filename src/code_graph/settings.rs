@@ -509,7 +509,7 @@ On **every** code, bug-fix, refactor, or feature task, call the `code-graph` MCP
 - `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
 - CLI fallback: `super-desktop code-graph explore "<query>"`
 
-Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`), Unity (`.cs`, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TS/JS, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, and Markdown. The SQLite FTS5 index auto-syncs by `(mtime_ns, size)` — never ask to re-index it.
+Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`, `.cs`), Unity (`.cs`, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TS/JS, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, and Markdown. The SQLite FTS5 index auto-syncs by `(mtime_ns, size)` — never ask to re-index it.
 <!-- code-graph-mcp:end -->"#;
 
 const PROJECT_START: &str = "<!-- super-desktop-code-graph:start -->";

@@ -7,7 +7,7 @@ Web overview with interactive tool examples and savings estimator: **[superdeskt
 **SUPER DESKTOP Code Graph MCP** is a built-in native Rust code-indexing and graph-query engine backed by SQLite FTS5. It replaces repeated `grep` and whole-file reads with exact line-numbered symbol slices, multi-hop call/scene impact, and cross-file dependency traces.
 
 - **Zero extra runtimes:** runs natively in Rust inside `super-desktop` and the GTK-free `super-desktop-client`. No Python venv, no Node.js server, no Docker container, no background indexer daemon, and no cloud service.
-- **18+ languages & game engines:** Rust, Godot (`.gd`, `.tscn`, `.gdshader`), Unity (C#, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TypeScript/JavaScript, Python, Go, Java, Kotlin, Swift, PHP, Ruby, Lua, QML, WGSL/GLSL, and Markdown.
+- **28+ languages & game engines:** Rust, Godot (`.gd`, `.tscn`, `.gdshader`, `.cs`), Unity (C#, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TypeScript/JavaScript, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, and Markdown.
 - **Observed real-session savings:**
 
 | Project | Queries | Avoided | Returned | Saved | Reduction |

@@ -317,8 +317,10 @@ fn format_slice(
 fn is_source_ext_hint(tok: &str) -> bool {
     const EXTS: &[&str] = &[
         ".rs", ".gd", ".gdshader", ".tscn", ".cs", ".shader", ".hlsl", ".h", ".hpp", ".c", ".cpp",
-        ".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".go", ".java", ".kt", ".swift", ".php",
-        ".rb", ".lua", ".qml", ".wgsl", ".glsl", ".md",
+        ".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", ".svelte", ".astro", ".html", ".htm", ".css",
+        ".scss", ".sass", ".sql", ".proto", ".graphql", ".gql", ".sh", ".bash", ".zsh", ".tf",
+        ".tfvars", ".dockerfile", ".dart", ".zig", ".ex", ".exs", ".scala", ".sc", ".py", ".go",
+        ".java", ".kt", ".swift", ".php", ".rb", ".lua", ".qml", ".wgsl", ".glsl", ".md",
     ];
     let lc = tok.to_ascii_lowercase();
     EXTS.iter().any(|e| lc.ends_with(e))

@@ -100,6 +100,30 @@ pub const ALL_SUPPORTED_EXTS: &[&str] = &[
     ".vert",
     ".frag",
     ".comp",
+    ".vue",
+    ".svelte",
+    ".astro",
+    ".html",
+    ".htm",
+    ".css",
+    ".scss",
+    ".sass",
+    ".sql",
+    ".proto",
+    ".graphql",
+    ".gql",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".tf",
+    ".tfvars",
+    ".dockerfile",
+    ".dart",
+    ".zig",
+    ".ex",
+    ".exs",
+    ".scala",
+    ".sc",
     ".md",
 ];
 
@@ -641,6 +665,8 @@ pub fn walk_root_files(root: &ScanRoot) -> Vec<(PathBuf, String, String)> {
         }
         let ext = if root.include_unity_meta && fn_str.ends_with(".cs.meta") {
             ".cs.meta".to_string()
+        } else if fn_lc == "dockerfile" || fn_lc.starts_with("dockerfile.") {
+            ".dockerfile".to_string()
         } else {
             match path.extension().and_then(|s| s.to_str()) {
                 Some(e) => format!(".{}", e.to_ascii_lowercase()),
