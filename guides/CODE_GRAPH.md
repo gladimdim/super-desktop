@@ -26,7 +26,7 @@ Counts are recorded locally from live agent sessions (~4 bytes/token) inside an 
 
 1. **Incremental SQLite FTS5 index:** scans each repository into a local SQLite WAL cache containing files, symbols, call edges, imports, HTTP routes, Godot scenes, Unity prefab GUIDs, and Unreal classes. Re-syncs automatically by `(mtime_ns, size)` in milliseconds.
 2. **Exact symbol & graph queries:** agents request budgeted, line-numbered code slices, reverse callers, and shortest BFS paths in a single tool call instead of reading entire files.
-3. **Live badges & mobile sync:** every query logs exact avoided vs. returned bytes. Desktop terminal cards and paired Android/iOS companion apps show live Green/Yellow/Red toggle pills and a selectable **Code Graph · Total saved** usage tile.
+3. **Live badges & mobile sync:** every query logs estimated avoided vs. returned bytes. Desktop terminal cards and paired Android/iOS companion apps show live Green/Yellow/Red toggle pills and a selectable **Code Graph · Total saved** usage tile.
 
 ---
 
@@ -98,7 +98,7 @@ You can also view live per-project and per-session savings in **⚙ Settings →
 ## Security & privacy guarantees
 
 1. **100% local, zero network egress:** `code-graph serve` runs strictly over stdio (JSONL and `Content-Length` framing capped at 4 MiB). No listening ports, no cloud index, no third-party relay, and no telemetry leaving the machine.
-2. **Strictly read-only query tools:** all 8 MCP tools declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`. They never modify files or execute shell commands. Management commands on the main `mcp serve` server remain separately gated behind **Administration** and exclude `code-graph serve`.
+2. **Read-only query tools:** all 8 MCP tools declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`. They never edit source files; indexing maintains only `<repo>/.codegraphtool/index.sqlite` (and adds `.codegraphtool/` to `.gitignore` if missing), and `code_diff_context` invokes local `git diff`. Management commands on the main `mcp serve` server remain separately gated behind **Administration** and exclude `code-graph serve`.
 3. **Automatic secret & token redaction:** scrubs API keys (`sk-`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `AIza`, `glpat-`, `npm_`, `pypi_`, `hf_`, `gsk_`, `xox*`), AWS keys (`AKIA`/`ASIA`), PEM private key blocks, Bearer/Basic auth headers, URL credentials, and Telegram bot tokens before SQLite indexing and before returning output. Recorded telemetry errors are also redacted and sanitized.
 4. **Sensitive file & dotfile exclusion:** automatically skips dotfiles (`.env`, `.env.*`, `.secrets*`) and key/credential files (`id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `secrets.*`, `credentials.*`).
 5. **Symlink & file-size protection:** skips symlinks during repository walks, opens source files with `O_NOFOLLOW`, caps per-file reads at 2 MiB, and refuses symlinked config or database targets.

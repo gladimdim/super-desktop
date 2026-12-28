@@ -146,6 +146,7 @@ fn rescan_discovers_a_later_install_and_updates_launchers_without_saving_visibil
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&bin).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("SD_STATE_DIR", home.join(".config/super-desktop"));
     if crate::tmux::detect_harness_command("kiro").is_some() {
         std::fs::remove_dir_all(&home).unwrap();
         return;
@@ -339,6 +340,7 @@ fn openclaw_row_shows_the_plugin_state_from_openclaws_config() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".local/bin")).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("SD_STATE_DIR", home.join(".config/super-desktop"));
     for key in ["OPENCLAW_HOME", "OPENCLAW_STATE_DIR"] {
         std::env::remove_var(key);
     }
@@ -392,6 +394,7 @@ fn custom_launcher_form_saves_and_removes() {
     let home = std::env::temp_dir().join(format!("sd-custom-ui-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("SD_STATE_DIR", home.join(".config/super-desktop"));
     let state = Rc::new(RefCell::new(AppState::default()));
     let saved = Rc::clone(&state);
     let panel = build_harness_settings_panel(
@@ -498,6 +501,7 @@ fn clone_button_duplicates_a_launcher_as_a_custom_copy() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&bin).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("SD_STATE_DIR", home.join(".config/super-desktop"));
     let stub = bin.join("aider");
     std::fs::write(&stub, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -614,6 +618,7 @@ fn built_in_parameters_replace_defaults_and_reach_new_launches() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&bin).unwrap();
     std::env::set_var("HOME", &home);
+    std::env::set_var("SD_STATE_DIR", home.join(".config/super-desktop"));
     // Aider stands in for any harness with built-in defaults; the stub gets
     // it detected whether or not the real CLI is installed.
     let stub = bin.join("aider");
@@ -750,6 +755,7 @@ fn settings_editor_button_switch_inner() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::env::set_var("HOME", &root);
+    std::env::set_var("SD_STATE_DIR", root.join(".config/super-desktop"));
     let _ = gtk4::init();
     let app_state = Rc::new(RefCell::new(AppState::default()));
     let button = crate::editor::toolbar_button(Rc::new(|| std::path::PathBuf::from("/tmp")), !app_state.borrow().editor_button_hidden);
@@ -903,19 +909,19 @@ fn panel_gtk_structure_child() {
     let pages = find_all::<gtk4::Widget>(&panel.widget, "harness-page");
     assert_eq!(
         pages.len(),
-        23,
-        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram + Terminal font"
+        25,
+        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram + Terminal font + Code Graph + Code Graph stats"
     );
     let sections: Vec<usize> = pages
         .iter()
         .map(|p| count_class(p, "launcher-section"))
         .collect();
-    // hub, shortcut, harnesses, custom, top bar, SD Editor, Local AI, MCP, plugins,
+    // hub, shortcut, harnesses, custom, top bar, SD Editor, Local AI, Code Graph, Code Graph stats, MCP, plugins,
     // overview, add, invitation, PCs, phones, rejected, network, sleep,
     // system launch, updates, Telegram, terminal font, harness parameters, a plugin's page
-    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 6, 1, 0]);
+    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 3, 5, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 6, 1, 0]);
     assert_eq!(count_class(&panel.widget, "launcher-section-num"), 0);
-    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 36);
+    assert_eq!(count_class(&panel.widget, "launcher-section-title"), 44);
     assert_eq!(count_class(&panel.widget, "settings-firewall-warning"), 1);
 
     // The card opens on the hub, and ← appears on every destination page.
@@ -934,14 +940,15 @@ fn panel_gtk_structure_child() {
         ("settings-top-bar-entry", 4, "Toolbar"),
         ("settings-editor-entry", 5, "SD Editor"),
         ("settings-local-ai-entry", 6, "Local AI"),
-        ("settings-mcp-entry", 7, "MCP"),
-        ("settings-plugins-entry", 8, "Plugins"),
-        ("android-settings-entry", 9, "Connections"),
-        ("settings-sleep-lock-entry", 16, "Sleep lock"),
-        ("settings-system-launch-entry", 17, "System launch"),
-        ("settings-updates-entry", 18, "Updates"),
-        ("settings-telegram-entry", 19, "Telegram"),
-        ("settings-terminal-font-entry", 20, "Terminal font"),
+        ("settings-code-graph-entry", 7, "Code Graph"),
+        ("settings-mcp-entry", 9, "MCP"),
+        ("settings-plugins-entry", 10, "Plugins"),
+        ("android-settings-entry", 11, "Connections"),
+        ("settings-sleep-lock-entry", 18, "Sleep lock"),
+        ("settings-system-launch-entry", 19, "System launch"),
+        ("settings-updates-entry", 20, "Updates"),
+        ("settings-telegram-entry", 21, "Telegram"),
+        ("settings-terminal-font-entry", 22, "Terminal font"),
     ] {
         let button = find_all::<Button>(&panel.widget, class)
             .into_iter()
@@ -998,18 +1005,18 @@ fn panel_gtk_structure_child() {
     // overview, then to the hub.
     find_all::<Button>(&panel.widget, "android-settings-entry")[0].emit_clicked();
     for (class, page_index, page_title) in [
-        ("connections-add-entry", 10, "Add a device"),
-        ("connections-pcs-entry", 12, "PCs"),
-        ("connections-phones-entry", 13, "Phones & other devices"),
-        ("connections-rejected-entry", 14, "Rejected devices"),
-        ("connections-network-entry", 15, "Network & firewall"),
+        ("connections-add-entry", 12, "Add a device"),
+        ("connections-pcs-entry", 14, "PCs"),
+        ("connections-phones-entry", 15, "Phones & other devices"),
+        ("connections-rejected-entry", 16, "Rejected devices"),
+        ("connections-network-entry", 17, "Network & firewall"),
     ] {
         find_all::<Button>(&panel.widget, class)[0].emit_clicked();
         assert!(shown(&pages[page_index]), "{class}");
         assert_eq!(pages.iter().filter(|page| shown(*page)).count(), 1);
         assert_eq!(title_text(&panel.widget), page_title);
         btn_back.emit_clicked();
-        assert!(shown(&pages[9]), "back from {page_title} returns to Connections");
+        assert!(shown(&pages[11]), "back from {page_title} returns to Connections");
         assert_eq!(title_text(&panel.widget), "Connections");
     }
     btn_back.emit_clicked();
@@ -1021,7 +1028,7 @@ fn panel_gtk_structure_child() {
         .find(|b| b.label().as_deref() == Some("Review") && b.ancestor(gtk4::Box::static_type()).is_some_and(|a| a.has_css_class("settings-firewall-warning")))
         .expect("the hub's firewall warning offers Review")
         .emit_clicked();
-    assert!(shown(&pages[15]));
+    assert!(shown(&pages[17]));
     btn_back.emit_clicked();
     btn_back.emit_clicked();
     assert!(shown(&pages[0]));
@@ -1033,7 +1040,7 @@ fn panel_gtk_structure_child() {
         .expect("the Android destination must offer a navigation button");
     panel.widget.set_visible(false);
     btn_launcher.emit_clicked();
-    assert!(shown(&pages[9]));
+    assert!(shown(&pages[11]));
     panel.widget.set_visible(true);
     assert!(shown(&pages[0]), "reopening resets to the settings hub");
     assert!(pages[1..].iter().all(|page| !shown(page)));
@@ -1179,6 +1186,7 @@ fn settings_local_ai_inner() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::env::set_var("HOME", &root);
+    std::env::set_var("SD_STATE_DIR", root.join(".config/super-desktop"));
     let _ = gtk4::init();
 
     let app_state = Rc::new(RefCell::new(AppState::default()));

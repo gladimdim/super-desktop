@@ -1157,6 +1157,89 @@ mod tests {
         set_staged(session, Vec::new());
     }
 
+    #[test]
+    fn card_header_fits_with_code_graph_enabled_and_saved_tokens() {
+        crate::gtk_test::run_in_child_process(
+            "attachment_view::tests::card_header_code_graph_inner",
+        );
+    }
+
+    #[test]
+    fn card_header_code_graph_inner() {
+        if !crate::gtk_test::is_child() {
+            return;
+        }
+        gtk4::init().unwrap();
+        crate::styles::apply_styles();
+        let tmp = std::env::temp_dir().join(format!("sd-cg-hdr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let cfg_dir = tmp.join("cfg");
+        let state_dir = tmp.join("state");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::env::set_var("SD_CODE_GRAPH_CONFIG_DIR", &cfg_dir);
+        std::env::set_var("SD_CODE_GRAPH_STATE_DIR", &state_dir);
+        super_desktop::code_graph::settings::save(&super_desktop::code_graph::settings::CodeGraphSettings {
+            enabled: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let data = crate::state::TerminalData {
+            id: "cg-fit".into(),
+            session_name: "sd_term_cg_fit".into(),
+            agent_type: "codex".into(),
+            command: "codex".into(),
+            x: 0,
+            y: 0,
+            width: crate::mini_terminal::CARD_WIDTH,
+            height: crate::mini_terminal::CARD_HEIGHT,
+            restored_width: crate::mini_terminal::CARD_WIDTH,
+            restored_height: crate::mini_terminal::CARD_HEIGHT,
+            iconified: true,
+            icon_x: None,
+            icon_y: None,
+            created_at: 0.0,
+            tag: 0,
+            agent_session_id: None,
+            workspace_dir: Some("/tmp".into()),
+            code_graph_opt_in: None,
+        };
+        let card = crate::mini_terminal::MiniTerminalCard::for_test(data, |_, _| {});
+        card.open_with_bare_terminal(
+            crate::mini_terminal::CARD_WIDTH,
+            crate::mini_terminal::CARD_HEIGHT,
+        );
+        let find = crate::gtk_test::find_all::<gtk4::Widget>;
+        let root = card.container.clone().upcast::<gtk4::Widget>();
+        let header = find(&root, "term-header").pop().expect("a header");
+        let badge = find(&header, "term-status-badge").pop().unwrap().downcast::<gtk4::Label>().unwrap();
+        let cg_btn = find(&header, "cg-btn").pop().unwrap().downcast::<gtk4::Button>().unwrap();
+        for saved in [0u64, 142_300u64] {
+            let st = super_desktop::code_graph::telemetry::SessionBadgeState {
+                color: if saved > 0 {
+                    super_desktop::code_graph::telemetry::BadgeColor::Green
+                } else {
+                    super_desktop::code_graph::telemetry::BadgeColor::Yellow
+                },
+                opted_in: true,
+                queries: if saved > 0 { 42 } else { 0 },
+                tokens_saved: saved,
+                last_error: String::new(),
+            };
+            crate::mini_terminal::apply_code_graph_button(&cg_btn, true, Some(&st));
+            for status in ["● IDLE", "○ EXITED", "● WORKING"] {
+                badge.set_label(status);
+                let width = header.measure(Orientation::Horizontal, -1).0;
+                assert!(
+                    width + 4 <= crate::mini_terminal::CARD_WIDTH,
+                    "saved={saved} {status}: header needs {width}px, card is {}px",
+                    crate::mini_terminal::CARD_WIDTH
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// A picture of a card with its 📎, for a visual check:
     /// `SD_ATTACH_SHOTS=<dir> cargo test attachment_view::tests::card_shot`.
     #[test]

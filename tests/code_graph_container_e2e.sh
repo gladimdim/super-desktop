@@ -108,7 +108,7 @@ if [[ "$MODE" == "live" ]]; then
 fi
 
 echo "--- 1. Booting private Broadway display & SUPER DESKTOP daemon ---"
-gtk4-broadwayd -p 18055 :55 >/tmp/broadway.log 2>&1 &
+gtk4-broadwayd --address 127.0.0.1 -p 18055 :55 >/tmp/broadway.log 2>&1 &
 BROADWAY_PID=$!
 cleanup() {
   kill "${DAEMON_PID:-}" "$BROADWAY_PID" 2>/dev/null || true
@@ -423,6 +423,10 @@ BWRAP_ARGS=(
   --setenv GDK_BACKEND broadway
   --setenv BROADWAY_DISPLAY :55
 )
+
+if [[ "$MODE" == "offline" ]]; then
+  BWRAP_ARGS+=(--unshare-net)
+fi
 
 if [[ -d /run/systemd/resolve ]]; then
   BWRAP_ARGS+=(--ro-bind /run/systemd/resolve /run/systemd/resolve)

@@ -52,6 +52,14 @@ fn collect_projects(
     seen.into_iter().collect()
 }
 
+type WeakRefreshSlot = Rc<RefCell<Option<std::rc::Weak<dyn Fn()>>>>;
+
+fn schedule_refresh(slot: &WeakRefreshSlot) {
+    if let Some(cb) = slot.borrow().as_ref().and_then(std::rc::Weak::upgrade) {
+        glib::idle_add_local_once(move || cb());
+    }
+}
+
 pub(in crate::harness_settings) fn build(
     state: &Rc<RefCell<AppState>>,
     on_open_stats: Rc<dyn Fn()>,
@@ -136,7 +144,7 @@ pub(in crate::harness_settings) fn build(
     proj_body.append(&proj_list);
 
     let painting = Rc::new(Cell::new(false));
-    let refresh_slot: super::RefreshSlot = Rc::new(RefCell::new(None));
+    let refresh_slot: WeakRefreshSlot = Rc::new(RefCell::new(None));
 
     let refresh: Rc<dyn Fn()> = Rc::new({
         let state = Rc::clone(state);
@@ -211,17 +219,15 @@ pub(in crate::harness_settings) fn build(
                         img.set_pixel_size(18);
                         row.append(&img);
                     }
-                    let proj = term
-                        .workspace_dir
-                        .as_deref()
-                        .unwrap_or("—");
-                    let bstate = cg_tel::session_state(&term.session_name, proj, &cfg);
+                    let proj_opt = term.workspace_dir.as_deref().unwrap_or("");
+                    let proj_display = if proj_opt.is_empty() { "—" } else { proj_opt };
+                    let bstate = cg_tel::session_state(&term.session_name, proj_opt, &cfg);
                     let info = Box::new(Orientation::Vertical, 2);
                     info.set_hexpand(true);
                     let hname = crate::tmux::get_agent_config(&term.agent_type).name;
                     let title = Label::new(Some(&format!(
                         "{hname} · {}",
-                        crate::state::display_dir(proj)
+                        crate::state::display_dir(proj_display)
                     )));
                     title.add_css_class("settings-entry-title");
                     title.set_xalign(0.0);
@@ -248,14 +254,14 @@ pub(in crate::harness_settings) fn build(
                     sw.set_active(bstate.opted_in);
                     let sess = term.session_name.clone();
                     let agent = term.agent_type.clone();
-                    let proj_owned = proj.to_string();
+                    let proj_owned = proj_opt.to_string();
                     let tid = term.id.clone();
                     let state_cb = Rc::clone(&state);
                     let slot_cb = Rc::clone(&slot);
                     sw.connect_active_notify(move |sw| {
                         let next = sw.is_active();
                         cg_tel::set_session_opt_in(&sess, &agent, &proj_owned, next);
-                        if next {
+                        if next && !proj_owned.is_empty() {
                             let _ = cg_settings::ensure_project_instructions(&proj_owned);
                         }
                         {
@@ -265,9 +271,7 @@ pub(in crate::harness_settings) fn build(
                             }
                             crate::state::save_state_async(st_mut.clone());
                         }
-                        if let Some(cb) = slot_cb.borrow().as_ref() {
-                            cb();
-                        }
+                        schedule_refresh(&slot_cb);
                     });
                     row.append(&sw);
                     open_list.append(&row);
@@ -336,16 +340,14 @@ pub(in crate::harness_settings) fn build(
                     if on {
                         let _ = cg_settings::ensure_project_instructions(&dir_key);
                     }
-                    if let Some(cb) = slot_cb.borrow().as_ref() {
-                        cb();
-                    }
+                    schedule_refresh(&slot_cb);
                 });
                 row.append(&sw);
                 proj_list.append(&row);
             }
         }
     });
-    *refresh_slot.borrow_mut() = Some(Rc::clone(&refresh));
+    *refresh_slot.borrow_mut() = Some(Rc::downgrade(&refresh));
 
     sw_enabled.connect_active_notify({
         let painting = Rc::clone(&painting);
@@ -368,6 +370,7 @@ pub(in crate::harness_settings) fn build(
                             results.len()
                         ));
                     } else {
+                        cg_settings::remove_global_rules();
                         wire_status.set_text("Code Graph MCP is OFF.");
                     }
                     refresh();
@@ -815,7 +818,7 @@ pub(crate) fn draw_daily_chart(
             let _ = cr.show_text(&lbl);
         }
     }
-    if n > 1 && (n - 1) % step != 0 {
+    if n > 1 && !(n - 1).is_multiple_of(step) {
         let lbl = cg_tel::format_short_day(&snap.daily[n - 1].day);
         if let Ok(ext) = cr.text_extents(&lbl) {
             let lx = plot_x + plot_w - ext.width();
@@ -1039,7 +1042,7 @@ pub(in crate::harness_settings) fn build_stats_page(
     let sess_table_wrap = Box::new(Orientation::Vertical, 0);
     sess_body.append(&sess_table_wrap);
 
-    let refresh_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let refresh_slot: WeakRefreshSlot = Rc::new(RefCell::new(None));
     let refresh: Rc<dyn Fn()> = Rc::new({
         let period_state = Rc::clone(&period_state);
         let metric_state = Rc::clone(&metric_state);
@@ -1066,16 +1069,8 @@ pub(in crate::harness_settings) fn build_stats_page(
             let ratio = cg_tel::compression_ratio(snap.total_avoided_tokens, snap.total_returned_tokens);
             let ctx_win = cg_tel::context_windows_saved(snap.total_tokens_saved);
             let total_calls = snap.total_queries + snap.total_errors;
-            let ok_pct = if total_calls == 0 {
-                100
-            } else {
-                (snap.total_queries * 100) / total_calls
-            };
-            let avg_per_q = if snap.total_queries == 0 {
-                0
-            } else {
-                snap.total_tokens_saved / snap.total_queries
-            };
+            let ok_pct = (snap.total_queries * 100).checked_div(total_calls).unwrap_or(100);
+            let avg_per_q = snap.total_tokens_saved.checked_div(snap.total_queries).unwrap_or(0);
             let delta_sub = match snap.prev_period_tokens_saved {
                 Some(prev) if prev > 0 => {
                     let diff = snap.total_tokens_saved as f64 - prev as f64;
@@ -1251,12 +1246,7 @@ pub(in crate::harness_settings) fn build_stats_page(
                         let mut c = cg_settings::load().unwrap_or_default();
                         c.set_harness_input_cost(&hkey, sp.value());
                         let _ = cg_settings::save(&c);
-                        let slot = Rc::clone(&refresh_slot);
-                        glib::idle_add_local_once(move || {
-                            if let Some(rf) = slot.borrow().as_ref() {
-                                rf();
-                            }
-                        });
+                        schedule_refresh(&refresh_slot);
                     });
                     row.append(&spin);
 
@@ -1295,7 +1285,7 @@ pub(in crate::harness_settings) fn build_stats_page(
                     row.add_css_class(if idx % 2 == 0 { "cg-table-row" } else { "cg-table-row-alt" });
                     row.append(&cell(&t.tool_name, 0, 0.0, Some("cg-mono-cell")));
                     row.append(&cell(&t.queries.to_string(), 7, 1.0, Some("cg-mono-cell")));
-                    let avg = if t.queries == 0 { 0 } else { t.tokens_saved / t.queries };
+                    let avg = t.tokens_saved.checked_div(t.queries).unwrap_or(0);
                     row.append(&cell(&format!("~{}", cg_tel::format_tokens(avg)), 9, 1.0, Some("cg-mono-cell")));
                     row.append(&cell(&format!("~{}", cg_tel::format_tokens(t.tokens_saved)), 8, 1.0, Some("cg-saved-val")));
                     let pct = cg_tel::reduction_pct(t.tokens_saved, t.avoided_tokens);
@@ -1339,7 +1329,7 @@ pub(in crate::harness_settings) fn build_stats_page(
                     name.set_tooltip_text(Some(&st.project_dir));
                     row.append(&name);
                     row.append(&cell(&st.queries.to_string(), 7, 1.0, Some("cg-mono-cell")));
-                    let pavg = if st.queries == 0 { 0 } else { st.tokens_saved / st.queries };
+                    let pavg = st.tokens_saved.checked_div(st.queries).unwrap_or(0);
                     row.append(&cell(&format!("~{}", cg_tel::format_tokens(pavg)), 7, 1.0, Some("cg-mono-cell")));
                     row.append(&cell(&format!("~{}", cg_tel::format_tokens(st.tokens_saved)), 8, 1.0, Some("cg-saved-val")));
                     let pct = cg_tel::reduction_pct(st.tokens_saved, st.avoided_tokens);
@@ -1437,7 +1427,7 @@ pub(in crate::harness_settings) fn build_stats_page(
             rebuilding.set(false);
         }
     });
-    *refresh_slot.borrow_mut() = Some(Rc::clone(&refresh));
+    *refresh_slot.borrow_mut() = Some(Rc::downgrade(&refresh));
 
     for (idx, btn) in period_btns.iter().enumerate() {
         let p = periods[idx];

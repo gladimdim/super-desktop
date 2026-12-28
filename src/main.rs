@@ -989,7 +989,7 @@ fn ensure_omarchy_theme_hook() {
 
 /// Auto-connect installed harness hooks (Antigravity, Hermes) and keep Code Graph
 /// MCP wired to this binary when the feature is enabled, without blocking startup.
-fn ensure_harness_integrations() {
+pub(crate) fn ensure_harness_integrations() {
     let _ = std::thread::Builder::new()
         .name("sd-auto-hooks".into())
         .spawn(|| {

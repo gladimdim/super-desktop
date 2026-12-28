@@ -57,7 +57,7 @@ base64 = "0.22"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"], optional = true }
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }
 schemars = { version = "1", features = ["derive"] }
-rusqlite = "0.43"
+rusqlite = { version = "0.43", features = ["bundled"] }
 regex = "1.12"
 walkdir = "2.5"
 

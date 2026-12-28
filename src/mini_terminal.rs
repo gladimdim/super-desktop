@@ -64,27 +64,24 @@ pub(in crate::mini_terminal) use vte_runtime::{
     SlideLook, VteDrawing,
 };
 
-pub(in crate::mini_terminal) fn paint_code_graph_button(btn: &Button, sess: &str, proj: &str) {
-    let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
-    btn.set_visible(cfg.enabled);
-    if !cfg.enabled {
+pub(crate) fn apply_code_graph_button(
+    btn: &Button,
+    enabled: bool,
+    st: Option<&super_desktop::code_graph::telemetry::SessionBadgeState>,
+) {
+    btn.set_visible(enabled);
+    if !enabled {
         return;
     }
-    let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
+    let Some(st) = st else {
+        return;
+    };
     for c in ["cg-green", "cg-yellow", "cg-red"] {
         btn.remove_css_class(c);
     }
     btn.add_css_class(st.color.css_class());
-    let lbl = if st.tokens_saved > 0 {
-        format!(
-            "◈ ● ~{}",
-            super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
-        )
-    } else {
-        "◈ ●".to_string()
-    };
-    if btn.label().as_deref() != Some(lbl.as_str()) {
-        btn.set_label(&lbl);
+    if btn.label().as_deref() != Some("◈") {
+        btn.set_label("◈");
     }
     let tip = if !st.opted_in {
         "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
@@ -100,6 +97,16 @@ pub(in crate::mini_terminal) fn paint_code_graph_button(btn: &Button, sess: &str
         "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
     };
     btn.set_tooltip_text(Some(&tip));
+}
+
+pub(in crate::mini_terminal) fn paint_code_graph_button(btn: &Button, sess: &str, proj: &str) {
+    let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
+    if !cfg.enabled {
+        apply_code_graph_button(btn, false, None);
+        return;
+    }
+    let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
+    apply_code_graph_button(btn, true, Some(&st));
 }
 
 pub struct MiniTerminalCard {
@@ -375,7 +382,7 @@ impl MiniTerminalCard {
         // Code Graph MCP opt-in badge (Green / Yellow / Red), local cards only.
         let on_session_persist: Rc<dyn Fn(&TerminalData)> = Rc::new(on_session_persist);
         let code_graph_btn = (!source.is_remote()).then(|| {
-            let btn = Button::with_label("◈ ●");
+            let btn = Button::with_label("◈");
             btn.add_css_class("term-btn");
             btn.add_css_class("cg-btn");
             let cg_data = Rc::clone(&data);
@@ -406,11 +413,12 @@ impl MiniTerminalCard {
                 if next {
                     let _ = super_desktop::code_graph::settings::ensure_project_instructions(&proj);
                 }
-                {
+                let snapshot = {
                     let mut d = cg_data.borrow_mut();
                     d.code_graph_opt_in = Some(next);
-                    cg_persist(&d);
-                }
+                    d.clone()
+                };
+                cg_persist(&snapshot);
                 paint_code_graph_button(&btn_click, &sess, &proj);
             });
             header.append(&btn);
@@ -459,7 +467,7 @@ impl MiniTerminalCard {
             );
             panels.append(&h_btn);
             if !crate::shell_title::is_regular(&agent_type) {
-                header.set_spacing(3);
+                header.set_spacing(2);
                 let handoff = Button::from_icon_name("mail-forward-symbolic");
                 handoff.add_css_class("term-btn");
                 handoff.add_css_class("handoff-shortcut");

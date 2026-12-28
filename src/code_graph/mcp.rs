@@ -164,7 +164,7 @@ pub fn tools_list() -> Value {
     ])
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Framing {
     Jsonl,
     ContentLength,
@@ -464,6 +464,20 @@ fn tools_available_for(session: &str, workspace: Option<&str>) -> bool {
     telemetry::is_session_opted_in(session, &ws_str, &cfg)
 }
 
+fn file_stamp(path: Option<PathBuf>) -> Option<(u64, std::time::SystemTime)> {
+    let p = path?;
+    let meta = std::fs::metadata(p).ok()?;
+    let mtime = meta.modified().ok()?;
+    Some((meta.len(), mtime))
+}
+
+fn list_changed_notification() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/tools/list_changed"
+    })
+}
+
 pub fn run_stdio(
     reader: &mut impl BufRead,
     writer: &mut impl Write,
@@ -524,6 +538,8 @@ pub fn run_stdio(
 }
 
 pub fn serve(session_override: Option<String>, workspace_override: Option<String>) -> i32 {
+    use std::sync::{Arc, Condvar, Mutex};
+
     let session = session_override
         .or_else(|| std::env::var("SD_CODE_GRAPH_SESSION").ok())
         .unwrap_or_default();
@@ -531,11 +547,143 @@ pub fn serve(session_override: Option<String>, workspace_override: Option<String
     let workspace = workspace_override
         .or_else(|| std::env::var("SD_CODE_GRAPH_WORKSPACE").ok());
 
+    let shared_state = Arc::new(Mutex::new((None::<Framing>, None::<bool>)));
+    let stdout_lock = Arc::new(Mutex::new(()));
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+
+    let watcher = {
+        let done = Arc::clone(&done);
+        let shared_state = Arc::clone(&shared_state);
+        let stdout_lock = Arc::clone(&stdout_lock);
+        let sess = session.clone();
+        let ws = workspace.clone();
+        std::thread::Builder::new()
+            .name("sd-cg-mcp-watch".into())
+            .spawn(move || {
+                let (lock, cvar) = &*done;
+                let mut prev_cfg = file_stamp(settings::path().ok());
+                let mut prev_tel = file_stamp(telemetry::telemetry_db_path().ok());
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                while !*guard {
+                    let (next_guard, _) = cvar
+                        .wait_timeout(guard, std::time::Duration::from_millis(1500))
+                        .unwrap_or_else(|e| e.into_inner());
+                    guard = next_guard;
+                    if *guard {
+                        break;
+                    }
+                    drop(guard);
+                    let cur_cfg = file_stamp(settings::path().ok());
+                    let cur_tel = file_stamp(telemetry::telemetry_db_path().ok());
+                    if cur_cfg != prev_cfg || cur_tel != prev_tel {
+                        prev_cfg = cur_cfg;
+                        prev_tel = cur_tel;
+                        let framing = {
+                            let st = shared_state.lock().unwrap_or_else(|e| e.into_inner());
+                            st.0
+                        };
+                        if let Some(framing) = framing {
+                            let avail = tools_available_for(&sess, ws.as_deref());
+                            let changed = {
+                                let mut st = shared_state.lock().unwrap_or_else(|e| e.into_inner());
+                                if st.1 == Some(avail) {
+                                    false
+                                } else {
+                                    st.1 = Some(avail);
+                                    true
+                                }
+                            };
+                            if changed {
+                                let _g = stdout_lock.lock().unwrap_or_else(|e| e.into_inner());
+                                let stdout = io::stdout();
+                                let mut w = stdout.lock();
+                                if write_message(&mut w, &list_changed_notification(), framing)
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                }
+            })
+            .ok()
+    };
+
     let stdin = io::stdin();
-    let stdout = io::stdout();
     let mut reader = stdin.lock();
-    let mut writer = stdout.lock();
-    run_stdio(&mut reader, &mut writer, &session, &harness, workspace.as_deref())
+    let mut cache = SessionSliceCache::default();
+    let mut code = 0;
+    while let Ok(Some((msg, framing))) = read_message(&mut reader) {
+        let id = msg.get("id").cloned();
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+        if id.is_none() || method == "notifications/initialized" {
+            continue;
+        }
+        let id_val = id.unwrap();
+        let resp = match method {
+            "initialize" => {
+                let mut st = shared_state.lock().unwrap_or_else(|e| e.into_inner());
+                st.0 = Some(framing);
+                let proto = msg
+                    .pointer("/params/protocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or(DEFAULT_PROTOCOL);
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "result": {
+                        "protocolVersion": proto,
+                        "capabilities": { "tools": { "listChanged": true } },
+                        "serverInfo": { "name": "super-desktop-code-graph", "version": env!("CARGO_PKG_VERSION") }
+                    }
+                })
+            }
+            "ping" => json!({ "jsonrpc": "2.0", "id": id_val, "result": {} }),
+            "tools/list" => {
+                let avail = tools_available_for(&session, workspace.as_deref());
+                {
+                    let mut st = shared_state.lock().unwrap_or_else(|e| e.into_inner());
+                    st.0 = Some(framing);
+                    st.1 = Some(avail);
+                }
+                let tools = if avail { tools_list() } else { json!([]) };
+                json!({ "jsonrpc": "2.0", "id": id_val, "result": { "tools": tools } })
+            }
+            "tools/call" => {
+                let name = msg.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
+                let args = msg.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+                let result = handle_tool_call_with_cache(name, &args, &session, &harness, workspace.as_deref(), &mut cache);
+                json!({ "jsonrpc": "2.0", "id": id_val, "result": result })
+            }
+            other => json!({
+                "jsonrpc": "2.0",
+                "id": id_val,
+                "error": { "code": -32601, "message": format!("Method not found: {other}") }
+            }),
+        };
+        let write_ok = {
+            let _g = stdout_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let stdout = io::stdout();
+            let mut w = stdout.lock();
+            write_message(&mut w, &resp, framing).is_ok()
+        };
+        if !write_ok {
+            code = 1;
+            break;
+        }
+    }
+    {
+        let (lock, cvar) = &*done;
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = true;
+        cvar.notify_all();
+    }
+    if let Some(h) = watcher {
+        let _ = h.join();
+    }
+    code
 }
 
 #[cfg(test)]
@@ -585,8 +733,11 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn run_stdio_supports_jsonl_and_content_length_and_unknown_method() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let msgs = [
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
@@ -626,36 +777,72 @@ mod tests {
     }
 
     #[test]
+    fn list_changed_notification_frames_in_jsonl_and_content_length() {
+        let notif = list_changed_notification();
+        assert_eq!(notif["jsonrpc"], "2.0");
+        assert_eq!(notif["method"], "notifications/tools/list_changed");
+
+        let mut jsonl_buf = Vec::new();
+        write_message(&mut jsonl_buf, &notif, Framing::Jsonl).unwrap();
+        let (parsed_j, fj) = read_message(&mut Cursor::new(jsonl_buf)).unwrap().unwrap();
+        assert_eq!(fj, Framing::Jsonl);
+        assert_eq!(parsed_j["method"], "notifications/tools/list_changed");
+
+        let mut cl_buf = Vec::new();
+        write_message(&mut cl_buf, &notif, Framing::ContentLength).unwrap();
+        let (parsed_c, fc) = read_message(&mut Cursor::new(cl_buf)).unwrap().unwrap();
+        assert_eq!(fc, Framing::ContentLength);
+        assert_eq!(parsed_c["method"], "notifications/tools/list_changed");
+    }
+
+    #[test]
     fn handle_tool_call_gates_and_validates_in_isolated_env() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("sd-cg-mcp-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let ws = tmp.join("repo");
+        let cfg_dir = tmp.join("cfg");
+        let state_dir = tmp.join("state");
         std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::create_dir_all(cfg_dir.join("super-desktop")).unwrap();
+        std::fs::create_dir_all(&state_dir).unwrap();
         std::fs::write(
             ws.join("src/main.rs"),
             "fn helper() -> i32 { 42 }\nfn main() { let _ = helper(); }\n",
         )
         .unwrap();
 
-        // Point XDG env at our temp directory (note: cargo runs tests in-process, so use a child or check enabled state carefully).
-        // Here we test against a subprocess-style environment via direct `code-graph` settings check in cli_control.rs;
-        // verify our argument validation and unknown-tool handling without mutating global env vars.
-        let cfg = settings::load().unwrap_or_default();
-        if cfg.enabled {
-            let empty_q = handle_tool_call("code_explore", &json!({"query":"  "}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(empty_q["isError"], true);
-            let empty_t = handle_tool_call("code_slice", &json!({"targets":[]}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(empty_t["isError"], true);
-            let empty_s = handle_tool_call("code_impact", &json!({"symbol":""}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(empty_s["isError"], true);
-            let empty_tr = handle_tool_call("code_trace", &json!({"source":"a","target":"  "}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(empty_tr["isError"], true);
-            let unk = handle_tool_call("no_such_tool", &json!({}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(unk["isError"], true);
-        } else {
-            let blocked = handle_tool_call("code_explore", &json!({"query":"helper"}), "", "test", Some(ws.to_str().unwrap()));
-            assert_eq!(blocked["isError"], true);
-            assert!(blocked["content"][0]["text"].as_str().unwrap().contains("disabled"));
+        let prev_cfg = std::env::var_os("SD_CODE_GRAPH_CONFIG_DIR");
+        let prev_state = std::env::var_os("SD_CODE_GRAPH_STATE_DIR");
+        std::env::set_var("SD_CODE_GRAPH_CONFIG_DIR", &cfg_dir);
+        std::env::set_var("SD_CODE_GRAPH_STATE_DIR", &state_dir);
+
+        // Enabled: validate every required argument check unconditionally.
+        settings::save(&settings::CodeGraphSettings { enabled: true, ..Default::default() }).unwrap();
+        let empty_q = handle_tool_call("code_explore", &json!({"query":"  "}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(empty_q["isError"], true);
+        let empty_t = handle_tool_call("code_slice", &json!({"targets":[]}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(empty_t["isError"], true);
+        let empty_s = handle_tool_call("code_impact", &json!({"symbol":""}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(empty_s["isError"], true);
+        let empty_tr = handle_tool_call("code_trace", &json!({"source":"a","target":"  "}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(empty_tr["isError"], true);
+        let unk = handle_tool_call("no_such_tool", &json!({}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(unk["isError"], true);
+
+        // Disabled: tool calls are rejected with a clear disabled message.
+        settings::save(&settings::CodeGraphSettings { enabled: false, ..Default::default() }).unwrap();
+        let blocked = handle_tool_call("code_explore", &json!({"query":"helper"}), "", "test", Some(ws.to_str().unwrap()));
+        assert_eq!(blocked["isError"], true);
+        assert!(blocked["content"][0]["text"].as_str().unwrap().contains("disabled"));
+
+        match prev_cfg {
+            Some(v) => std::env::set_var("SD_CODE_GRAPH_CONFIG_DIR", v),
+            None => std::env::remove_var("SD_CODE_GRAPH_CONFIG_DIR"),
+        }
+        match prev_state {
+            Some(v) => std::env::set_var("SD_CODE_GRAPH_STATE_DIR", v),
+            None => std::env::remove_var("SD_CODE_GRAPH_STATE_DIR"),
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }

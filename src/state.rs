@@ -838,9 +838,15 @@ fn get_home_dir() -> Option<PathBuf> {
 }
 
 pub fn get_state_path() -> PathBuf {
-    let mut path = home_dir();
-    path.push(".config");
-    path.push("super-desktop");
+    let mut path = std::env::var_os("SD_STATE_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| {
+            let mut p = home_dir();
+            p.push(".config");
+            p.push("super-desktop");
+            p
+        });
     let _ = crate::control::ensure_private_dir(&path);
     path.push("state.json");
     path

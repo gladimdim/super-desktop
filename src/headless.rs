@@ -44,6 +44,7 @@ pub fn run() {
     }
     eprintln!("SUPER DESKTOP: no display — running headless: cards and the phone bridge, no overlay");
     import_login_environment();
+    crate::ensure_harness_integrations();
     // Before any card is restored: a unit from an older build lets systemd kill
     // the cards' tmux server together with this process.
     crate::boot_autostart::refresh();

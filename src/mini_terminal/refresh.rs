@@ -108,7 +108,6 @@ impl MiniTerminalCard {
         let root_focus = self.container.downgrade();
         let notify_sess = sess_name.clone();
         let cg_btn = self.code_graph_btn.as_ref().map(|b| b.downgrade());
-        let cg_sess = sess_name.clone();
         let cg_proj = self.data.borrow().workspace_dir.clone().unwrap_or_default();
         self.refresh_in_flight.set(true);
 
@@ -118,9 +117,10 @@ impl MiniTerminalCard {
             preview_lines,
             oc_id: cached_oc_id,
             need_resolve,
+            workspace_dir: cg_proj,
         };
         let apply = Box::new(move |update: Option<crate::card_status::CardUpdate>| {
-            let Some(crate::card_status::CardUpdate { status: status_info, preview, prompt, oc_id, own_session, notice, scrolled_back }) = update else {
+            let Some(crate::card_status::CardUpdate { status: status_info, preview, prompt, oc_id, own_session, notice, scrolled_back, code_graph }) = update else {
                 if let Some(flag) = in_flight.upgrade() {
                     flag.set(false);
                 }
@@ -202,8 +202,10 @@ impl MiniTerminalCard {
                     on_persist(&snapshot);
                 }
             }
-            if let Some(cg_btn) = cg_btn.as_ref().and_then(|w| w.upgrade()) {
-                super::paint_code_graph_button(&cg_btn, &cg_sess, &cg_proj);
+            if let (Some(cg_btn), Some((cg_enabled, cg_badge))) =
+                (cg_btn.as_ref().and_then(|w| w.upgrade()), code_graph)
+            {
+                super::apply_code_graph_button(&cg_btn, cg_enabled, Some(&cg_badge));
             }
             if let Some(flag) = in_flight.upgrade() {
                 flag.set(false);

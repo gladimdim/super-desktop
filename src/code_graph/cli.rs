@@ -379,6 +379,7 @@ pub fn run(args: &[String]) -> i32 {
             if let Err(e) = settings::save(&s) {
                 return emit_error(f.json, 1, &format!("Failed to save Code Graph settings: {e}"));
             }
+            settings::remove_global_rules();
             if f.json {
                 print_json(&json!({ "ok": true, "enabled": false }));
             } else {
@@ -1468,7 +1469,7 @@ pub fn run(args: &[String]) -> i32 {
                             "tokensSaved": tokens_saved_from_bytes(r.returned_bytes, r.avoided_bytes)
                         }));
                     } else {
-                        println!("{}", r.text);
+                        println!("{}", redact::sanitize_output(&r.text));
                     }
                     0
                 }
@@ -1527,12 +1528,12 @@ mod tests {
 
     #[test]
     fn toggle_parser_handles_on_off_variants() {
-        assert_eq!(parse_toggle("on").unwrap(), true);
-        assert_eq!(parse_toggle("TRUE").unwrap(), true);
-        assert_eq!(parse_toggle("1").unwrap(), true);
-        assert_eq!(parse_toggle("off").unwrap(), false);
-        assert_eq!(parse_toggle("False").unwrap(), false);
-        assert_eq!(parse_toggle("0").unwrap(), false);
+        assert!(parse_toggle("on").unwrap());
+        assert!(parse_toggle("TRUE").unwrap());
+        assert!(parse_toggle("1").unwrap());
+        assert!(!parse_toggle("off").unwrap());
+        assert!(!parse_toggle("False").unwrap());
+        assert!(!parse_toggle("0").unwrap());
             assert!(parse_toggle("yes").is_err());
     }
 

@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const SCHEMA_REV: i64 = 4;
+const SCHEMA_REV: i64 = 5;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS meta (
@@ -113,17 +113,17 @@ pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
             })?;
         }
     }
-    let conn = Connection::open(path)?;
+    let mut conn = Connection::open(path)?;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     conn.busy_timeout(Duration::from_secs(5))?;
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
     let _ = conn.pragma_update(None, "foreign_keys", "ON");
-    ensure_schema(&conn, false)?;
+    ensure_schema(&mut conn, false)?;
     Ok(conn)
 }
 
-pub fn ensure_schema(conn: &Connection, force: bool) -> rusqlite::Result<bool> {
+pub fn ensure_schema(conn: &mut Connection, force: bool) -> rusqlite::Result<bool> {
     let cur_rev: Option<i64> = conn
         .query_row("SELECT value FROM meta WHERE key='schema_rev'", [], |r| {
             r.get::<_, String>(0)
@@ -133,7 +133,8 @@ pub fn ensure_schema(conn: &Connection, force: bool) -> rusqlite::Result<bool> {
     if !force && cur_rev.is_some_and(|r| r >= SCHEMA_REV) {
         return Ok(false);
     }
-    conn.execute_batch(
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute_batch(
         "DROP TABLE IF EXISTS guids;
          DROP TABLE IF EXISTS edges;
          DROP TABLE IF EXISTS symbols_fts;
@@ -141,11 +142,12 @@ pub fn ensure_schema(conn: &Connection, force: bool) -> rusqlite::Result<bool> {
          DROP TABLE IF EXISTS files;
          DROP TABLE IF EXISTS meta;",
     )?;
-    conn.execute_batch(SCHEMA_SQL)?;
-    conn.execute(
+    tx.execute_batch(SCHEMA_SQL)?;
+    tx.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_rev', ?1)",
         params![SCHEMA_REV.to_string()],
     )?;
+    tx.commit()?;
     Ok(true)
 }
 
@@ -260,7 +262,7 @@ pub fn sync_if_needed(
         || rebuilt
         || autoload_changed
     {
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if autoload_changed {
             let json = serde_json::to_string(&autoloads).unwrap_or_else(|_| "{}".into());
             tx.execute(

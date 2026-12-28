@@ -243,10 +243,14 @@ pub fn is_sensitive_filename(name: &str) -> bool {
     ) {
         return true;
     }
-    if lower.starts_with("id_rsa.") || lower.starts_with("id_ed25519.") {
+    if lower.starts_with("id_rsa.")
+        || lower.starts_with("id_ed25519.")
+        || lower.starts_with("secrets.")
+        || lower.starts_with("credentials.")
+    {
         return true;
     }
-    [".pem", ".key", ".p12", ".pfx", ".kdbx"]
+    [".pem", ".key", ".p12", ".pfx", ".kdbx", ".jks", ".keystore"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
@@ -373,6 +377,10 @@ MIIEowIBAAKCAQEAnFakeKeyBody123456
             "vault.kdbx",
             "credentials.json",
             "secrets.json",
+            "secrets.py",
+            "credentials.ts",
+            "upload.jks",
+            "release.keystore",
             "mcp.json",
             "telegram.json",
         ] {

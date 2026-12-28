@@ -19,13 +19,16 @@ use std::process::{Command, Stdio};
 pub const ROOT_ENV: &str = "SD_TEST_ISOLATION_ROOT";
 
 /// What a card puts in its own environment.
-const CARD_VARIABLES: [&str; 6] = [
+const CARD_VARIABLES: [&str; 9] = [
     "TMUX",
     "TMUX_PANE",
     "SD_HARNESS_PID",
     "SD_HARNESS_FILE",
     "SD_HARNESS_EXE",
     "SD_HARNESS_AGENT",
+    "SD_CODE_GRAPH_SESSION",
+    "SD_CODE_GRAPH_WORKSPACE",
+    "SD_CODE_GRAPH_HARNESS",
 ];
 
 #[used]
@@ -62,6 +65,10 @@ extern "C" fn isolate() {
     std::env::set_var("SD_PLUGINS_DIR", root.join("plugins"));
     std::env::set_var("SD_PLUGINS_STATE_DIR", root.join("plugin-state"));
     std::env::set_var("SD_TELEGRAM_STATE_DIR", root.join("telegram"));
+    // Isolate Code Graph settings/telemetry and AppState from the live desktop.
+    std::env::set_var("SD_CODE_GRAPH_CONFIG_DIR", root.join("code-graph-config"));
+    std::env::set_var("SD_CODE_GRAPH_STATE_DIR", root.join("code-graph-state"));
+    std::env::set_var("SD_STATE_DIR", root.join(".config/super-desktop"));
     std::env::set_var(ROOT_ENV, &root);
     unsafe { libc::atexit(cleanup) };
 }
@@ -261,6 +268,9 @@ pub fn rerun_in_private_root(
     for name in CARD_VARIABLES.iter().chain(&DESKTOP_VARIABLES) {
         child.env_remove(name);
     }
+    child.env("SD_STATE_DIR", root.join(".config/super-desktop"));
+    child.env("SD_CODE_GRAPH_CONFIG_DIR", root.join(".config"));
+    child.env("SD_CODE_GRAPH_STATE_DIR", root.join(".local/state"));
     configure(&root, &mut child);
     let output = child.output().unwrap();
     // Also when the child died before its guard ran. $TMUX outranks

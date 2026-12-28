@@ -1343,8 +1343,8 @@ fn code_graph_cli_and_both_mcp_servers_work_isolated() {
                 serde_json::json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"code_graph_command","arguments":{"command":"code-graph config","requestId":"cg-cmd-2"}}}),
             ],
         );
-        for idx in 1..=7 {
-            assert_eq!(mcp_on[idx]["result"]["isError"], false, "idx={idx}: {:?}", mcp_on[idx]);
+        for (idx, item) in mcp_on.iter().enumerate().take(8).skip(1) {
+            assert_eq!(item["result"]["isError"], false, "idx={idx}: {:?}", item);
         }
         assert!(mcp_on[1]["result"]["structuredContent"]["data"]["text"].as_str().unwrap().contains("helper_calc"));
         assert_eq!(mcp_on[5]["result"]["structuredContent"]["data"]["enabled"], true);

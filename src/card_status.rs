@@ -20,6 +20,8 @@ pub struct CardRequest {
     pub oc_id: Option<String>,
     /// Re-resolve the opencode mapping this time (at most every 30 s).
     pub need_resolve: bool,
+    /// Card workspace directory (used for Code Graph badge lookup off the UI thread).
+    pub workspace_dir: String,
 }
 
 pub struct CardUpdate {
@@ -37,6 +39,8 @@ pub struct CardUpdate {
     /// The pane is scrolled back in tmux's copy mode (`PaneRow::in_mode`), so
     /// the card offers to jump back to the newest output. `None`: unknown.
     pub scrolled_back: Option<bool>,
+    /// `(global_enabled, session_badge)` loaded on the worker thread.
+    pub code_graph: Option<(bool, super_desktop::code_graph::telemetry::SessionBadgeState)>,
 }
 
 /// An OpenClaw card whose gateway does not load the SUPER DESKTOP plugin never
@@ -91,9 +95,25 @@ pub fn refresh(requests: Vec<CardRequest>) -> Vec<CardUpdate> {
     if let Some(snapshot) = &snapshot {
         crate::tmux::retain_captures(snapshot);
     }
+    let cg_cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
+    let cg_conn = if cg_cfg.enabled {
+        super_desktop::code_graph::telemetry::open_readonly_or_init()
+    } else {
+        None
+    };
     requests
         .iter()
-        .map(|request| refresh_one(request, snapshot.as_ref()))
+        .map(|request| {
+            let mut update = refresh_one(request, snapshot.as_ref());
+            let badge = super_desktop::code_graph::telemetry::session_state_on_conn(
+                cg_conn.as_ref(),
+                &request.session,
+                &request.workspace_dir,
+                &cg_cfg,
+            );
+            update.code_graph = Some((cg_cfg.enabled, badge));
+            update
+        })
         .collect()
 }
 
@@ -140,7 +160,7 @@ fn from_row(request: &CardRequest, row: Option<&PaneRow>) -> CardUpdate {
     let notice = setup_notice(metadata.as_ref(), crate::harness_metadata::openclaw_plugin);
     let scrolled_back = Some(row.is_some_and(|row| row.in_mode));
     let own_session = own_session(agent, metadata.as_ref(), row);
-    CardUpdate { status, preview, prompt, oc_id, own_session, notice, scrolled_back }
+    CardUpdate { status, preview, prompt, oc_id, own_session, notice, scrolled_back, code_graph: None }
 }
 
 fn preview_text(screen: Option<&str>, status: &SessionStatus, lines: usize) -> String {
@@ -340,7 +360,7 @@ fn legacy(request: &CardRequest) -> CardUpdate {
     );
     // Without the inventory the card keeps its button as it is; the next
     // refresh or scroll corrects it.
-    CardUpdate { status, preview, prompt, oc_id, own_session: None, notice, scrolled_back: None }
+    CardUpdate { status, preview, prompt, oc_id, own_session: None, notice, scrolled_back: None, code_graph: None }
 }
 
 #[cfg(test)]
@@ -626,6 +646,7 @@ mod tests {
                     preview_lines: (index == 2).then_some(6),
                     oc_id: None,
                     need_resolve: false,
+                    workspace_dir: String::new(),
                 })
                 .collect::<Vec<_>>()
         };
@@ -685,7 +706,7 @@ mod tests {
                 ]).status().unwrap().success());
                 let request = CardRequest {
                     session: session.clone(), agent: agent.into(), preview_lines: None,
-                    oc_id: None, need_resolve: false,
+                    oc_id: None, need_resolve: false, workspace_dir: String::new(),
                 };
                 let snapshot = crate::tmux::pane_snapshot().unwrap();
                 assert!(matches!(snapshot.lookup(&session), PaneLookup::Row(_)));
@@ -709,6 +730,7 @@ mod tests {
                 preview_lines: Some(6),
                 oc_id: None,
                 need_resolve: false,
+                workspace_dir: String::new(),
             },
             None,
         );

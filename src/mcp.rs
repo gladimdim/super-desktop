@@ -594,7 +594,10 @@ fn parse_code_graph_call(name: &str, args: &Value) -> Result<CodeGraphCall, &'st
     }
 }
 
-fn execute_code_graph_call(call: CodeGraphCall) -> Value {
+fn execute_code_graph_call(
+    call: CodeGraphCall,
+    cache: &mut crate::code_graph::queries::SessionSliceCache,
+) -> Value {
     use crate::code_graph::{queries, settings as cg_settings, telemetry, SUPPORTED_LANGUAGES};
     use std::path::PathBuf;
 
@@ -660,7 +663,7 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
                 repo_filter: repo_filter.as_deref(),
                 kind_filter: kind_filter.as_deref(),
             };
-            let res = queries::query_explore_with(&query, &opts, Some(PathBuf::from(&ws_str).as_path()), None);
+            let res = queries::query_explore_with(&query, &opts, Some(PathBuf::from(&ws_str).as_path()), Some(cache));
             finish_query("code_explore", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Search {
@@ -687,7 +690,7 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
                 max_matches,
                 max_tokens,
             };
-            let res = queries::query_search(&pattern, &opts, Some(PathBuf::from(&ws_str).as_path()), None);
+            let res = queries::query_search(&pattern, &opts, Some(PathBuf::from(&ws_str).as_path()), Some(cache));
             finish_query("code_search", ws_str, started.elapsed().as_millis() as u64, res)
         }
         CodeGraphCall::Slice {
@@ -705,7 +708,7 @@ fn execute_code_graph_call(call: CodeGraphCall) -> Value {
                 context_lines,
                 max_tokens,
                 Some(PathBuf::from(&ws_str).as_path()),
-                None,
+                Some(cache),
             );
             finish_query("code_slice", ws_str, started.elapsed().as_millis() as u64, res)
         }
@@ -1160,6 +1163,7 @@ fn execute(call: ToolCall) -> Value {
 struct Session {
     initialized: bool,
     ready: bool,
+    cg_cache: crate::code_graph::queries::SessionSliceCache,
 }
 fn error(id: Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
@@ -1231,7 +1235,7 @@ impl Session {
                     Err(msg) => return Some(error(id, -32602, msg)),
                 };
                 let reply = if config.allows(name) {
-                    execute_code_graph_call(parsed)
+                    execute_code_graph_call(parsed, &mut self.cg_cache)
                 } else {
                     json!(control::Reply::failure(
                         "mcp",
@@ -1603,12 +1607,13 @@ mod tests {
         let mut s = Session {
             initialized: true,
             ready: true,
+            ..Default::default()
         };
         let list = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
         let default_tools=tools(Config::default());
         let default_names=default_tools.as_array().unwrap().iter().filter_map(|tool|tool["name"].as_str()).collect::<Vec<_>>();
         assert!(!default_names.contains(&"list_notes") && !default_names.contains(&"inspect_note") && !default_names.contains(&"create_note"));
-        let mut read_only=Config::default();read_only.read_notes=true;
+        let read_only = Config { read_notes: true, ..Default::default() };
         let read_tools=tools(read_only);
         let note_names=read_tools.as_array().unwrap().iter().filter_map(|tool|tool["name"].as_str()).collect::<Vec<_>>();
         assert!(note_names.contains(&"list_notes") && note_names.contains(&"inspect_note"));
@@ -1674,7 +1679,7 @@ mod tests {
 
     #[test]
     fn mcp_launch_with_prompt_requires_both_grants_on_each_call() {
-        let mut session = Session { initialized: true, ready: true };
+        let mut session = Session { initialized: true, ready: true, ..Default::default() };
         let args = json!({"harness":"claude","cwd":"/tmp","text":"hello","requestId":"fixture"});
         for (launch, prompts, allowed) in [
             (true, true, true), (false, true, false), (true, false, false), (false, false, false),
@@ -1688,7 +1693,7 @@ mod tests {
 
     #[test]
     fn mcp_terminal_input_and_close_require_separate_grants() {
-        let mut session = Session { initialized: true, ready: true };
+        let mut session = Session { initialized: true, ready: true, ..Default::default() };
         let guards = json!({"id":"fixture","requestId":"test","expectEpoch":"epoch",
             "expectRevision":"a".repeat(64),"expectPaneIdentity":"b".repeat(64)});
         for (tool, extra) in [
@@ -1725,6 +1730,7 @@ mod tests {
         let mut s = Session {
             initialized: true,
             ready: true,
+            ..Default::default()
         };
         let r = s.handle(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_status"}}), &mut |_| json!({"ok":false,"error":{"code":"unavailable"}}), all_enabled()).unwrap();
         assert_eq!(r["result"]["isError"], true);
@@ -1732,7 +1738,7 @@ mod tests {
 
     #[test]
     fn mcp_code_graph_tools_validate_and_gate() {
-        let mut s = Session { initialized: true, ready: true };
+        let mut s = Session { initialized: true, ready: true, ..Default::default() };
         // Default config omits all 5 direct code graph tools and blocks calls.
         let list = s.handle(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), &mut |_| panic!(), Config::default()).unwrap();
         let default_names: Vec<&str> = list["result"]["tools"]
@@ -1779,8 +1785,7 @@ mod tests {
         }
 
         // Enabling code_graph exposes all 5 tools.
-        let mut cg_cfg = Config::default();
-        cg_cfg.code_graph = true;
+        let cg_cfg = Config { code_graph: true, ..Default::default() };
         let list_cg = s.handle(json!({"jsonrpc":"2.0","id":4,"method":"tools/list"}), &mut |_| panic!(), cg_cfg).unwrap();
         let cg_names: Vec<&str> = list_cg["result"]["tools"]
             .as_array()

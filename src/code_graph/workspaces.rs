@@ -1,6 +1,5 @@
 //! Universal, strictly per-repository workspace resolver with `.gitignore`-aware walking
 //! and self-contained `<repo>/.codegraphtool/index.sqlite` storage.
-use super::settings::home_dir;
 use regex::Regex;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -205,12 +204,7 @@ fn ensure_repo_gitignore_entry(git_root: &Path) -> io::Result<bool> {
         next.push('\n');
     }
     next.push_str(".codegraphtool/\n");
-    crate::platform::fs::atomic_write_private(&gi_path, next.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&gi_path, fs::Permissions::from_mode(0o644));
-    }
+    super::settings::atomic_write_preserving_parent(&gi_path, next.as_bytes(), 0o644)?;
     Ok(true)
 }
 
@@ -218,7 +212,8 @@ fn ensure_repo_gitignore_entry(git_root: &Path) -> io::Result<bool> {
 /// `.codegraphtool/.gitignore` (`*\n`), and a `.codegraphtool/` entry in `<git_root>/.gitignore`.
 /// Refuses `/`, `$HOME`, non-directories, and symlinks.
 pub fn ensure_repo_infrastructure(git_root: &Path) -> io::Result<PathBuf> {
-    ensure_repo_infrastructure_with_home(git_root, &home_dir())
+    let home = super::settings::home_dir_checked()?;
+    ensure_repo_infrastructure_with_home(git_root, &home)
 }
 
 pub fn ensure_repo_infrastructure_with_home(git_root: &Path, home: &Path) -> io::Result<PathBuf> {
@@ -258,12 +253,7 @@ pub fn ensure_repo_infrastructure_with_home(git_root: &Path, home: &Path) -> io:
         }
     }
     if !inner_gi.exists() {
-        crate::platform::fs::atomic_write_private(&inner_gi, b"*\n")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&inner_gi, fs::Permissions::from_mode(0o644));
-        }
+        super::settings::atomic_write_preserving_parent(&inner_gi, b"*\n", 0o644)?;
     }
 
     ensure_repo_gitignore_entry(&canon_root)?;
@@ -725,6 +715,7 @@ mod tests {
         let fake_home = tmp.join("home");
         let repo = fake_home.join("work/my_repo");
         fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::set_permissions(&repo, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(repo.join(".gitignore"), "target/\n").unwrap();
 
         // Refuses / and $HOME
@@ -733,6 +724,9 @@ mod tests {
 
         let db_path = ensure_repo_infrastructure_with_home(&repo, &fake_home).unwrap();
         assert_eq!(db_path, repo.join(".codegraphtool/index.sqlite"));
+        // Must NEVER chmod 0700 the user's git repository root!
+        let repo_mode = fs::metadata(&repo).unwrap().permissions().mode() & 0o777;
+        assert_eq!(repo_mode, 0o755, "git_root permissions must be preserved");
         let dir_mode = fs::metadata(repo.join(".codegraphtool"))
             .unwrap()
             .permissions()

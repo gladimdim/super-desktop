@@ -179,6 +179,21 @@ pub(in crate::tmux) enum Started {
 /// `set-option`, `list-keys`, `set-hook`), each ~13 ms on a handheld APU. A
 /// failed command skips the rest of tmux's chain, so nothing is changed on a
 /// session that already existed.
+pub(in crate::tmux) fn format_code_graph_launch_command(
+    session_name: &str,
+    cwd: &str,
+    agent_type: &str,
+    launch_command: &str,
+) -> String {
+    format!(
+        "export SD_CODE_GRAPH_SESSION={} SD_CODE_GRAPH_WORKSPACE={} SD_CODE_GRAPH_HARNESS={}; {}",
+        crate::harness_metadata::shell_quote(session_name),
+        crate::harness_metadata::shell_quote(cwd),
+        crate::harness_metadata::shell_quote(agent_type),
+        launch_command
+    )
+}
+
 pub(in crate::tmux) fn start_session(session_name: &str, agent_type: &str, command: &str, workspace_dir: Option<&str>) -> Started {
     let launch = crate::shell_title::launch_command(agent_type, command);
     let launch = crate::harness_metadata::prepare(session_name, agent_type, &launch);
@@ -192,13 +207,7 @@ pub(in crate::tmux) fn start_session(session_name: &str, agent_type: &str, comma
         &cwd,
         cg_default_opt_in,
     );
-    let cg_env_cmd = format!(
-        "env SD_CODE_GRAPH_SESSION={} SD_CODE_GRAPH_WORKSPACE={} SD_CODE_GRAPH_HARNESS={} {}",
-        crate::harness_metadata::shell_quote(session_name),
-        crate::harness_metadata::shell_quote(&cwd),
-        crate::harness_metadata::shell_quote(agent_type),
-        launch.command
-    );
+    let cg_env_cmd = format_code_graph_launch_command(session_name, &cwd, agent_type, &launch.command);
 
     let exact = format!("={session_name}:");
     let mut tmux = Command::new(tmux_bin());
@@ -452,5 +461,34 @@ fn send_keys_inner(session_name: &str, agent: &str, text: &str, enter: bool, rec
         crate::prompt_history::record(session_name, text);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod code_graph_launch_tests {
+    use super::format_code_graph_launch_command;
+    use std::process::Command;
+
+    #[test]
+    fn launch_command_supports_shell_builtins_and_compound_commands() {
+        let builtin = format_code_graph_launch_command(
+            "sd_term_test_1",
+            "/tmp/my repo",
+            "codex",
+            "export FOO=1; printf '%s:%s' \"$FOO\" \"$SD_CODE_GRAPH_SESSION\"",
+        );
+        let out = Command::new("sh").args(["-c", &builtin]).output().unwrap();
+        assert!(out.status.success(), "{:?}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "1:sd_term_test_1");
+
+        let compound = format_code_graph_launch_command(
+            "sd_term_test_2",
+            "/tmp/my repo",
+            "claude",
+            "true && printf '%s' \"$SD_CODE_GRAPH_HARNESS\"",
+        );
+        let out2 = Command::new("sh").args(["-c", &compound]).output().unwrap();
+        assert!(out2.status.success(), "{:?}", String::from_utf8_lossy(&out2.stderr));
+        assert_eq!(String::from_utf8_lossy(&out2.stdout), "claude");
+    }
 }
 

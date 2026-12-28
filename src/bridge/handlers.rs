@@ -797,7 +797,8 @@ fn handle_set_code_graph(stream: &mut Connection, req: &Request) {
     if enabled == Some(true) && wire {
         let exe = super_desktop::code_graph::settings::executable();
         let _ = super_desktop::code_graph::settings::wire_harnesses(&exe);
-        super_desktop::code_graph::settings::wire_global_rules();
+    } else if enabled == Some(false) {
+        super_desktop::code_graph::settings::remove_global_rules();
     }
     harness_list::invalidate();
     reply_json(

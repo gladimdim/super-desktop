@@ -134,6 +134,17 @@ struct SymRow {
     mtime_ns: i64,
 }
 
+fn escape_like(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn read_lines(path: &str) -> (Vec<String>, usize) {
     match super::redact::read_source_bounded(Path::new(path), 2 * 1024 * 1024) {
         Ok(content) => {
@@ -338,20 +349,21 @@ fn split_query_terms(query: &str) -> (Vec<String>, Vec<String>) {
         if tok.is_empty() {
             continue;
         }
-        if tok.contains('/') || is_source_ext_hint(tok) {
-            if !tok.contains("://") && !tok.starts_with("/api/v") {
-                path_hints.push(tok.trim_start_matches("./").to_string());
-                if let Some(stem) = tok.rsplit('/').next() {
-                    let stem = stem.split('.').next().unwrap_or(stem);
-                    if stem.len() >= 2 {
-                        let lc = stem.to_ascii_lowercase();
-                        if !stop.contains(&lc.as_str()) && !fts_terms.contains(&lc) {
-                            fts_terms.push(lc);
-                        }
+        if (tok.contains('/') || is_source_ext_hint(tok))
+            && !tok.contains("://")
+            && !tok.starts_with("/api/v")
+        {
+            path_hints.push(tok.trim_start_matches("./").to_string());
+            if let Some(stem) = tok.rsplit('/').next() {
+                let stem = stem.split('.').next().unwrap_or(stem);
+                if stem.len() >= 2 {
+                    let lc = stem.to_ascii_lowercase();
+                    if !stop.contains(&lc.as_str()) && !fts_terms.contains(&lc) {
+                        fts_terms.push(lc);
                     }
                 }
-                continue;
             }
+            continue;
         }
         for part in tok.split(|c: char| !c.is_alphanumeric() && c != '_') {
             let lc = part.trim().to_ascii_lowercase();
@@ -678,7 +690,7 @@ fn query_explore_inner(
         }
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|a| std::cmp::Reverse(a.0));
     let max_bytes = opts.max_tokens.saturating_mul(4).max(400);
     let mode_tag = match opts.mode {
         ExploreMode::Full => "full",
@@ -744,7 +756,7 @@ fn query_explore_inner(
                 if used_bytes + block.len() + 2 > max_bytes && parts.len() > 1 {
                     // Fallback to a compact outline line if full block exceeds remaining token budget.
                     let entry = format_outline_entry(&conn, &row);
-                    if used_bytes + entry.len() + 1 <= max_bytes {
+                    if used_bytes + entry.len() < max_bytes {
                         if seen_files.insert(row.file_path.clone()) {
                             avoided_bytes += full_bytes;
                         }
@@ -871,17 +883,18 @@ pub fn query_slice_with(
             }
         }
 
-        let norm_like = format!("%{}%", t.replace("::", "."));
+        let exact_like = format!("%{}%", escape_like(t));
+        let dot_like = format!("%{}%", escape_like(&t.replace("::", ".")));
         let mut found = false;
         if let Ok(mut stmt) = conn.prepare(
             "SELECT s.file_path, s.repo, s.rel_path, s.qual_name, s.kind, s.signature, s.start_line, s.end_line, COALESCE(f.mtime_ns, 0)
              FROM symbols s
              LEFT JOIN files f ON f.path = s.file_path
-             WHERE s.qual_name = ?1 OR s.name = ?1 OR s.qual_name LIKE ?2 OR s.rel_path LIKE ?2
+             WHERE s.qual_name = ?1 OR s.name = ?1 OR s.qual_name LIKE ?2 ESCAPE '\\' OR s.qual_name LIKE ?3 ESCAPE '\\' OR s.rel_path LIKE ?3 ESCAPE '\\'
              ORDER BY CASE WHEN s.qual_name = ?1 THEN 0 WHEN s.name = ?1 THEN 1 ELSE 2 END
              LIMIT 4",
         ) {
-            if let Ok(rows) = stmt.query_map(params![t, norm_like], |r| {
+            if let Ok(rows) = stmt.query_map(params![t, exact_like, dot_like], |r| {
                 Ok(SymRow {
                     file_path: r.get(0)?,
                     repo: r.get(1)?,
@@ -1203,7 +1216,7 @@ pub fn query_diff_context(
             let (block, _, full, rs, re) = format_slice(&conn, &row, 0, 80);
             if used_bytes + block.len() + 2 > max_bytes && parts.len() > 1 {
                 let entry = format_outline_entry(&conn, &row);
-                if used_bytes + entry.len() + 1 <= max_bytes {
+                if used_bytes + entry.len() < max_bytes {
                     used_bytes += entry.len() + 1;
                     parts.push(entry);
                 }
@@ -1295,8 +1308,11 @@ pub fn query_impact(
         "Impact for '{}' in '{}' ({}, depth={}):",
         symbol, ws.name, ws.profile, max_depth
     )];
-    let mut visited = HashSet::new();
-    let mut frontier = vec![symbol.trim().to_string()];
+    let mut visited: HashSet<(String, String)> = HashSet::new();
+    let mut seen_frontier: HashSet<String> = HashSet::new();
+    let start_sym = symbol.trim().to_string();
+    seen_frontier.insert(start_sym.clone());
+    let mut frontier = vec![start_sym];
     let mut avoided_bytes = 0usize;
     let mut seen_files = HashSet::new();
 
@@ -1305,13 +1321,13 @@ pub fn query_impact(
         let mut hop_hits = Vec::new();
         for cur in &frontier {
             let short = cur.rsplit(&['.', '/', ':'][..]).next().unwrap_or(cur);
-            let like = format!("%{cur}%");
+            let like = format!("%{}%", escape_like(cur));
             if let Ok(mut stmt) = conn.prepare(
                 "SELECT DISTINCT f.path, f.repo, f.rel_path, e.caller_symbol, e.caller_line, e.kind, e.target_name
                  FROM edges e
                  JOIN files f ON f.path = e.caller_file
                  LEFT JOIN guids g ON g.guid = e.target_name
-                 WHERE e.target_name = ?1 OR e.target_member = ?2 OR e.target_name LIKE ?3 OR g.rel_path LIKE ?3
+                 WHERE e.target_name = ?1 OR e.target_member = ?2 OR e.target_name LIKE ?3 ESCAPE '\\' OR g.rel_path LIKE ?3 ESCAPE '\\'
                  LIMIT ?4",
             ) {
                 if let Ok(rows) = stmt.query_map(params![cur, short, like, limit as i64], |r| {
@@ -1330,8 +1346,13 @@ pub fn query_impact(
                                 avoided_bytes += m.len() as usize;
                             }
                         }
-                        if visited.insert(rel.clone()) {
-                            next.push(rel.clone());
+                        if visited.insert((rel.clone(), csym.clone())) {
+                            if !csym.is_empty() && seen_frontier.insert(csym.clone()) {
+                                next.push(csym.clone());
+                            }
+                            if seen_frontier.insert(rel.clone()) {
+                                next.push(rel.clone());
+                            }
                             hop_hits.push(format!("  [{repo}] {rel}:L{ln}  {csym} ({kind})"));
                         }
                     }
@@ -1373,28 +1394,41 @@ pub fn query_trace(
             continue;
         }
         let last = path.last().unwrap();
-        let like = format!("%{last}%");
-        let mut nexts = Vec::new();
+        let like = format!("%{}%", escape_like(last));
+        let mut nexts: Vec<(String, String)> = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT DISTINCT e.target_name FROM edges e
+            "SELECT DISTINCT e.target_name, e.target_member FROM edges e
              JOIN files f ON f.path = e.caller_file
-             WHERE f.rel_path LIKE ?1 OR e.caller_symbol LIKE ?1
+             WHERE f.rel_path LIKE ?1 ESCAPE '\\' OR e.caller_symbol LIKE ?1 ESCAPE '\\'
              LIMIT 30",
         ) {
-            if let Ok(rows) = stmt.query_map(params![like], |r| r.get::<_, String>(0)) {
+            if let Ok(rows) = stmt.query_map(params![like], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            }) {
                 nexts.extend(rows.flatten());
             }
         }
-        for n in nexts {
+        for (tname, tmem) in nexts {
+            let label = if tmem.is_empty() {
+                tname.clone()
+            } else {
+                format!("{tname}::{tmem}")
+            };
             let mut next_path = path.clone();
-            next_path.push(n.clone());
-            if n.to_ascii_lowercase().contains(&target_lc) {
+            next_path.push(label.clone());
+            let label_lc = label.to_ascii_lowercase();
+            let tname_lc = tname.to_ascii_lowercase();
+            let tmem_lc = tmem.to_ascii_lowercase();
+            if label_lc.contains(&target_lc)
+                || tname_lc.contains(&target_lc)
+                || (!tmem_lc.is_empty() && tmem_lc.contains(&target_lc))
+            {
                 return Ok(QueryResult::from_text(
                     format!("Trace ({} hops): {}", next_path.len() - 1, next_path.join(" -> ")),
                     4096,
                 ));
             }
-            if visited.insert(n.to_ascii_lowercase()) {
+            if visited.insert(label_lc) {
                 q.push_back(next_path);
             }
         }
@@ -1629,10 +1663,20 @@ pub fn query_search(
             }
         }
 
-        let (lines, full_bytes) = read_lines(&fp);
+        // Fast path: skip redacting files that cannot match at all.
+        let Ok(raw_content) = super::redact::read_source_bounded(Path::new(&fp), 2 * 1024 * 1024) else {
+            continue;
+        };
+        if !rx.is_match(&raw_content) {
+            continue;
+        }
+        let full_bytes = raw_content.len();
+        let safe = super::redact::redact_tokens(&raw_content);
+        let lines: Vec<String> = safe.lines().map(String::from).collect();
         if lines.is_empty() {
             continue;
         }
+        // Re-match on redacted lines so secrets can never act as a match oracle.
         let mut hit_lines = Vec::new();
         for (idx, line) in lines.iter().enumerate() {
             if rx.is_match(line) {
@@ -1937,5 +1981,43 @@ diff --git a/src/app.rs b/src/app.rs
         assert!(outl.text.contains("can_fire"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn impact_multi_hop_trace_member_slice_colons_and_concurrent_sync() {
+        let repo = std::env::temp_dir().join(format!("sd-cg-graph-fixes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&repo);
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(
+            repo.join("src/app.rs"),
+            "pub fn leaf_target() {}\npub fn mid_one() { app::leaf_target(); }\npub fn mid_two() { app::leaf_target(); }\npub fn entry_top() { app::mid_one(); }\n",
+        )
+        .unwrap();
+
+        let imp = query_impact("leaf_target", 3, 25, Some(&repo)).unwrap();
+        assert!(imp.text.contains("mid_one"), "missing mid_one: {}", imp.text);
+        assert!(imp.text.contains("mid_two"), "missing second caller in same file: {}", imp.text);
+        assert!(imp.text.contains("entry_top"), "missing multi-hop caller entry_top: {}", imp.text);
+
+        let tr = query_trace("entry_top", "app::leaf_target", 4, Some(&repo)).unwrap();
+        assert!(tr.text.contains("app::leaf_target"), "trace missed target_member: {}", tr.text);
+
+        let sl = query_slice(&["app::mid_one".into()], 40, 0, Some(&repo)).unwrap();
+        assert!(sl.text.contains("pub fn mid_one()"), "slice missed partial :: lookup: {}", sl.text);
+
+        // Concurrent sync_if_needed across two threads must not hit DEFERRED SQLITE_BUSY.
+        let repo2 = repo.clone();
+        let t1 = std::thread::spawn(move || {
+            let ws = resolve_workspace(Some(&repo2));
+            let mut c = open_db(&ws.db_path).unwrap();
+            sync_if_needed(&mut c, &ws, false).unwrap();
+        });
+        let ws = resolve_workspace(Some(&repo));
+        let mut c = open_db(&ws.db_path).unwrap();
+        sync_if_needed(&mut c, &ws, false).unwrap();
+        t1.join().unwrap();
+
+        let _ = fs::remove_dir_all(&repo);
     }
 }

@@ -100,7 +100,155 @@ fn http_routes(line: &str) -> Vec<String> {
     out
 }
 
-fn brace_delta(line: &str) -> (i32, bool) {
+fn rust_brace_delta(line: &str) -> (i32, bool) {
+    let mut in_str: Option<char> = None;
+    let mut raw_hashes: Option<usize> = None;
+    let mut in_block_comment = false;
+    let mut esc = false;
+    let mut delta = 0i32;
+    let mut opened = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if in_block_comment {
+            if ch == '*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                in_block_comment = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if let Some(nh) = raw_hashes {
+            if ch == '"' {
+                let mut h = 0usize;
+                while h < nh && i + 1 + h < bytes.len() && bytes[i + 1 + h] == b'#' {
+                    h += 1;
+                }
+                if h == nh {
+                    raw_hashes = None;
+                    i += 1 + nh;
+                    continue;
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if esc {
+            esc = false;
+            i += 1;
+            continue;
+        }
+        if let Some(q) = in_str {
+            if ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            break;
+        }
+        if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            in_block_comment = true;
+            i += 2;
+            continue;
+        }
+        // Raw string literals: r"...", r#"..."#, br"...", br#"..."#
+        let raw_start = if ch == 'r' {
+            Some(i + 1)
+        } else if ch == 'b' && i + 1 < bytes.len() && bytes[i + 1] == b'r' {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = raw_start {
+            let prev_is_ident = i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            if !prev_is_ident {
+                let mut nh = 0usize;
+                while j < bytes.len() && bytes[j] == b'#' {
+                    nh += 1;
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'"' {
+                    raw_hashes = Some(nh);
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        if ch == '"' {
+            in_str = Some('"');
+        } else if ch == '\'' {
+            // Only skip genuine Rust char literals ('x', '\n', '\'', '\x41', '\u{...}'),
+            // NEVER lifetimes ('a, '_, 'static).
+            if let Some(end_off) = rust_char_literal_end(&bytes[i..]) {
+                i += end_off;
+                continue;
+            }
+        } else if ch == '{' {
+            delta += 1;
+            opened = true;
+        } else if ch == '}' {
+            delta -= 1;
+        }
+        i += 1;
+    }
+    (delta, opened)
+}
+
+fn rust_char_literal_end(slice: &[u8]) -> Option<usize> {
+    if slice.len() < 3 || slice[0] != b'\'' {
+        return None;
+    }
+    if slice[1] == b'\\' {
+        let mut j = 2;
+        if j >= slice.len() {
+            return None;
+        }
+        if slice[j] == b'u' && j + 1 < slice.len() && slice[j + 1] == b'{' {
+            j += 2;
+            while j < slice.len() && slice[j] != b'}' {
+                j += 1;
+            }
+            if j + 1 < slice.len() && slice[j] == b'}' && slice[j + 1] == b'\'' {
+                return Some(j + 2);
+            }
+            return None;
+        }
+        j += 1;
+        while j < slice.len() && j <= 6 {
+            if slice[j] == b'\'' {
+                return Some(j + 1);
+            }
+            if !slice[j].is_ascii_hexdigit() {
+                return None;
+            }
+            j += 1;
+        }
+        None
+    } else if slice[1] != b'\'' && slice[2] == b'\'' {
+        Some(3)
+    } else if (slice[1] & 0x80) != 0 {
+        // Multi-byte UTF-8 char literal
+        if let Ok(s) = std::str::from_utf8(slice) {
+            let mut chars = s.chars();
+            let _ = chars.next()?;
+            let c = chars.next()?;
+            if chars.next() == Some('\'') {
+                return Some(1 + c.len_utf8() + 1);
+            }
+        }
+        None
+    } else {
+        None
+    }
+}
+
+fn brace_delta_ex(line: &str, hash_comments: bool) -> (i32, bool) {
     let mut in_str: Option<char> = None;
     let mut esc = false;
     let mut delta = 0i32;
@@ -123,6 +271,9 @@ fn brace_delta(line: &str) -> (i32, bool) {
             i += 1;
             continue;
         }
+        if hash_comments && ch == '#' {
+            break;
+        }
         if ch == '/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
             break;
         }
@@ -139,12 +290,29 @@ fn brace_delta(line: &str) -> (i32, bool) {
     (delta, opened)
 }
 
-fn find_brace_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
+fn brace_delta(line: &str) -> (i32, bool) {
+    brace_delta_ex(line, false)
+}
+
+fn brace_delta_hash(line: &str) -> (i32, bool) {
+    brace_delta_ex(line, true)
+}
+
+fn find_brace_end_hash(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
+    find_brace_end_with(lines, start_idx, max_scan, brace_delta_hash)
+}
+
+fn find_brace_end_with(
+    lines: &[&str],
+    start_idx: usize,
+    max_scan: usize,
+    delta_fn: fn(&str) -> (i32, bool),
+) -> usize {
     let mut depth = 0i32;
     let mut opened = false;
-    let limit = (start_idx + max_scan).min(lines.len());
+    let limit = start_idx.saturating_add(max_scan).min(lines.len());
     for (i, line) in lines.iter().enumerate().take(limit).skip(start_idx) {
-        let (d, saw_open) = brace_delta(line);
+        let (d, saw_open) = delta_fn(line);
         if saw_open {
             opened = true;
         }
@@ -156,7 +324,19 @@ fn find_brace_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
             return i + 1;
         }
     }
-    (start_idx + 1).min(lines.len().max(1))
+    if opened {
+        limit.max(start_idx + 1)
+    } else {
+        (start_idx + 1).min(lines.len().max(1))
+    }
+}
+
+fn find_brace_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
+    find_brace_end_with(lines, start_idx, max_scan, brace_delta)
+}
+
+fn find_brace_end_rust(lines: &[&str], start_idx: usize) -> usize {
+    find_brace_end_with(lines, start_idx, lines.len(), rust_brace_delta)
 }
 
 fn find_indent_end(lines: &[&str], start_idx: usize, max_scan: usize) -> usize {
@@ -229,6 +409,7 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
         "get_or_init", "into", "from", "default", "query_row", "query_map", "prepare", "execute",
         "execute_batch", "is_some_and", "is_ok_and", "to_path_buf", "ancestors",
         "eq_ignore_ascii_case", "is_ascii_alphanumeric",
+        "next", "skip_while", "windows", "map_or", "transpose", "components",
     ];
 
     let lines: Vec<&str> = text.lines().collect();
@@ -237,10 +418,12 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
     let mut edges = Vec::new();
     let mut seen = HashSet::new();
     let mut owner_stack: Vec<(i32, String)> = Vec::new();
+    let mut pending_impl: Option<(i32, String)> = None;
     let mut depth = 0i32;
 
     for (idx, line) in lines.iter().enumerate() {
         let cur_owner = owner_stack.last().map(|(_, n)| n.as_str()).unwrap_or(stem);
+        let (line_delta, saw_open) = rust_brace_delta(line);
         for route in http_routes(line) {
             push_edge(&mut seen, &mut edges, cur_owner, idx + 1, &route, "", "http_route");
         }
@@ -253,20 +436,33 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
         if let Some(cap) = type_re.captures(line) {
             let kind = cap[1].to_string();
             let tname = cap[2].to_string();
-            let end = find_brace_end(&lines, idx, 400);
+            let end = find_brace_end_rust(&lines, idx);
             syms.push((tname.clone(), format!("{stem}.{tname}"), kind, sig_clip(line), idx + 1, end, String::new()));
         } else if let Some(cap) = impl_re.captures(line) {
-            if line.contains('{') {
+            if saw_open {
                 owner_stack.push((depth, cap[1].to_string()));
+                pending_impl = None;
+            } else {
+                pending_impl = Some((depth, cap[1].to_string()));
             }
-        } else if let Some(cap) = fn_re.captures(line) {
+        } else if saw_open {
+            if let Some((imp_depth, imp_name)) = pending_impl.take() {
+                if depth == imp_depth {
+                    owner_stack.push((imp_depth, imp_name));
+                }
+            }
+        } else if line.trim_end().ends_with(';') {
+            pending_impl = None;
+        }
+        if let Some(cap) = fn_re.captures(line) {
             let fname = cap[1].to_string();
             let qname = if owner_stack.is_empty() {
                 format!("{stem}::{fname}")
             } else {
-                format!("{cur_owner}::{fname}")
+                let owner = owner_stack.last().map(|(_, n)| n.as_str()).unwrap_or(stem);
+                format!("{owner}::{fname}")
             };
-            let end = find_brace_end(&lines, idx, 260);
+            let end = find_brace_end_rust(&lines, idx);
             syms.push((fname, qname.clone(), "func".into(), sig_clip(line), idx + 1, end, String::new()));
             for (lidx, bl) in lines.iter().enumerate().take(end).skip(idx) {
                 for route in http_routes(bl) {
@@ -289,7 +485,7 @@ fn extract_rust(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
                 }
             }
         }
-        depth += brace_delta(line).0;
+        depth += line_delta;
         while owner_stack.last().is_some_and(|(d, _)| depth <= *d) {
             owner_stack.pop();
         }
@@ -372,7 +568,7 @@ fn extract_tscn(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec>
     let lines: Vec<&str> = text.lines().collect();
     let mut edges = Vec::new();
     let mut seen = HashSet::new();
-    let syms = vec![(format!("scene:{stem}"), format!("scene:{stem}"), "scene".into(), format!("scene {stem}"), 1, lines.len().min(40).max(1), String::new())];
+    let syms = vec![(format!("scene:{stem}"), format!("scene:{stem}"), "scene".into(), format!("scene {stem}"), 1, lines.len().clamp(1, 40), String::new())];
     for (idx, line) in lines.iter().enumerate() {
         if let Some(c) = ext_re.captures(line) {
             let kind = if c[1].ends_with(".gd") { "scene_script" } else { "preload" };
@@ -481,7 +677,7 @@ fn extract_unity_scene_or_prefab(path: &Path, text: &str) -> (FileMeta, Vec<SymR
     let lines: Vec<&str> = text.lines().collect();
     let mut edges = Vec::new();
     let mut seen = HashSet::new();
-    let syms = vec![(format!("unity:{stem}"), format!("unity:{stem}"), "scene".into(), format!("unity asset {stem}"), 1, lines.len().min(30).max(1), String::new())];
+    let syms = vec![(format!("unity:{stem}"), format!("unity:{stem}"), "scene".into(), format!("unity asset {stem}"), 1, lines.len().clamp(1, 30), String::new())];
     for (idx, line) in lines.iter().enumerate() {
         if let Some(c) = guid_re.captures(line) {
             push_edge(&mut seen, &mut edges, &format!("unity:{stem}"), idx + 1, &c[1].to_ascii_lowercase(), "", "unity_script_guid");
@@ -1095,7 +1291,7 @@ fn extract_shell(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<EdgeRec
             push_edge(&mut seen, &mut edges, stem, idx + 1, &c[1], "", "source");
         } else if let Some(c) = fn_re.captures(line) {
             let name = c.get(1).or_else(|| c.get(2)).unwrap().as_str().to_string();
-            let end = if line.contains('{') { find_brace_end(&lines, idx, 200) } else { idx + 1 };
+            let end = if line.contains('{') { find_brace_end_hash(&lines, idx, 200) } else { idx + 1 };
             syms.push((name.clone(), format!("{stem}.{name}"), "sh_func".into(), sig_clip(line), idx + 1, end, String::new()));
         }
     }
@@ -1118,11 +1314,11 @@ fn extract_terraform(path: &Path, text: &str) -> (FileMeta, Vec<SymRec>, Vec<Edg
 
     for (idx, line) in lines.iter().enumerate() {
         if let Some(c) = blk2_re.captures(line) {
-            let end = find_brace_end(&lines, idx, 160);
+            let end = find_brace_end_hash(&lines, idx, 160);
             let name = format!("{}.{}", &c[2], &c[3]);
             syms.push((name.clone(), format!("{stem}.{name}"), format!("tf_{}", &c[1]), sig_clip(line), idx + 1, end, String::new()));
         } else if let Some(c) = blk1_re.captures(line) {
-            let end = find_brace_end(&lines, idx, 160);
+            let end = find_brace_end_hash(&lines, idx, 160);
             let name = c[2].to_string();
             syms.push((name.clone(), format!("{stem}.{name}"), format!("tf_{}", &c[1]), sig_clip(line), idx + 1, end, String::new()));
         } else if let Some(c) = src_re.captures(line) {
@@ -1358,8 +1554,33 @@ mod tests {
     fn extracts_rust_dot_method_calls_and_skips_std_methods() {
         let rs = "fn tick(w: &mut Wagon, items: &[i32]) {\n    w.prune_occupants();\n    let _ = items.iter().count();\n    let _ = Some(1).unwrap();\n}\n";
         let (_, _, edges) = extract_file(Path::new("tick.rs"), "src/tick.rs", ".rs", rs, &BTreeMap::new());
-        assert!(edges.iter().any(|e| e.2 == "prune_occupants" && e.3 == "" && e.4 == "call"));
+        assert!(edges.iter().any(|e| e.2 == "prune_occupants" && e.3.is_empty() && e.4 == "call"));
         assert!(!edges.iter().any(|e| e.2 == "iter" || e.2 == "unwrap" || e.2 == "count"));
+    }
+
+    #[test]
+    fn rust_extractor_handles_lifetimes_raw_strings_chars_and_long_functions() {
+        let mut rs = String::from(
+            "impl<'a> MyBox<'a> {\n    pub fn get_ref(&self, s: &'a str) -> &'a str {\n        let _ = r#\"{\"k\": \"}\"}\"#;\n        let _c = '{';\n        let _q = '\\'';\n        self.helper_one();\n        s\n    }\n}\n\nfn long_runner() {\n",
+        );
+        for i in 0..320 {
+            rs.push_str(&format!("    let _v{i} = {i};\n"));
+        }
+        rs.push_str("    deep::called_at_end();\n}\n");
+
+        let (_, syms, edges) = extract_file(Path::new("box.rs"), "src/box.rs", ".rs", &rs, &BTreeMap::new());
+        let get_ref = syms.iter().find(|s| s.0 == "get_ref").expect("get_ref missing");
+        assert_eq!(get_ref.1, "MyBox::get_ref");
+        assert_eq!(get_ref.4, 2);
+        assert_eq!(get_ref.5, 8);
+        assert!(edges.iter().any(|e| e.0 == "MyBox::get_ref" && e.2 == "helper_one"));
+
+        let long_fn = syms.iter().find(|s| s.0 == "long_runner").expect("long_runner missing");
+        assert!(long_fn.5 - long_fn.4 > 300, "long_runner span truncated: {}-{}", long_fn.4, long_fn.5);
+        assert!(
+            edges.iter().any(|e| e.0 == "box::long_runner" && e.2 == "deep" && e.3 == "called_at_end"),
+            "missing edge at end of >300L function"
+        );
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CodeGraphSettings {
     /// Global master switch for the entire Code Graph MCP feature.
@@ -19,16 +19,6 @@ pub struct CodeGraphSettings {
     /// (keyed by canonical harness key, e.g. "claude", "codex", "antigravity", "opencode").
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub harness_input_cost_per_million: BTreeMap<String, f64>,
-}
-
-impl Default for CodeGraphSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            auto_projects: BTreeMap::new(),
-            harness_input_cost_per_million: BTreeMap::new(),
-        }
-    }
 }
 
 impl CodeGraphSettings {
@@ -66,14 +56,10 @@ impl CodeGraphSettings {
         let mut best_val = false;
         for (k, &v) in &self.auto_projects {
             let ck = canonical_dir(k);
-            if target == ck
-                || (target.starts_with(&ck)
-                    && (ck.ends_with('/') || target.as_bytes().get(ck.len()) == Some(&b'/')))
-            {
-                if ck.len() > best_len {
-                    best_len = ck.len();
-                    best_val = v;
-                }
+            let boundary = ck.ends_with('/') || target.as_bytes().get(ck.len()) == Some(&b'/');
+            if (target == ck || (target.starts_with(&ck) && boundary)) && ck.len() > best_len {
+                best_len = ck.len();
+                best_val = v;
             }
         }
         best_val
@@ -95,9 +81,15 @@ pub fn canonical_dir(raw: &str) -> String {
         return String::new();
     }
     let expanded = if trimmed == "~" {
-        home_dir().to_string_lossy().into_owned()
+        match home_dir() {
+            Some(h) => h.to_string_lossy().into_owned(),
+            None => trimmed.to_string(),
+        }
     } else if let Some(rest) = trimmed.strip_prefix("~/") {
-        home_dir().join(rest).to_string_lossy().into_owned()
+        match home_dir() {
+            Some(h) => h.join(rest).to_string_lossy().into_owned(),
+            None => trimmed.to_string(),
+        }
     } else {
         trimmed.to_string()
     };
@@ -113,18 +105,28 @@ pub fn canonical_dir(raw: &str) -> String {
     }
 }
 
-pub fn home_dir() -> PathBuf {
+/// Returns `$HOME` if it is set and absolute. Never falls back to `/tmp`.
+pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+pub fn home_dir_checked() -> io::Result<PathBuf> {
+    home_dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is unset or not absolute"))
 }
 
 pub fn config_root() -> io::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("SD_CODE_GRAPH_CONFIG_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        return Ok(dir);
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| Some(home_dir().join(".config")))
+        .or_else(|| home_dir().map(|h| h.join(".config")))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No user config directory"))
 }
 
@@ -299,7 +301,11 @@ pub struct HarnessWireResult {
     pub message: String,
 }
 
-fn atomic_write_text(path: &Path, content: &str, mode: u32) -> io::Result<()> {
+/// Atomically write `content` to `path` with file mode `mode` while refusing
+/// symlinks on both the target file and its parent directory, and **never**
+/// changing the parent directory's permissions (safe for `$HOME`, `<git_root>`,
+/// and third-party harness config directories).
+pub(crate) fn atomic_write_preserving_parent(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
     if let Ok(meta) = fs::symlink_metadata(path) {
         if meta.file_type().is_symlink() || !meta.is_file() {
             return Err(io::Error::new(
@@ -308,8 +314,16 @@ fn atomic_write_text(path: &Path, content: &str, mode: u32) -> io::Result<()> {
             ));
         }
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let pmeta = fs::symlink_metadata(parent)?;
+    if pmeta.file_type().is_symlink() || !pmeta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Refusing to write inside symlinked or non-directory parent",
+        ));
     }
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -323,7 +337,7 @@ fn atomic_write_text(path: &Path, content: &str, mode: u32) -> io::Result<()> {
             .mode(mode)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&temp)?;
-        f.write_all(content.as_bytes())?;
+        f.write_all(content)?;
         f.sync_all()?;
         fs::rename(&temp, path)?;
         Ok(())
@@ -358,7 +372,9 @@ fn check_json_entry(val: Option<&Value>, exe_str: &str) -> (bool, bool) {
 }
 
 pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
-    let home = home_dir();
+    let Some(home) = home_dir() else {
+        return Vec::new();
+    };
     let exe_str = exe.to_string_lossy();
     let mut out = Vec::new();
 
@@ -442,7 +458,30 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
     out
 }
 
+fn find_toml_code_graph_span(text: &str) -> Option<(usize, usize, usize)> {
+    for header in ["[mcp_servers.code-graph]", "[mcp_servers.\"code-graph\"]"] {
+        if let Some((start, _)) = text
+            .match_indices(header)
+            .find(|(idx, _)| *idx == 0 || text.as_bytes()[idx - 1] == b'\n')
+        {
+            let body_start = start + header.len();
+            let rest = &text[body_start..];
+            let next_sec = rest
+                .match_indices("\n[")
+                .map(|(i, _)| body_start + i + 1)
+                .next()
+                .unwrap_or(text.len());
+            return Some((start, body_start, next_sec));
+        }
+    }
+    None
+}
+
 fn extract_toml_section<'a>(text: &'a str, section: &str) -> Option<&'a str> {
+    if section == "mcp_servers.code-graph" {
+        let (_, body_start, next_sec) = find_toml_code_graph_span(text)?;
+        return Some(&text[body_start..next_sec]);
+    }
     let header = format!("[{section}]");
     let start = text
         .match_indices(&header)
@@ -460,30 +499,53 @@ fn extract_toml_section<'a>(text: &'a str, section: &str) -> Option<&'a str> {
 
 fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
     let escaped_exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
-    let new_block = format!(
-        "[mcp_servers.code-graph]\ncommand = \"{escaped_exe}\"\nargs = [\"code-graph\", \"serve\"]\nenv_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]\n"
-    );
-    let header = "[mcp_servers.code-graph]";
-    if let Some((start, _)) = text
-        .match_indices(header)
-        .find(|(idx, _)| *idx == 0 || text.as_bytes()[idx - 1] == b'\n')
-    {
-        let body_start = start + header.len();
-        let rest = &text[body_start..];
-        let next_sec = rest
-            .match_indices("\n[")
-            .map(|(i, _)| body_start + i + 1)
-            .next()
-            .unwrap_or(text.len());
+    let cmd_line = format!("command = \"{escaped_exe}\"");
+    let args_line = "args = [\"code-graph\", \"serve\"]";
+    let env_line = "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]";
+    if let Some((start, body_start, next_sec)) = find_toml_code_graph_span(text) {
+        let header = &text[start..body_start];
+        let body = &text[body_start..next_sec];
+        let mut saw_cmd = false;
+        let mut saw_args = false;
+        let mut saw_env = false;
+        let mut rebuilt = Vec::new();
+        for line in body.lines() {
+            let trim = line.trim_start();
+            if trim.starts_with("command") && trim[7..].trim_start().starts_with('=') {
+                rebuilt.push(cmd_line.clone());
+                saw_cmd = true;
+            } else if trim.starts_with("args") && trim[4..].trim_start().starts_with('=') {
+                rebuilt.push(args_line.to_string());
+                saw_args = true;
+            } else if trim.starts_with("env_vars") && trim[8..].trim_start().starts_with('=') {
+                rebuilt.push(env_line.to_string());
+                saw_env = true;
+            } else if !line.is_empty() {
+                rebuilt.push(line.to_string());
+            }
+        }
+        if !saw_cmd {
+            rebuilt.insert(0, cmd_line);
+        }
+        if !saw_args {
+            rebuilt.push(args_line.to_string());
+        }
+        if !saw_env {
+            rebuilt.push(env_line.to_string());
+        }
         let mut out = String::with_capacity(text.len() + 64);
         out.push_str(&text[..start]);
-        out.push_str(&new_block);
+        out.push_str(header);
+        out.push('\n');
+        out.push_str(&rebuilt.join("\n"));
+        out.push('\n');
         if next_sec < text.len() {
             out.push('\n');
             out.push_str(&text[next_sec..]);
         }
         return out;
     }
+    let new_block = format!("[mcp_servers.code-graph]\n{cmd_line}\n{args_line}\n{env_line}\n");
     let mut out = text.to_string();
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
@@ -518,17 +580,9 @@ Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`, `.cs`), Unity (`.cs`, `.prefa
 const PROJECT_START: &str = "<!-- super-desktop-code-graph:start -->";
 const PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
 const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
-## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
+## Code Graph MCP
 
-When `code-graph` MCP is enabled in this terminal, query it **before** calling `read_file`, `grep`, or `rg` on source files (if it reports disabled or not enabled for this terminal, skip it and use normal tools without retrying or running the CLI fallback). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
-- `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
-- `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
-- `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
-- `code_outline`: `{"file": "<path>", "max_symbols": 120}`
-- `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
-- `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
-- `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
-- CLI fallback (only when enabled): `super-desktop code-graph explore "<query>"`
+This repository is opted in to SUPER DESKTOP's `code-graph` MCP (isolated in `.codegraphtool/index.sqlite`). Query `code_explore`, `code_search`, `code_outline`, `code_slice`, `code_impact`, `code_trace`, and `code_diff_context` before broad `rg`/`grep` or full-file reads when active in this terminal.
 <!-- super-desktop-code-graph:end -->"#;
 
 fn upsert_marked_block(existing: &str, start_marker: &str, end_marker: &str, block: &str) -> String {
@@ -579,16 +633,56 @@ fn insert_project_block(existing: &str) -> String {
 /// Update global harness instruction files so agents always call `code-graph` MCP first
 /// without wasting a turn reading lazy schema JSON files.
 pub fn wire_global_rules() {
-    wire_global_rules_in(&home_dir());
+    if let Some(home) = home_dir() {
+        wire_global_rules_in(&home);
+    }
+}
+
+pub fn remove_global_rules() {
+    if let Some(home) = home_dir() {
+        remove_global_rules_in(&home);
+    }
+}
+
+const GLOBAL_RULE_FILES: [(&str, &str); 4] = [
+    (".gemini/config", ".gemini/config/GEMINI.md"),
+    (".config/opencode", ".config/opencode/AGENTS.md"),
+    (".claude", ".claude/CLAUDE.md"),
+    (".codex", ".codex/AGENTS.md"),
+];
+
+pub fn remove_global_rules_in(home: &Path) {
+    for (_, file_rel) in GLOBAL_RULE_FILES {
+        let target = home.join(file_rel);
+        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink() || !m.is_file()) {
+            continue;
+        }
+        let Ok(prev) = fs::read_to_string(&target) else {
+            continue;
+        };
+        let (Some(s), Some(e)) = (prev.find(GLOBAL_START), prev.find(GLOBAL_END)) else {
+            continue;
+        };
+        if e < s {
+            continue;
+        }
+        let end_idx = e + GLOBAL_END.len();
+        let before = prev[..s].trim_end_matches('\n');
+        let after = prev[end_idx..].trim_start_matches('\n');
+        let next = match (before.is_empty(), after.is_empty()) {
+            (true, true) => String::new(),
+            (true, false) => after.to_string(),
+            (false, true) => format!("{before}\n"),
+            (false, false) => format!("{before}\n\n{after}"),
+        };
+        if next != prev {
+            let _ = atomic_write_preserving_parent(&target, next.as_bytes(), 0o644);
+        }
+    }
 }
 
 pub fn wire_global_rules_in(home: &Path) {
-    for (dir_rel, file_rel) in [
-        (".gemini/config", ".gemini/config/GEMINI.md"),
-        (".config/opencode", ".config/opencode/AGENTS.md"),
-        (".claude", ".claude/CLAUDE.md"),
-        (".codex", ".codex/AGENTS.md"),
-    ] {
+    for (dir_rel, file_rel) in GLOBAL_RULE_FILES {
         let dir = home.join(dir_rel);
         if !dir.is_dir() {
             continue;
@@ -600,7 +694,7 @@ pub fn wire_global_rules_in(home: &Path) {
         let prev = fs::read_to_string(&target).unwrap_or_default();
         let next = upsert_marked_block(&prev, GLOBAL_START, GLOBAL_END, GLOBAL_RULE_BLOCK);
         if next != prev {
-            let _ = atomic_write_text(&target, &next, 0o644);
+            let _ = atomic_write_preserving_parent(&target, next.as_bytes(), 0o644);
         }
     }
 }
@@ -609,7 +703,10 @@ pub fn wire_global_rules_in(home: &Path) {
 /// (and non-symlink, non-`@AGENTS.md` `CLAUDE.md` if it already exists). Idempotent and
 /// refuses to touch `/`, `$HOME`, or non-existent paths. Returns `true` if any file changed.
 pub fn ensure_project_instructions(project_dir: &str) -> bool {
-    ensure_project_instructions_with_home(project_dir, &home_dir())
+    let Some(home) = home_dir() else {
+        return false;
+    };
+    ensure_project_instructions_with_home(project_dir, &home)
 }
 
 pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> bool {
@@ -640,7 +737,7 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
         let prev = fs::read_to_string(&agents).unwrap_or_default();
         if prev.contains(PROJECT_START) || !prev.contains("code_explore") {
             let next = insert_project_block(&prev);
-            if next != prev && atomic_write_text(&agents, &next, 0o644).is_ok() {
+            if next != prev && atomic_write_preserving_parent(&agents, next.as_bytes(), 0o644).is_ok() {
                 changed = true;
             }
         }
@@ -654,7 +751,7 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
                 && (prev.contains(PROJECT_START) || !prev.contains("code_explore"))
             {
                 let next = insert_project_block(&prev);
-                if next != prev && atomic_write_text(&claude, &next, 0o644).is_ok() {
+                if next != prev && atomic_write_preserving_parent(&claude, next.as_bytes(), 0o644).is_ok() {
                     changed = true;
                 }
             }
@@ -664,8 +761,10 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
 }
 
 pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
-    wire_global_rules();
-    let home = home_dir();
+    let Some(home) = home_dir() else {
+        return Vec::new();
+    };
+    wire_global_rules_in(&home);
     let exe_str = exe.to_string_lossy().into_owned();
     let mut results = Vec::new();
 
@@ -724,7 +823,7 @@ pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
             })
             .and_then(|text| {
                 let updated = upsert_toml_code_graph(&text, &exe_str);
-                atomic_write_text(&cx_path, &updated, 0o600)
+                atomic_write_preserving_parent(&cx_path, updated.as_bytes(), 0o600)
             });
         results.push(match res {
             Ok(()) => HarnessWireResult {
@@ -771,7 +870,12 @@ fn wire_json_file(
     }
     let res = (|| -> io::Result<()> {
         let mut root: Value = if existed {
-            let s = fs::read_to_string(path)?;
+            let mut f = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(path)?;
+            let mut s = String::new();
+            f.read_to_string(&mut s)?;
             serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
         } else {
             json!({})
@@ -787,7 +891,7 @@ fn wire_json_file(
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "MCP section is not an object"))?;
         servers_obj.insert("code-graph".into(), entry);
         let serialized = serde_json::to_string_pretty(&root).unwrap() + "\n";
-        atomic_write_text(path, &serialized, mode)
+        atomic_write_preserving_parent(path, serialized.as_bytes(), mode)
     })();
     match res {
         Ok(()) => HarnessWireResult {
@@ -817,8 +921,7 @@ mod tests {
         let file = tmp.join("code-graph.json");
         assert!(!load_at(&file).unwrap().enabled);
 
-        let mut s = CodeGraphSettings::default();
-        s.enabled = true;
+        let mut s = CodeGraphSettings { enabled: true, ..Default::default() };
         s.set_project_auto("/home/user/projects/my_app", true);
         s.set_project_auto("/home/user/projects/my_app/private", false);
         save_at(&file, &s).unwrap();
@@ -850,6 +953,34 @@ mod tests {
             "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"
         ));
         assert!(replaced.contains("[mcp_servers.blender]"));
+
+        // Quoted header and user-defined extra keys are preserved.
+        let quoted = "[mcp_servers.\"code-graph\"]\ncommand = \"old\"\nstartup_timeout_sec = 45\n\n[other]\nk = 1\n";
+        let updated = upsert_toml_code_graph(quoted, "/opt/sd/super-desktop-client");
+        assert_eq!(updated.matches("[mcp_servers.").count(), 1);
+        assert!(updated.contains("[mcp_servers.\"code-graph\"]"));
+        assert!(updated.contains("command = \"/opt/sd/super-desktop-client\""));
+        assert!(updated.contains("startup_timeout_sec = 45"));
+        assert!(updated.contains("env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"));
+        assert!(updated.contains("[other]"));
+    }
+
+    #[test]
+    fn remove_global_rules_strips_only_managed_block() {
+        let tmp = std::env::temp_dir().join(format!("sd-cg-rm-rules-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join(".codex");
+        fs::create_dir_all(&dir).unwrap();
+        wire_global_rules_in(&tmp);
+        let agents = dir.join("AGENTS.md");
+        let with_custom = format!("# Header\n\n{}\n\n# Footer\n", fs::read_to_string(&agents).unwrap());
+        fs::write(&agents, with_custom).unwrap();
+        remove_global_rules_in(&tmp);
+        let cleaned = fs::read_to_string(&agents).unwrap();
+        assert!(!cleaned.contains(GLOBAL_START));
+        assert!(cleaned.contains("# Header"));
+        assert!(cleaned.contains("# Footer"));
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
@@ -942,14 +1073,14 @@ mod tests {
         assert!(save_at(&file, &s).is_err());
         fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
 
-        // Symlink target fails closed on load, save, and atomic_write_text.
+        // Symlink target fails closed on load, save, and atomic_write_preserving_parent.
         let target = tmp.join("victim.json");
         fs::write(&target, "KEEP_ME").unwrap();
         let link = tmp.join("link.json");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(load_at(&link).is_err());
         assert!(save_at(&link, &s).is_err());
-        assert!(atomic_write_text(&link, "OVERWRITE", 0o600).is_err());
+        assert!(atomic_write_preserving_parent(&link, b"OVERWRITE", 0o600).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "KEEP_ME");
 
         let _ = fs::remove_dir_all(&tmp);

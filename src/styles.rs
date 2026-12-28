@@ -1192,7 +1192,7 @@ button.local-ai-footer-btn:hover {{
     background-color: {term_hdr_bg};
     border-top-left-radius: 13px;
     border-top-right-radius: 13px;
-    padding: 7px 10px;
+    padding: 7px 7px;
     border-bottom: 1px solid {term_hdr_divider};
 }}
 
@@ -1204,7 +1204,7 @@ button.local-ai-footer-btn:hover {{
 
 .term-status-badge {{
     border-radius: 9999px;
-    padding: 2px 7px;
+    padding: 2px 5px;
     font-size: 10px;
     font-weight: 600;
 }}
@@ -1252,12 +1252,14 @@ button.local-ai-footer-btn:hover {{
 
 /* Code Graph MCP opt-in badge on terminal card header (Green / Yellow / Red). */
 .term-btn.cg-btn {{
-    padding: 2px 6px;
+    padding: 1px 3px;
+    min-width: 0;
+    min-height: 0;
     font-size: 10px;
     font-weight: 700;
     border-radius: 9999px;
     border: 1px solid {btn_border};
-    margin-right: 2px;
+    margin-right: 0;
 }}
 .term-btn.cg-btn.cg-green, .cg-pill.cg-green {{
     color: {cg_green_fg};

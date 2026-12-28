@@ -373,12 +373,21 @@ pub fn format_short_day(day: &str) -> String {
     }
 }
 
-pub fn telemetry_db_path() -> PathBuf {
+pub fn telemetry_db_path() -> std::io::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("SD_CODE_GRAPH_STATE_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        return Ok(dir.join("super-desktop/code-graph-telemetry.sqlite"));
+    }
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home_dir().join(".local/state"));
-    base.join("super-desktop/code-graph-telemetry.sqlite")
+        .or_else(|| home_dir().map(|h| h.join(".local/state")))
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "No user state directory")
+        })?;
+    Ok(base.join("super-desktop/code-graph-telemetry.sqlite"))
 }
 
 fn now_epoch_secs() -> i64 {
@@ -411,6 +420,12 @@ pub fn open_telemetry_at(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     conn.busy_timeout(Duration::from_secs(5))?;
+    let user_ver: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0);
+    if user_ver >= 1 {
+        return Ok(conn);
+    }
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
     conn.execute_batch(
@@ -455,6 +470,7 @@ pub fn open_telemetry_at(path: &Path) -> rusqlite::Result<Connection> {
         );",
     )?;
     backfill_daily_stats_once(&conn)?;
+    let _ = conn.pragma_update(None, "user_version", 1);
     Ok(conn)
 }
 
@@ -576,8 +592,12 @@ fn backfill_daily_stats_once(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+pub fn open_readonly_or_init() -> Option<Connection> {
+    open()
+}
+
 fn open() -> Option<Connection> {
-    open_telemetry_at(&telemetry_db_path()).ok()
+    open_telemetry_at(&telemetry_db_path().ok()?).ok()
 }
 
 pub fn ensure_session_at(
@@ -602,7 +622,9 @@ pub fn ensure_session_at(
 }
 
 pub fn ensure_session(session_id: &str, harness: &str, project_dir: &str, default_opt_in: bool) {
-    let _ = ensure_session_at(&telemetry_db_path(), session_id, harness, project_dir, default_opt_in);
+    if let Ok(path) = telemetry_db_path() {
+        let _ = ensure_session_at(&path, session_id, harness, project_dir, default_opt_in);
+    }
 }
 
 pub fn set_session_opt_in_at(
@@ -618,23 +640,24 @@ pub fn set_session_opt_in_at(
     let conn = open_telemetry_at(path)?;
     let canon = canonical_dir(project_dir);
     let now = now_epoch_secs();
-    let clear_err = if opted_in { "" } else { "" };
     conn.execute(
         "INSERT INTO sessions(session_id, harness, project_dir, opted_in, last_error, updated_at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+         VALUES(?1, ?2, ?3, ?4, '', ?5)
          ON CONFLICT(session_id) DO UPDATE SET
             harness = CASE WHEN excluded.harness != '' THEN excluded.harness ELSE sessions.harness END,
             project_dir = CASE WHEN excluded.project_dir != '' THEN excluded.project_dir ELSE sessions.project_dir END,
             opted_in = excluded.opted_in,
             last_error = CASE WHEN excluded.opted_in = 1 THEN '' ELSE sessions.last_error END,
             updated_at = excluded.updated_at",
-        params![session_id, harness, canon, opted_in as i64, clear_err, now],
+        params![session_id, harness, canon, opted_in as i64, now],
     )?;
     Ok(())
 }
 
 pub fn set_session_opt_in(session_id: &str, harness: &str, project_dir: &str, opted_in: bool) {
-    let _ = set_session_opt_in_at(&telemetry_db_path(), session_id, harness, project_dir, opted_in);
+    if let Ok(path) = telemetry_db_path() {
+        let _ = set_session_opt_in_at(&path, session_id, harness, project_dir, opted_in);
+    }
 }
 
 pub fn is_session_opted_in_at(
@@ -669,7 +692,10 @@ pub fn is_session_opted_in(
     project_dir: &str,
     settings: &CodeGraphSettings,
 ) -> bool {
-    is_session_opted_in_at(&telemetry_db_path(), session_id, project_dir, settings)
+    let Ok(path) = telemetry_db_path() else {
+        return settings.is_project_auto_enabled(project_dir);
+    };
+    is_session_opted_in_at(&path, session_id, project_dir, settings)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -797,18 +823,20 @@ pub fn record_query_detailed(
     latency_ms: u64,
     error: Option<&str>,
 ) {
-    let _ = record_query_detailed_at(
-        &telemetry_db_path(),
-        session_id,
-        harness,
-        project_dir,
-        tool_name,
-        returned_bytes,
-        avoided_bytes,
-        latency_ms,
-        error,
-        now_epoch_secs(),
-    );
+    if let Ok(path) = telemetry_db_path() {
+        let _ = record_query_detailed_at(
+            &path,
+            session_id,
+            harness,
+            project_dir,
+            tool_name,
+            returned_bytes,
+            avoided_bytes,
+            latency_ms,
+            error,
+            now_epoch_secs(),
+        );
+    }
 }
 
 pub fn record_query_at(
@@ -842,19 +870,21 @@ pub fn record_query(
     avoided_bytes: usize,
     error: Option<&str>,
 ) {
-    let _ = record_query_at(
-        &telemetry_db_path(),
-        session_id,
-        harness,
-        project_dir,
-        returned_bytes,
-        avoided_bytes,
-        error,
-    );
+    if let Ok(path) = telemetry_db_path() {
+        let _ = record_query_at(
+            &path,
+            session_id,
+            harness,
+            project_dir,
+            returned_bytes,
+            avoided_bytes,
+            error,
+        );
+    }
 }
 
-pub fn session_state_at(
-    path: &Path,
+pub fn session_state_on_conn(
+    conn: Option<&Connection>,
     session_id: &str,
     project_dir: &str,
     settings: &CodeGraphSettings,
@@ -869,8 +899,8 @@ pub fn session_state_at(
         };
     }
     let default_opt = settings.is_project_auto_enabled(project_dir);
-    let row = open_telemetry_at(path).ok().and_then(|conn| {
-        conn.query_row(
+    let row = conn.and_then(|c| {
+        c.query_row(
             "SELECT opted_in, queries, tokens_saved, last_error FROM sessions WHERE session_id = ?1",
             params![session_id],
             |r| {
@@ -903,12 +933,28 @@ pub fn session_state_at(
     }
 }
 
+pub fn session_state_at(
+    path: &Path,
+    session_id: &str,
+    project_dir: &str,
+    settings: &CodeGraphSettings,
+) -> SessionBadgeState {
+    if !settings.enabled {
+        return session_state_on_conn(None, session_id, project_dir, settings);
+    }
+    let conn = open_telemetry_at(path).ok();
+    session_state_on_conn(conn.as_ref(), session_id, project_dir, settings)
+}
+
 pub fn session_state(
     session_id: &str,
     project_dir: &str,
     settings: &CodeGraphSettings,
 ) -> SessionBadgeState {
-    session_state_at(&telemetry_db_path(), session_id, project_dir, settings)
+    match telemetry_db_path() {
+        Ok(path) => session_state_at(&path, session_id, project_dir, settings),
+        Err(_) => session_state_on_conn(None, session_id, project_dir, settings),
+    }
 }
 
 pub fn all_project_stats() -> BTreeMap<String, ProjectStats> {
@@ -986,15 +1032,17 @@ pub fn all_sessions_at(path: &Path) -> Vec<SessionStats> {
 }
 
 pub fn all_sessions() -> Vec<SessionStats> {
-    all_sessions_at(&telemetry_db_path())
+    match telemetry_db_path() {
+        Ok(path) => all_sessions_at(&path),
+        Err(_) => Vec::new(),
+    }
 }
 
 pub fn reduction_pct(saved: u64, avoided: u64) -> u64 {
-    if avoided == 0 {
-        0
-    } else {
-        ((saved * 100) / avoided).min(100)
-    }
+    (saved * 100)
+        .checked_div(avoided)
+        .map(|p| p.min(100))
+        .unwrap_or(0)
 }
 
 pub fn format_relative_time(epoch_secs: i64) -> String {
@@ -1089,7 +1137,7 @@ pub fn analytics_snapshot_at(
                                ret: u64,
                                avoided: u64,
                                lat: u64| {
-                if min_seen_day.as_deref().map_or(true, |m| day.as_str() < m) {
+                if min_seen_day.as_deref().is_none_or(|m| day.as_str() < m) {
                     min_seen_day = Some(day.clone());
                 }
                 let h = canonical_harness(&harness);
@@ -1223,7 +1271,7 @@ pub fn analytics_snapshot_at(
             if snap
                 .peak_day
                 .as_ref()
-                .map_or(true, |(_, best)| pt.tokens_saved > *best)
+                .is_none_or(|(_, best)| pt.tokens_saved > *best)
             {
                 snap.peak_day = Some((pt.day.clone(), pt.tokens_saved));
             }
@@ -1262,7 +1310,14 @@ pub fn analytics_snapshot_at(
 }
 
 pub fn analytics_snapshot(cfg: &CodeGraphSettings, days_window: Option<usize>) -> AnalyticsSnapshot {
-    analytics_snapshot_at(&telemetry_db_path(), cfg, days_window, &today_local_day())
+    let today = today_local_day();
+    match telemetry_db_path() {
+        Ok(path) => analytics_snapshot_at(&path, cfg, days_window, &today),
+        Err(_) => AnalyticsSnapshot {
+            days_window,
+            ..Default::default()
+        },
+    }
 }
 
 #[cfg(test)]

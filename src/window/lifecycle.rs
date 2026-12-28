@@ -527,6 +527,7 @@ impl SuperDesktopWindow {
                     preview_lines: None,
                     oc_id: None,
                     need_resolve: false,
+                    workspace_dir: String::new(),
                 })
                 .collect();
             let watched_c = Rc::clone(&watched);
