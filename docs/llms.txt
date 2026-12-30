@@ -58,7 +58,7 @@ It is not a fit for Windows or macOS desktops (the desktop app is Omarchy/Arch w
 - Open and type into the agents on other paired PCs.
 - SD Editor: a file tree and tabbed editor for what agents write.
 - Remote file editor on Android (SD Editor Mobile): browse workspace folders, search files and contents (`ripgrep`), edit with syntax highlighting and undo/redo, and create, rename, or delete files directly on the paired PC (requires SUPER DESKTOP 2.5.0+ and Android 2.5.0+).
-- Plugins: the user's own AI agent writes QML plugins (docks, top-bar items, popups, cards) that reload live.
+- Plugins: cook custom Qt Quick (QML) surfaces (edge docks, top-bar items, popups, panels, desktop cards, full-screen views, Settings sections, and terminal card buttons) live with your own AI coding agent via **✨ Create Plugin** and **Edit & Enhance** (with offscreen `plugin check` and `plugin snapshot --do` UI testing), or browse and install community plugins from **Settings → Plugins → Discover** (`super-desktop plugin search` / `plugin install <id>`) with explicit approval and **Ask AI to review**.
 - Follows the Omarchy theme.
 - For agents: a `super-desktop` command line and a local MCP server (`super-desktop mcp serve`, stdio, no network listener; launch, prompt and close permissions are off until the user enables them).
 
@@ -89,6 +89,16 @@ SUPER DESKTOP includes a Bring-Your-Own-Bot (`@BotFather`) local `telegram-bot` 
 
 - [Telegram bot setup & usage guide](https://superdesktop.dmytrogladkyi.com/telegram/)
 - [Telegram setup Markdown](https://github.com/gladimdim/super-desktop/blob/master/guides/TELEGRAM.md)
+
+## QML Plugins (Cook with AI or Install)
+
+Plugins extend the SUPER DESKTOP overlay with crash-isolated offscreen Qt Quick (`sd-qml-host`, `qt6-declarative`) surfaces in `~/.config/super-desktop/plugins/<id>/` that hot-reload on every save and follow the active Omarchy theme live across `dock.left`, `dock.right`, `toolbar.item`, `popup`, `panel`, `card`, `fullscreen`, `settings.page`, and terminal `cardButtons`.
+
+- Cook your own with AI: click **✨ Create Plugin** in the top bar (or **Settings → Plugins → ✨ Create with AI**, or run `super-desktop plugin new <id> --slot <slot>`). SUPER DESKTOP scaffolds starter QML, `AGENTS.md`, and `.claude/skills/super-desktop-plugin/SKILL.md`, launches your chosen AI coding agent in that folder, and hot-reloads on screen as the agent verifies its work with `super-desktop plugin check` and `super-desktop plugin snapshot --do`. Click **Edit & Enhance** (`plugin fork <id>`) on any plugin to customize a local copy with AI.
+- Discover & install community plugins: browse [github.com/gladimdim/super-desktop-plugins](https://github.com/gladimdim/super-desktop-plugins) in **Settings → Plugins → Discover** or via `super-desktop plugin search` and `super-desktop plugin install <id>` (including `cpu-usage`, `showram`, `focus-timer`, `tictactoe`, `active-toggler`, `harness-single-button`, and `reminder`). Installed plugins stay paused until approved (`plugin approve <id>`), and **Ask AI to review** lets your agent audit the QML first. Share your own with `plugin preview <id>` and `plugin publish <id>`.
+
+- [Plugins section on website](https://superdesktop.dmytrogladkyi.com/#plugins)
+- [Plugins guide](https://github.com/gladimdim/super-desktop/blob/master/guides/PLUGINS.md)
 
 ## Code Graph MCP
 

@@ -78,7 +78,7 @@
         "Bring-your-own Telegram bot with a live Telegram Mini Web App plus 1-card-1-topic Forum groups",
         "100% CLI and local stdio MCP support (99 tools, idempotent --request-id receipts)",
         "Built-in Rust SQLite FTS5 Code Graph MCP (code_explore, code_search, code_slice, code_outline, code_impact, code_trace, code_diff_context, code_status) across 30+ languages and game engines with strict per-repo .codegraphtool/index.sqlite isolation, per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret redaction",
-        "Plugins written by your own AI agent in QML",
+        "Qt Quick (QML) overlay plugins: cook custom live-reloading docks, top-bar items, popups, panels, desktop cards, full-screen views, and Settings pages with your own AI coding agent, or discover and install community plugins with explicit approval and AI code review",
         "SD Editor for files your agents write",
         "4K and HiDPI terminal typography engine with manual pixel-grid hinting, panel presets (Crisp 4K, QD-OLED, IPS LCD, 4K Retina, Sharp Grid), Current vs After live VTE preview, 3-step A/B Eye Test, variable weight, subpixel layouts, anti-halation OLED contrast, per-monitor profiles, live Ctrl+=/−/0 zoom, and CLI preferences",
         "Remote file editor on Android (SD Editor Mobile): browse workspace folders, search files and contents, edit with syntax highlighting, and create, rename, or delete files directly on your PC",
@@ -242,6 +242,7 @@
     letter-spacing: 0.02em;
     color: var(--text);
     text-decoration: none;
+    white-space: nowrap;
   }
   .brand:hover { color: var(--text); text-decoration: none; }
   .brand .ver {
@@ -260,6 +261,7 @@
     font-weight: 500;
     color: var(--muted);
     text-decoration: none;
+    white-space: nowrap;
   }
   .nav a:hover { color: var(--text); text-decoration: none; }
   .mode-btn {
@@ -282,9 +284,22 @@
   }
   .mode-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-  @media (max-width: 640px) {
+  @media (max-width: 820px) {
     .nav { gap: 14px; }
+    .nav a.hide-md { display: none; }
+  }
+  @media (max-width: 640px) {
+    .nav { gap: 11px; }
     .nav a.hide-sm { display: none; }
+    .brand .ver { display: none; }
+  }
+  @media (max-width: 520px) {
+    .nav a.hide-xs { display: none; }
+  }
+  @media (max-width: 420px) {
+    .site-header .wrap { padding: 0 16px; gap: 10px; }
+    .nav { gap: 9px; }
+    .nav a { font-size: 13px; }
   }
 
   /* Sections */
@@ -837,6 +852,248 @@
     border-radius: 8px;
   }
 
+  /* QML Plugins section (#plugins) */
+  .plug-tracks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 28px;
+  }
+  .plug-track {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+    padding: 22px;
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  .plug-track-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .plug-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .plug-track h3 {
+    font-size: 19px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .plug-track > div > p {
+    margin: 0 0 14px;
+    font-size: 14.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  .plug-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 9px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .plug-steps li {
+    position: relative;
+    padding-left: 18px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .plug-steps li::before {
+    content: "→";
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .plug-steps strong { color: var(--text); }
+  .plug-cmd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 8px 7px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .plug-cmd code {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    background: transparent;
+    border: 0;
+    padding: 2px 0;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .plug-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .plug-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    margin: 0;
+  }
+  .plug-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .plug-card-head strong {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .plug-card-head a {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .plug-card-head a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .plug-card img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 1;
+    object-fit: cover;
+    display: block;
+    background: #0b0d12;
+  }
+  .plug-pair-media {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    aspect-ratio: 2 / 1;
+    background: #0b0d12;
+  }
+  .plug-pair-media img {
+    aspect-ratio: auto;
+    max-height: 210px;
+    width: auto;
+    margin: 0 auto;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+  .plug-card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .plug-card-body p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .plug-loop-box {
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+  }
+  .plug-loop-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 13px;
+  }
+  .plug-loop-bar strong { color: var(--text); }
+  .plug-loop-pre {
+    margin: 0;
+    padding: 18px 20px;
+    overflow-x: auto;
+    background: #0b0d11;
+    color: #dfe6ee;
+    font: 13px/1.65 var(--mono);
+  }
+  .plug-loop-pre code {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+  .plug-loop-pre .c-dim { color: #7c8896; }
+  .plug-loop-pre .c-acc { color: #8ad8a3; }
+  .plug-loop-pre .c-cmd { color: #9ecbff; }
+  .plug-slots {
+    margin-top: 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .plug-slots-lbl {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-right: 4px;
+  }
+  .plug-slot {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+  @media (max-width: 820px) {
+    .plug-tracks, .plug-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .plug-pair-media { grid-template-columns: 84px minmax(0, 1fr); padding: 10px 12px; }
+    .plug-pair-media img { max-height: 150px; }
+  }
+
   /* 4K & HiDPI Typography summary gallery (#typography) */
   .typo-gallery {
     display: grid;
@@ -981,12 +1238,13 @@
   <div class="wrap">
     <a class="brand" href="#top">SUPER DESKTOP <span class="ver">2.7</span></a>
     <nav class="nav" aria-label="Primary">
-      <a href="#desktop">Desktop</a>
+      <a class="hide-xs" href="#desktop">Desktop</a>
+      <a href="#plugins">Plugins</a>
       <a href="codegraph/">Code Graph</a>
-      <a href="#typography">Typography</a>
-      <a href="#mobile">On the go</a>
+      <a class="hide-md" href="#typography">Typography</a>
+      <a class="hide-sm" href="#mobile">On the go</a>
       <a href="#install">Install</a>
-      <a class="hide-sm" href="https://github.com/gladimdim/super-desktop">GitHub</a>
+      <a class="hide-md" href="https://github.com/gladimdim/super-desktop">GitHub</a>
       <button type="button" class="mode-btn" id="mode-toggle" aria-label="Switch color theme" title="Switch light / dark theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
       </button>
@@ -1093,6 +1351,251 @@
           <p>Structured JSON CLI and local stdio MCP server (99 tools including built-in Code Graph) so your own agents can inspect, search, and launch cards with no network listener.</p>
           <a class="inline-link" href="cli.html">CLI &amp; MCP reference →</a>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="plugins">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">QML plugins · Cook with AI or install</p>
+        <h2>Cook your own plugins with AI — or install new ones in one click.</h2>
+        <p>Extend your overlay with live Qt Quick (QML) surfaces: edge docks, top-bar indicators, popups, floating panels, desktop cards, full-screen views, Settings sections, and card header buttons. Describe an idea and watch your own AI agent build it live in your Omarchy theme — or install shared community plugins.</p>
+      </div>
+
+      <div class="plug-tracks">
+        <div class="plug-track">
+          <div>
+            <div class="plug-track-top">
+              <span class="plug-kicker">✨ Create Plugin · Edit &amp; Enhance</span>
+            </div>
+            <h3>Cook your own with your AI agent</h3>
+            <p>Click <strong>✨</strong> in the top bar (or <strong>Settings → Plugins → ✨ Create with AI</strong>), describe what you want in plain English, and choose Claude Code, Codex, OpenCode, Antigravity, or any installed harness.</p>
+            <ul class="plug-steps">
+              <li><strong>Pre-wired plugin skill:</strong> Scaffolds <code>~/.config/super-desktop/plugins/&lt;id&gt;/</code> with starter QML, <code>AGENTS.md</code>, and the built-in <code>SKILL.md</code> API guide.</li>
+              <li><strong>Live reload &amp; self-testing:</strong> Reloads on screen with every save while the agent lints (<code>plugin check</code>) and clicks through offscreen renders (<code>plugin snapshot --do</code>).</li>
+              <li><strong>Fork &amp; remix anything:</strong> Click <strong>Edit &amp; Enhance</strong> on any plugin — yours or someone else’s — to make a local copy and ask AI for changes.</li>
+            </ul>
+          </div>
+          <div class="plug-cmd">
+            <code id="cmd-plug-new">super-desktop plugin new my-widget --slot toolbar.item</code>
+            <button type="button" class="qr-btn" data-copy="cmd-plug-new">Copy</button>
+          </div>
+        </div>
+
+        <div class="plug-track">
+          <div>
+            <div class="plug-track-top">
+              <span class="plug-kicker">🧭 Settings → Plugins → Discover</span>
+            </div>
+            <h3>Browse &amp; install community plugins</h3>
+            <p>Open <strong>Settings → Plugins → Discover</strong> to search the <a href="https://github.com/gladimdim/super-desktop-plugins">public plugin directory</a> with preview cards and categories, or install from any Git repository or local folder.</p>
+            <ul class="plug-steps">
+              <li><strong>One-click or CLI install:</strong> Install from <strong>Discover</strong> or run <code>super-desktop plugin search</code> and <code>plugin install &lt;id&gt;</code> in a terminal.</li>
+              <li><strong>Paused until you approve:</strong> Installed plugins never auto-run — click <strong>Ask AI to review</strong> first so your agent audits <code>plugin.json</code> and QML for you.</li>
+              <li><strong>Publish yours back:</strong> Run <code>plugin preview &lt;id&gt;</code> and <code>plugin publish &lt;id&gt;</code> to validate and share your creation on the public list.</li>
+            </ul>
+          </div>
+          <div class="plug-cmd">
+            <code id="cmd-plug-search">super-desktop plugin search</code>
+            <button type="button" class="qr-btn" data-copy="cmd-plug-search">Copy</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Plugin showcase">
+        <button type="button" role="tab" aria-selected="true" aria-controls="plug-tab-featured" id="tab-plug-featured">Featured Plugins</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="plug-tab-more" id="tab-plug-more">More Plugins &amp; Docks</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="plug-tab-loop" id="tab-plug-loop">How AI Cooks &amp; Tests</button>
+      </div>
+
+      <div id="plug-tab-featured" role="tabpanel" aria-labelledby="tab-plug-featured">
+        <div class="plug-grid">
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-cpu-usage">CPU Usage</a></strong>
+              <span class="typo-shot-badge">toolbar.item · popup</span>
+            </div>
+            <img src="screenshots/plugins/cpu-usage.webp" width="1280" height="640" loading="lazy" alt="CPU Usage plugin showing a glowing 38% top-bar orb and a per-core, clock, thermal, and top-processes popup">
+            <figcaption class="plug-card-body">
+              <p>Glowing CPU vessel in the top bar with live load readout, per-core activity bars, clock/thermal stats, top processes, and vial color themes.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-cpu">super-desktop plugin install cpu-usage</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-cpu">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-showram">ShowRam</a></strong>
+              <span class="typo-shot-badge">toolbar.item · popup</span>
+            </div>
+            <img src="screenshots/plugins/showram.webp" width="1280" height="640" loading="lazy" alt="ShowRam plugin showing a glowing 24Gb mana vessel in the top bar and a memory, cache, swap, and top-processes popup">
+            <figcaption class="plug-card-body">
+              <p>Glowing RAM vessel in the top bar (<code>24Gb</code>) with live used/cache/swap breakdown, top memory consumers, and customizable vial &amp; label styles.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-ram">super-desktop plugin install showram</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-ram">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-focus-timer">Focus Timer</a></strong>
+              <span class="typo-shot-badge">toolbar.item · popup</span>
+            </div>
+            <img src="screenshots/plugins/focus-timer.webp" width="1280" height="640" loading="lazy" alt="Focus Timer plugin showing 14:58 remaining in the top bar and a 5/15/25-minute countdown popup">
+            <figcaption class="plug-card-body">
+              <p>Top-bar countdown timer with 5, 15, 25 min or custom intervals and task labels; notifies, plays an alarm, and flashes when finished.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-timer">super-desktop plugin install focus-timer</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-timer">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-tictactoe">TicTacToe</a></strong>
+              <span class="typo-shot-badge">toolbar.item · card</span>
+            </div>
+            <img src="screenshots/plugins/tictactoe.webp" width="1280" height="640" loading="lazy" alt="TicTacToe desktop card plugin showing a game board against CPU or 2 players with score tracking">
+            <figcaption class="plug-card-body">
+              <p>Persistent desktop game card (vs CPU or 2 Players) while your agents think, toggled anytime from its <code>#</code> button in the top bar.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-ttt">super-desktop plugin install tictactoe</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-ttt">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div id="plug-tab-more" role="tabpanel" aria-labelledby="tab-plug-more" hidden>
+        <div class="plug-grid">
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-active-toggler">Active-Toggler</a></strong>
+              <span class="typo-shot-badge">toolbar.item · settings.page</span>
+            </div>
+            <img src="screenshots/plugins/active-toggler.webp" width="1280" height="640" loading="lazy" alt="Active-Toggler top-bar pill showing IDLE 3/5 toggle">
+            <figcaption class="plug-card-body">
+              <p>One-click top-bar <code>ALL</code> / <code>IDLE</code> workspace filter showing live terminal counts and minimizing busy harnesses so idle cards stand out.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-active">super-desktop plugin install active-toggler</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-active">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-harness-single-button">Agents Button</a></strong>
+              <span class="typo-shot-badge">toolbar.item · popup</span>
+            </div>
+            <img src="screenshots/plugins/harness-single-button.webp" width="1280" height="640" loading="lazy" alt="Agents Button plugin collapsing enabled AI harnesses into a single top-bar popup menu">
+            <figcaption class="plug-card-body">
+              <p>Collapses your enabled AI coding agents into one compact top-bar icon strip with a numbered quick-launch popup menu.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-agents">super-desktop plugin install harness-single-button</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-agents">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong><a href="https://github.com/gladimdim/super-desktop-reminder">Reminder</a></strong>
+              <span class="typo-shot-badge">toolbar.item · popup</span>
+            </div>
+            <img src="screenshots/plugins/reminder.webp" width="1280" height="640" loading="lazy" alt="Reminder bell plugin in the top bar with a scheduled reminders popup">
+            <figcaption class="plug-card-body">
+              <p>Top-bar bell with quick reminder presets (<code>10 min</code>, <code>1 hour</code>, <code>Tomorrow 9:00</code>), right-click queue, desktop alerts, and ding-dong chime.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-rem">super-desktop plugin install reminder</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-rem">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="plug-card">
+            <div class="plug-card-head">
+              <strong>Custom Edge Docks &amp; Arcade Cards</strong>
+              <span class="typo-shot-badge">dock.right · card</span>
+            </div>
+            <div class="plug-pair-media">
+              <img src="media/plugin-clock.webp" width="144" height="660" loading="lazy" alt="Clock and battery edge dock rendered in Omarchy theme colors">
+              <img src="media/plugin-snake.webp" width="840" height="920" loading="lazy" alt="Playable Snake game card rendered in QML">
+            </div>
+            <figcaption class="plug-card-body">
+              <p>Shipped skill templates for edge docks, Snake cards, and embedded <code>TerminalView</code> surfaces — ask your AI agent for any layout and watch it appear.</p>
+              <div class="plug-cmd">
+                <code id="cmd-plug-dock">super-desktop plugin new clock-dock --slot dock.right</code>
+                <button type="button" class="qr-btn" data-copy="cmd-plug-dock">Copy</button>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div id="plug-tab-loop" role="tabpanel" aria-labelledby="tab-plug-loop" hidden>
+        <div class="plug-loop-box">
+          <div class="plug-loop-bar">
+            <strong>What happens when you click ✨ Create Plugin (or run <code>plugin new</code>)</strong>
+            <span class="typo-shot-badge">Offscreen Qt Quick · Live hot-reload</span>
+          </div>
+          <pre class="plug-loop-pre"><code><span class="c-dim"># 1. Scaffold a plugin folder with starter QML + the built-in agent SKILL.md</span>
+<span class="c-cmd">$ super-desktop plugin new sprint-timer --slot popup --request "25m timer + task tag in top bar"</span>
+<span class="c-acc">✓</span> Created ~/.config/super-desktop/plugins/sprint-timer/ (plugin.json, Toolbar.qml, Popup.qml, SKILL.md)
+
+<span class="c-dim"># 2. Your AI agent edits QML and verifies syntax + manifest with exact file:line diagnostics</span>
+<span class="c-cmd">$ super-desktop plugin check sprint-timer --json</span>
+<span class="c-acc">✓</span> ok: true · api 1 · 2 surfaces valid (toolbar.item, popup)
+
+<span class="c-dim"># 3. The agent clicks &amp; types through an offscreen render — never touching your live screen</span>
+<span class="c-cmd">$ super-desktop plugin snapshot sprint-timer --surface popup \</span>
+<span class="c-cmd">    --do 'click "25 min"; type "Ship release"; click "Start"; expect "24:5"' --json</span>
+<span class="c-acc">✓</span> 4 steps passed · paintedFraction 0.98 · live surface hot-reloaded on overlay
+
+<span class="c-dim"># 4. Ready to share? Render a 2× preview banner and validate for the public directory</span>
+<span class="c-cmd">$ super-desktop plugin preview sprint-timer &amp;&amp; super-desktop plugin publish sprint-timer</span></code></pre>
+        </div>
+      </div>
+
+      <div class="plug-slots" aria-label="Available plugin surface slots">
+        <span class="plug-slots-lbl">Where plugins live:</span>
+        <span class="plug-slot">dock.left</span>
+        <span class="plug-slot">dock.right</span>
+        <span class="plug-slot">toolbar.item</span>
+        <span class="plug-slot">popup</span>
+        <span class="plug-slot">panel</span>
+        <span class="plug-slot">card</span>
+        <span class="plug-slot">fullscreen</span>
+        <span class="plug-slot">settings.page</span>
+        <span class="plug-slot">cardButtons</span>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Crash-isolated Qt Quick host</h3>
+          <p>Each surface runs in its own offscreen <code>sd-qml-host</code> (<code>qt6-declarative</code>) process and shares frames over shared memory — a broken QML edit shows a clean line error instead of crashing your overlay.</p>
+        </div>
+        <div class="pillar">
+          <h3>Live Omarchy theme &amp; workspace API</h3>
+          <p>Every plugin receives live <code>sd.theme</code> colors and fonts, persistent <code>sd.state</code> storage, and <code>sd.call</code> hooks to inspect cards, launch harnesses, open SD Editor, or arrange your desktop.</p>
+        </div>
+        <div class="pillar">
+          <h3>Explicit approval &amp; AI code review</h3>
+          <p>Plugins you create run immediately; plugins installed from Git wait for your approval first, with one-click <strong>Ask AI to review</strong> and <strong>Edit &amp; Enhance</strong> local forking.</p>
+        </div>
+      </div>
+
+      <div class="typo-cta-row">
+        <a class="btn primary" href="https://github.com/gladimdim/super-desktop-plugins">Browse Community Plugins ↗</a>
+        <a class="btn-link" href="https://github.com/gladimdim/super-desktop/blob/master/guides/PLUGINS.md">Read Plugins Guide →</a>
+        <a class="btn-link" href="cli.html#plugins">Plugin CLI &amp; MCP reference →</a>
       </div>
     </div>
   </section>
@@ -1416,6 +1919,8 @@
       <nav class="foot-links" aria-label="Footer">
         <a href="https://github.com/gladimdim/super-desktop">GitHub</a>
         <a href="https://github.com/gladimdim/super-desktop/releases">Releases</a>
+        <a href="#plugins">Plugins</a>
+        <a href="https://github.com/gladimdim/super-desktop-plugins">Plugin Directory</a>
         <a href="cli.html">CLI &amp; MCP</a>
         <a href="codegraph/">Code Graph</a>
         <a href="typography/">Typography</a>
