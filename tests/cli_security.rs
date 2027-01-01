@@ -129,10 +129,12 @@ pub fn load_token(name: &str) -> String {
     std::os::unix::fs::symlink(&outside, repo.join("src/linked_secret.rs")).unwrap();
 
     let repo_s = repo.to_str().unwrap();
-    for exe in [
+    let exes: &[&str] = &[
         env!("CARGO_BIN_EXE_super-desktop-client"),
+        #[cfg(feature = "desktop")]
         env!("CARGO_BIN_EXE_super-desktop"),
-    ] {
+    ];
+    for &exe in exes {
         let (code, stdout, stderr) = run_cmd(exe, &["code-graph", "enable", "--json"], &home, &cfg, &state, &cache);
         assert_eq!(code, 0, "{stdout} {stderr}");
         let (code, stdout, stderr) = run_cmd(

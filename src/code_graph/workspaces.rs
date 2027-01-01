@@ -683,9 +683,13 @@ pub fn walk_root_files(root: &ScanRoot) -> Vec<(PathBuf, String, String)> {
 mod tests {
     use super::*;
 
+    fn canon_temp_dir() -> PathBuf {
+        fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
+    }
+
     #[test]
     fn workspaces_are_strictly_isolated_per_repo_with_no_hardcoded_siblings() {
-        let tmp = std::env::temp_dir().join(format!("sd-cg-iso-{}", std::process::id()));
+        let tmp = canon_temp_dir().join(format!("sd-cg-iso-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let repo_a = tmp.join("alpha");
         let repo_b = tmp.join("beta");
@@ -710,7 +714,7 @@ mod tests {
     #[test]
     fn ensure_repo_infrastructure_creates_private_dir_and_gitignore_and_fails_closed() {
         use std::os::unix::fs::PermissionsExt;
-        let tmp = std::env::temp_dir().join(format!("sd-cg-infra-{}", std::process::id()));
+        let tmp = canon_temp_dir().join(format!("sd-cg-infra-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let fake_home = tmp.join("home");
         let repo = fake_home.join("work/my_repo");
@@ -759,7 +763,7 @@ mod tests {
 
     #[test]
     fn godot_profile_detects_arbitrary_subdir_includes_csharp_and_companion_dirs() {
-        let tmp = std::env::temp_dir().join(format!("sd-cg-godot-gen-{}", std::process::id()));
+        let tmp = canon_temp_dir().join(format!("sd-cg-godot-gen-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let repo = tmp.join("my_godot_game");
         let gd_sub = repo.join("my_custom_godot_dir");

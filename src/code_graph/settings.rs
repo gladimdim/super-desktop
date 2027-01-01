@@ -204,6 +204,14 @@ pub fn save_at(path: &Path, settings: &CodeGraphSettings) -> io::Result<()> {
         cur.push(comp.as_os_str());
         match fs::symlink_metadata(&cur) {
             Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
+            // System mount symlinks owned by root (e.g. macOS `/var -> private/var`
+            // or ostree `/home -> var/home`) are safe ancestor aliases as long as
+            // `parent` itself is a real owner-only directory checked below.
+            Ok(m)
+                if cur != parent
+                    && m.file_type().is_symlink()
+                    && m.uid() == 0
+                    && fs::metadata(&cur).is_ok_and(|t| t.is_dir()) => {}
             Ok(_) => {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -719,7 +727,12 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
         return false;
     }
     let git_root = super::workspaces::find_git_root(raw);
-    if git_root == Path::new("/") || git_root == home || !git_root.is_dir() {
+    let canon_home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    if git_root == Path::new("/")
+        || git_root == home
+        || git_root == canon_home
+        || !git_root.is_dir()
+    {
         return false;
     }
     let mut changed = false;
