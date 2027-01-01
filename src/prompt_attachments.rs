@@ -243,6 +243,93 @@ pub fn resolve_voice_transcription_checked(
     })
 }
 
+/// Whether the running harness natively reads audio files (such as `.wav`)
+/// directly into a multimodal model without needing an external STT binary.
+pub fn supports_native_audio(agent_type: &str, command: &str) -> bool {
+    if is_shell_command(command) {
+        return false;
+    }
+    matches!(command, "agy" | "antigravity") || matches!(agent_type, "agy" | "antigravity")
+}
+
+pub fn session_supports_native_audio(session: &str) -> bool {
+    let state = crate::state::load_state();
+    let Some(terminal) = state.terminals.iter().find(|t| t.session_name == session) else {
+        return false;
+    };
+    if !crate::tmux::session_exists(session) {
+        return false;
+    }
+    let status = crate::tmux::inspect_status(session, &terminal.agent_type);
+    if status.status == "EXITED" {
+        return false;
+    }
+    supports_native_audio(&terminal.agent_type, &status.cmd)
+}
+
+/// Upgrades `[Voice prompt]` instructions (including from older phones) so:
+/// 1. Multimodal audio harnesses (`native_audio == true`, e.g. `agy`) read the
+///    `.wav` directly via `read_file` without spawning external STT tools, and
+///    other harnesses try native audio first before local STT tools;
+/// 2. The agent executes the spoken request with tool calls immediately in the
+///    same turn instead of stopping after printing the transcript.
+pub fn upgrade_voice_prompt_text(
+    text: &str,
+    attachments: &[Attachment],
+    native_audio: bool,
+) -> String {
+    if !text.contains("[Voice prompt]") || !attachments.iter().any(is_voice_attachment) {
+        return text.to_string();
+    }
+    let plural = attachments.iter().filter(|a| is_voice_attachment(a)).count() > 1;
+    let it = if plural { "them" } else { "it" };
+    let mut out = text.to_string();
+
+    if let (Some(start), Some(never_idx)) = (
+        out.find("It is audio, not text:"),
+        out.find("never guess what I said."),
+    ) {
+        if start < never_idx {
+            let end = never_idx + "never guess what I said.".len();
+            let replacement = if native_audio {
+                format!(
+                    "It is audio, not text: read {it} directly with your native audio-capable file tool (such as `read_file`) without running external speech-to-text commands. Detect the spoken language and keep it; never guess what I said."
+                )
+            } else {
+                format!(
+                    "It is audio, not text: if your file-reading tool supports audio natively (such as `read_file` on WAV), read {it} directly without external commands; otherwise transcribe {it} locally with `whisper-cli`, `whisper`, or Python `faster-whisper`. Detect the spoken language and keep it. If you cannot read or transcribe {it}, tell me and suggest a tool; never guess what I said."
+                )
+            };
+            out.replace_range(start..end, &replacement);
+        }
+    }
+
+    for (legacy, upgraded) in [
+        (
+            "Show me the transcript, then carry it out as my request, together with the text I typed above.",
+            "Execute my spoken request immediately in this same turn, together with the text I typed above, by calling the tools needed right away (include a brief transcript alongside your actions; never end your turn after only showing the transcript or wait for confirmation).",
+        ),
+        (
+            "Show me the transcript, then carry it out as my request.",
+            "Execute my spoken request immediately in this same turn by calling the tools needed right away (include a brief transcript alongside your actions; never end your turn after only showing the transcript or wait for confirmation).",
+        ),
+    ] {
+        if out.contains(legacy) {
+            out = out.replace(legacy, upgraded);
+            break;
+        }
+    }
+
+    if out.len() > 4096 {
+        let mut end = 4096;
+        while !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+    }
+    out
+}
+
 /// Strict base64: only the canonical encoding of the bytes it decodes to.
 fn decode(encoded: &str) -> Result<Vec<u8>, String> {
     if encoded.is_empty() {
@@ -1357,5 +1444,36 @@ mod tests {
 
         // Unavailable Whisper falls back cleanly to raw attachments.
         assert!(resolve_voice_transcription_with(&parsed, |_| Err("stt_unavailable")).is_none());
+    }
+
+    #[test]
+    fn native_audio_detection_and_voice_prompt_upgrade_prevent_transcript_only_stops() {
+        assert!(supports_native_audio("agy", "agy"));
+        assert!(supports_native_audio("antigravity", "node"));
+        assert!(!supports_native_audio("agy", "bash"));
+        assert!(!supports_native_audio("claude", "claude"));
+        assert!(!supports_native_audio("codex", "codex"));
+
+        let wav = Attachment {
+            kind: Kind::File,
+            name: "voice-1.wav".into(),
+            bytes: b"RIFF\x24\x00\x00\x00WAVEdata\x00\x00\x00\x00".to_vec(),
+        };
+        let legacy = "Use staging.\n\n[Voice prompt] My prompt is spoken: the attached audio file voice-1.wav (0:14) is my voice, recorded on my phone (WAV, 16 kHz mono, 16-bit PCM). It is audio, not text: transcribe it on this computer with a local speech-to-text tool, whichever is installed, for example whisper.cpp (`whisper-cli -m MODEL -l auto -f FILE -otxt`), OpenAI Whisper (`whisper FILE --model turbo --output_format txt`) or faster-whisper from Python. Detect the spoken language and keep it. If no such tool is installed, tell me and suggest one; never guess what I said. Show me the transcript, then carry it out as my request, together with the text I typed above.";
+
+        let agy_text = upgrade_voice_prompt_text(legacy, std::slice::from_ref(&wav), true);
+        assert!(agy_text.starts_with("Use staging.\n\n[Voice prompt]"));
+        assert!(agy_text.contains("read it directly with your native audio-capable file tool"));
+        assert!(!agy_text.contains("Show me the transcript, then carry it out"));
+        assert!(agy_text.contains("never end your turn after only showing the transcript"));
+        assert!(agy_text.len() <= 4096);
+
+        let claude_text = upgrade_voice_prompt_text(legacy, std::slice::from_ref(&wav), false);
+        assert!(claude_text.contains("faster-whisper"));
+        assert!(!claude_text.contains("Show me the transcript, then carry it out"));
+        assert!(claude_text.contains("together with the text I typed above"));
+        assert!(claude_text.len() <= 4096);
+
+        assert_eq!(upgrade_voice_prompt_text("Plain prompt", std::slice::from_ref(&wav), true), "Plain prompt");
     }
 }

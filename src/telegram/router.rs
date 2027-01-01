@@ -467,7 +467,7 @@ impl Router {
             .map(|att| (caption.to_string(), att))
         } else if let Some(voice) = msg.voice.as_ref() {
             let text = if caption.is_empty() {
-                "Voice message attached. Transcribe it if you have a local speech-to-text tool and respond."
+                "Voice message attached. Read the audio directly if your file tool supports audio natively, otherwise transcribe it with a local speech-to-text tool, and carry out the spoken request immediately in this same turn without stopping after printing the transcript."
                     .to_string()
             } else {
                 caption.to_string()
@@ -475,7 +475,7 @@ impl Router {
             prepare_file(api, &voice.file_id, "voice.ogg", voice.file_size).map(|att| (text, att))
         } else if let Some(audio) = msg.audio.as_ref() {
             let text = if caption.is_empty() {
-                "Audio message attached. Transcribe it if you have a local speech-to-text tool and respond."
+                "Audio message attached. Read the audio directly if your file tool supports audio natively, otherwise transcribe it with a local speech-to-text tool, and carry out the spoken request immediately in this same turn without stopping after printing the transcript."
                     .to_string()
             } else {
                 caption.to_string()

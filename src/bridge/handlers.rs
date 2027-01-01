@@ -367,11 +367,18 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
                     if !stream.still_authorized() {
                         return Err("device_revoked".into());
                     }
-                    if let Some(voiced) = crate::prompt_attachments::resolve_voice_transcription_checked(
-                        &parsed,
-                        &|| stream.still_authorized(),
-                        &mut crate::transcribe::transcribe_wav,
-                    ) {
+                    let native_audio =
+                        crate::prompt_attachments::session_supports_native_audio(session);
+                    let voiced = if native_audio {
+                        None
+                    } else {
+                        crate::prompt_attachments::resolve_voice_transcription_checked(
+                            &parsed,
+                            &|| stream.still_authorized(),
+                            &mut crate::transcribe::transcribe_wav,
+                        )
+                    };
+                    if let Some(voiced) = voiced {
                         transcribed = Some((voiced.transcript, voiced.engine));
                         crate::prompt_attachments::submit(
                             session,
@@ -382,10 +389,15 @@ pub(in crate::bridge) fn route(stream: &mut Connection, req: &Request, admission
                             || stream.still_authorized(),
                         )
                     } else {
+                        let upgraded_text = crate::prompt_attachments::upgrade_voice_prompt_text(
+                            &parsed.text,
+                            &parsed.attachments,
+                            native_audio,
+                        );
                         crate::prompt_attachments::submit(
                             session,
                             &owner,
-                            &parsed.text,
+                            &upgraded_text,
                             &parsed.request,
                             &parsed.attachments,
                             || stream.still_authorized(),
