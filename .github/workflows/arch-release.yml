@@ -260,8 +260,15 @@ jobs:
   deploy-pages:
     needs: publish-release
     if: github.event_name == 'release' || inputs.publish
+    runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
+    steps:
+      - name: Dispatch Pages and Pacman repository deployment on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          gh workflow run pages.yml --ref master
