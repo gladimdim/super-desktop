@@ -44,15 +44,25 @@ impl CompactChrome {
         self.top_bar.set_margin_end(px(8.0));
         self.top_bar.set_spacing(px(4.0));
         set_font_px(&self.status, 11.0 * k);
+        self.status.set_visible(true);
+        let (status_w, _, _, _) = self.status.measure(Orientation::Horizontal, -1);
+        let (status_h, _, _, _) = self.status.measure(Orientation::Vertical, -1);
+        self.status
+            .set_visible(status_w <= px(26.0) && status_h <= px(26.0));
         self.tag.set_size_request(px(18.0), px(18.0));
         // The buttons' margins pad the rounded box behind them.
         self.actions.set_spacing(px(2.0));
         for button in [&self.restore, &self.close] {
-            button.set_size_request(px(32.0), px(26.0));
+            let (bw, bh) = (px(32.0), px(26.0));
+            button.set_size_request(bw, bh);
             button.set_margin_top(px(1.0));
             button.set_margin_bottom(px(1.0));
             if let Some(label) = button.child().and_downcast::<Label>() {
                 set_font_px(&label, 11.0 * k);
+                label.set_visible(true);
+                let (min_w, _, _, _) = label.measure(Orientation::Horizontal, -1);
+                let (min_h, _, _, _) = label.measure(Orientation::Vertical, -1);
+                label.set_visible(min_w <= bw && min_h <= bh);
             }
         }
         self.restore.set_margin_start(px(2.0));

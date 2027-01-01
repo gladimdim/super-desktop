@@ -239,17 +239,40 @@ pub mod gtk_test {
             !is_child(),
             "run_in_child_process must not be called from the child process"
         );
+        use std::os::unix::fs::DirBuilderExt;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT_CHILD_DIR: AtomicU32 = AtomicU32::new(0);
+        let child_id = NEXT_CHILD_DIR.fetch_add(1, Ordering::Relaxed);
+        let parent_root = std::env::var_os(crate::test_isolation::ROOT_ENV)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let child_root = parent_root.join(format!(
+            "gtk-child-{}-{child_id}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&child_root);
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&child_root)
+            .expect("create private GTK child state directory");
         let exe = std::env::current_exe().expect("current test executable");
         let mut command = std::process::Command::new(exe);
         command
             .args(["--exact", inner_test, "--nocapture"])
             .env(CHILD_ENV, "1")
-            .env("RUST_TEST_THREADS", "1");
+            .env("RUST_TEST_THREADS", "1")
+            .env("SD_STATE_DIR", child_root.join(".config/super-desktop"))
+            .env("SD_PLUGINS_DIR", child_root.join("plugins"))
+            .env("SD_PLUGINS_STATE_DIR", child_root.join("plugin-state"))
+            .env("SD_TELEGRAM_STATE_DIR", child_root.join("telegram"))
+            .env("SD_CODE_GRAPH_CONFIG_DIR", child_root.join("code-graph-config"))
+            .env("SD_CODE_GRAPH_STATE_DIR", child_root.join("code-graph-state"));
         // Each child gets its own display: parallel tests must not take
         // keyboard focus from each other's windows.
         let mut server = None;
         if std::env::var_os("SD_GTK_TESTS_ON_DESKTOP").is_none() {
             let Some((child, display, socket)) = private_display() else {
+                let _ = std::fs::remove_dir_all(&child_root);
                 eprintln!("skipping GTK test `{inner_test}`: gtk4-broadwayd is not available (never falling back to the desktop)");
                 return;
             };
@@ -271,6 +294,7 @@ pub mod gtk_test {
             // display numbers until none was left and GTK tests were skipped.
             let _ = std::fs::remove_file(socket);
         }
+        let _ = std::fs::remove_dir_all(&child_root);
         assert!(
             out.status.success(),
             "GTK test `{inner_test}` failed in its own process:\n--- stdout ---\n{}\n--- stderr ---\n{}",

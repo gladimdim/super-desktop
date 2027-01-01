@@ -1190,6 +1190,7 @@ mod tests {
         for name in ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"] {
             std::env::set_var(name, &root);
         }
+        std::env::set_var("SD_STATE_DIR", root.join(".config/super-desktop"));
         let project = root.join("media");
         std::fs::create_dir_all(&project).unwrap();
         let project = project.canonicalize().unwrap();
@@ -1299,6 +1300,7 @@ mod tests {
         for name in ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"] {
             std::env::set_var(name, &root);
         }
+        std::env::set_var("SD_STATE_DIR", root.join(".config/super-desktop"));
         let project = root.join("project");
         std::fs::create_dir_all(project.join("src")).unwrap();
         std::fs::write(project.join("a.txt"), "hello\n").unwrap();

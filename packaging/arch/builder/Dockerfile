@@ -97,6 +97,7 @@ RUN pacman -Syu --noconfirm && \
         gst-plugins-good \
         gst-libav \
         ttf-liberation \
+        noto-fonts \
         noto-fonts-emoji && \
     fc-cache -f && \
     pacman -Scc --noconfirm && \
