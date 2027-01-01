@@ -1254,7 +1254,6 @@ button.local-ai-footer-btn:hover {{
 .term-btn.cg-btn {{
     padding: 2px 6px;
     min-width: 0;
-    min-height: 0;
     font-size: 10px;
     font-weight: 700;
     border-radius: 9999px;
@@ -1262,7 +1261,7 @@ button.local-ai-footer-btn:hover {{
     margin-right: 2px;
 }}
 .term-btn.cg-btn.cg-compact {{
-    padding: 1px 4px;
+    padding: 2px 4px;
     margin-right: 0;
 }}
 .term-btn.cg-btn.cg-green, .cg-pill.cg-green {{

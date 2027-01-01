@@ -1250,6 +1250,7 @@ mod tests {
             );
             let expected = if saved > 0 { "◈ ● ~142.3k" } else { "◈ ●" };
             assert_eq!(cg_btn.label().as_deref(), Some(expected));
+            assert_eq!(cg_btn.valign(), badge.valign());
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }

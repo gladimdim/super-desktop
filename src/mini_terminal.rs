@@ -419,7 +419,6 @@ impl MiniTerminalCard {
             let btn = Button::with_label("◈ ●");
             btn.add_css_class("term-btn");
             btn.add_css_class("cg-btn");
-            btn.set_valign(Align::Center);
             let cg_data = Rc::clone(&data);
             let cg_expanded = Rc::clone(&expanded);
             let cg_persist = Rc::clone(&on_session_persist);
