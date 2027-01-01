@@ -108,6 +108,7 @@ impl MiniTerminalCard {
         let root_focus = self.container.downgrade();
         let notify_sess = sess_name.clone();
         let cg_btn = self.code_graph_btn.as_ref().map(|b| b.downgrade());
+        let expanded_weak = Rc::downgrade(&self.expanded);
         let cg_proj = self.data.borrow().workspace_dir.clone().unwrap_or_default();
         self.refresh_in_flight.set(true);
 
@@ -205,7 +206,11 @@ impl MiniTerminalCard {
             if let (Some(cg_btn), Some((cg_enabled, cg_badge))) =
                 (cg_btn.as_ref().and_then(|w| w.upgrade()), code_graph)
             {
-                super::apply_code_graph_button(&cg_btn, cg_enabled, Some(&cg_badge));
+                let card_width = match (data_weak.upgrade(), expanded_weak.upgrade()) {
+                    (Some(d), Some(exp)) => super::effective_cg_width(&d.borrow(), *exp.borrow()),
+                    _ => super::NEW_TERM_WIDTH,
+                };
+                super::apply_code_graph_button(&cg_btn, cg_enabled, Some(&cg_badge), card_width);
             }
             if let Some(flag) = in_flight.upgrade() {
                 flag.set(false);

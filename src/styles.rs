@@ -1252,13 +1252,17 @@ button.local-ai-footer-btn:hover {{
 
 /* Code Graph MCP opt-in badge on terminal card header (Green / Yellow / Red). */
 .term-btn.cg-btn {{
-    padding: 1px 3px;
+    padding: 2px 6px;
     min-width: 0;
     min-height: 0;
     font-size: 10px;
     font-weight: 700;
     border-radius: 9999px;
     border: 1px solid {btn_border};
+    margin-right: 2px;
+}}
+.term-btn.cg-btn.cg-compact {{
+    padding: 1px 4px;
     margin-right: 0;
 }}
 .term-btn.cg-btn.cg-green, .cg-pill.cg-green {{

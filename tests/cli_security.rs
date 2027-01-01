@@ -60,12 +60,16 @@ fn assert_no_secrets(haystack: &str, secrets: &[&str], context: &str) {
     }
 }
 
+fn canon_temp_dir() -> std::path::PathBuf {
+    fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
+}
+
 #[test]
 fn code_graph_redacts_tokens_skips_sensitive_files_and_refuses_symlinks() {
     let nonce = super_desktop::control::new_request(super_desktop::control::Command::Status {})
         .unwrap()
         .request_id;
-    let temp = std::env::temp_dir().join(format!("sd-cg-sec-e2e-{nonce}"));
+    let temp = canon_temp_dir().join(format!("sd-cg-sec-e2e-{nonce}"));
     let home = temp.join("home");
     let cfg = temp.join("config");
     let state = temp.join("state");
@@ -338,7 +342,7 @@ fn code_graph_config_wire_and_settings_fail_closed_and_never_leak() {
     let nonce = super_desktop::control::new_request(super_desktop::control::Command::Status {})
         .unwrap()
         .request_id;
-    let temp = std::env::temp_dir().join(format!("sd-cg-cfgsec-{nonce}"));
+    let temp = canon_temp_dir().join(format!("sd-cg-cfgsec-{nonce}"));
     let home = temp.join("home");
     let cfg = temp.join("config");
     let state = temp.join("state");
@@ -414,7 +418,7 @@ fn journal_strips_tokens_and_sockets_from_persisted_receipts() {
     let nonce = super_desktop::control::new_request(super_desktop::control::Command::Status {})
         .unwrap()
         .request_id;
-    let temp = std::env::temp_dir().join(format!("sd-journal-sec-{nonce}"));
+    let temp = canon_temp_dir().join(format!("sd-journal-sec-{nonce}"));
     fs::DirBuilder::new().mode(0o700).recursive(true).create(&temp).unwrap();
     let req = super_desktop::control::Request {
         control_version: 1,

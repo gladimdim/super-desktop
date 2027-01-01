@@ -64,10 +64,23 @@ pub(in crate::mini_terminal) use vte_runtime::{
     SlideLook, VteDrawing,
 };
 
+pub(crate) const COMPACT_CG_BADGE_MAX_WIDTH: i32 = 430;
+
+pub(in crate::mini_terminal) fn effective_cg_width(d: &TerminalData, expanded: bool) -> i32 {
+    if expanded {
+        NEW_TERM_WIDTH.max(d.width)
+    } else if d.iconified {
+        d.restored_width
+    } else {
+        d.width
+    }
+}
+
 pub(crate) fn apply_code_graph_button(
     btn: &Button,
     enabled: bool,
     st: Option<&super_desktop::code_graph::telemetry::SessionBadgeState>,
+    card_width: i32,
 ) {
     btn.set_visible(enabled);
     if !enabled {
@@ -80,8 +93,24 @@ pub(crate) fn apply_code_graph_button(
         btn.remove_css_class(c);
     }
     btn.add_css_class(st.color.css_class());
-    if btn.label().as_deref() != Some("◈") {
-        btn.set_label("◈");
+    let compact = card_width < COMPACT_CG_BADGE_MAX_WIDTH;
+    if compact {
+        btn.add_css_class("cg-compact");
+    } else {
+        btn.remove_css_class("cg-compact");
+    }
+    let lbl = if compact {
+        "◈".to_string()
+    } else if st.tokens_saved > 0 {
+        format!(
+            "◈ ● ~{}",
+            super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
+        )
+    } else {
+        "◈ ●".to_string()
+    };
+    if btn.label().as_deref() != Some(lbl.as_str()) {
+        btn.set_label(&lbl);
     }
     let tip = if !st.opted_in {
         "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
@@ -99,14 +128,19 @@ pub(crate) fn apply_code_graph_button(
     btn.set_tooltip_text(Some(&tip));
 }
 
-pub(in crate::mini_terminal) fn paint_code_graph_button(btn: &Button, sess: &str, proj: &str) {
+pub(in crate::mini_terminal) fn paint_code_graph_button(
+    btn: &Button,
+    sess: &str,
+    proj: &str,
+    card_width: i32,
+) {
     let cfg = super_desktop::code_graph::settings::load().unwrap_or_default();
     if !cfg.enabled {
-        apply_code_graph_button(btn, false, None);
+        apply_code_graph_button(btn, false, None, card_width);
         return;
     }
     let st = super_desktop::code_graph::telemetry::session_state(sess, proj, &cfg);
-    apply_code_graph_button(btn, true, Some(&st));
+    apply_code_graph_button(btn, true, Some(&st), card_width);
 }
 
 pub struct MiniTerminalCard {
@@ -382,15 +416,22 @@ impl MiniTerminalCard {
         // Code Graph MCP opt-in badge (Green / Yellow / Red), local cards only.
         let on_session_persist: Rc<dyn Fn(&TerminalData)> = Rc::new(on_session_persist);
         let code_graph_btn = (!source.is_remote()).then(|| {
-            let btn = Button::with_label("◈");
+            let btn = Button::with_label("◈ ●");
             btn.add_css_class("term-btn");
             btn.add_css_class("cg-btn");
+            btn.set_valign(Align::Center);
             let cg_data = Rc::clone(&data);
+            let cg_expanded = Rc::clone(&expanded);
             let cg_persist = Rc::clone(&on_session_persist);
             {
                 let d = data.borrow();
                 let proj = d.workspace_dir.as_deref().unwrap_or("");
-                paint_code_graph_button(&btn, &d.session_name, proj);
+                paint_code_graph_button(
+                    &btn,
+                    &d.session_name,
+                    proj,
+                    effective_cg_width(&d, *expanded.borrow()),
+                );
             }
             let btn_click = btn.clone();
             btn.connect_clicked(move |_| {
@@ -413,13 +454,14 @@ impl MiniTerminalCard {
                 if next {
                     let _ = super_desktop::code_graph::settings::ensure_project_instructions(&proj);
                 }
-                let snapshot = {
+                let (snapshot, w) = {
                     let mut d = cg_data.borrow_mut();
                     d.code_graph_opt_in = Some(next);
-                    d.clone()
+                    let w = effective_cg_width(&d, *cg_expanded.borrow());
+                    (d.clone(), w)
                 };
                 cg_persist(&snapshot);
-                paint_code_graph_button(&btn_click, &sess, &proj);
+                paint_code_graph_button(&btn_click, &sess, &proj, w);
             });
             header.append(&btn);
             btn
@@ -1221,13 +1263,14 @@ impl MiniTerminalCard {
         });
         let root_commit = card.container.clone();
         let data_commit = Rc::clone(&card.data);
+        let cg_btn_commit = card.code_graph_btn.clone();
         let visual_commit = Rc::clone(&card.visual_pos);
         let on_drag_end_resize = Rc::clone(&on_drag_end);
         let on_ghost_end = Rc::clone(&on_resize_end);
         let on_commit: Rc<dyn Fn(crate::card_resize::Rect)> = Rc::new(move |rect| {
             on_ghost_end();
             root_commit.remove_css_class("term-resizing");
-            {
+            let (sess, proj) = {
                 let mut d = data_commit.borrow_mut();
                 d.x = rect.x as i32;
                 d.y = rect.y as i32;
@@ -1235,6 +1278,13 @@ impl MiniTerminalCard {
                 d.height = rect.height;
                 d.restored_width = rect.width;
                 d.restored_height = rect.height;
+                (
+                    d.session_name.clone(),
+                    d.workspace_dir.clone().unwrap_or_default(),
+                )
+            };
+            if let Some(btn) = cg_btn_commit.as_ref() {
+                paint_code_graph_button(btn, &sess, &proj, rect.width);
             }
             *visual_commit.borrow_mut() = (rect.x, rect.y);
             root_commit.set_size_request(rect.width, rect.height);

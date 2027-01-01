@@ -1226,7 +1226,12 @@ mod tests {
                 tokens_saved: saved,
                 last_error: String::new(),
             };
-            crate::mini_terminal::apply_code_graph_button(&cg_btn, true, Some(&st));
+            crate::mini_terminal::apply_code_graph_button(
+                &cg_btn,
+                true,
+                Some(&st),
+                crate::mini_terminal::CARD_WIDTH,
+            );
             for status in ["● IDLE", "○ EXITED", "● WORKING"] {
                 badge.set_label(status);
                 let width = header.measure(Orientation::Horizontal, -1).0;
@@ -1236,6 +1241,15 @@ mod tests {
                     crate::mini_terminal::CARD_WIDTH
                 );
             }
+            // Normal/expanded cards show the full saved-tokens pill ("◈ ● ~142.3k" / "◈ ●").
+            crate::mini_terminal::apply_code_graph_button(
+                &cg_btn,
+                true,
+                Some(&st),
+                crate::mini_terminal::NEW_TERM_WIDTH,
+            );
+            let expected = if saved > 0 { "◈ ● ~142.3k" } else { "◈ ●" };
+            assert_eq!(cg_btn.label().as_deref(), Some(expected));
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }

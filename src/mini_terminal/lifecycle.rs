@@ -285,7 +285,8 @@ impl MiniTerminalCard {
         }
         self.data.borrow_mut().code_graph_opt_in = Some(enabled);
         if let Some(btn) = self.code_graph_btn.as_ref() {
-            super::paint_code_graph_button(btn, &sess, &proj);
+            let w = super::effective_cg_width(&self.data.borrow(), *self.expanded.borrow());
+            super::paint_code_graph_button(btn, &sess, &proj, w);
         }
     }
 
