@@ -89,7 +89,7 @@
 <li><a href="#audit-access-and-resource-events">Audit, access and resource events</a></li>
 <li><a href="#prompt-file-references">Prompt file references</a></li>
 <li><a href="#local-terminal-attachment">Local terminal attachment</a></li>
-<li><a href="#code-graph">Code Graph</a></li>
+<li><a href="#super-desktop-code-mcp">Super Desktop Code MCP</a></li>
 <li><a href="#shell-completion-and-updates">Shell completion and updates</a></li>
 </ul>
 </li>
@@ -326,7 +326,7 @@ These controls govern MCP exposure, not the separate owner CLI or an OS sandbox.
 <td><code>plugin_command</code>, <code>open_plugin_surface</code></td>
 </tr>
 <tr>
-<td>Code Graph</td>
+<td>Super Desktop Code MCP</td>
 <td><code>code_explore</code>, <code>code_slice</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_graph_status</code>, <code>code_graph_command</code></td>
 </tr>
 <tr>
@@ -502,7 +502,7 @@ No global request ID option or remote target is accepted here.</p>
 </tr>
 <tr>
 <td><code>terminal code-graph ID on\|off --expect-epoch EPOCH --expect-revision REVISION --request-id ID</code></td>
-<td>Enable or disable Code Graph MCP for a terminal card</td>
+<td>Enable or disable Super Desktop Code MCP for a terminal card</td>
 <td><code>terminal.card</code></td>
 </tr>
 <tr>
@@ -2374,26 +2374,28 @@ request receipts describe the original stream, which may already have ended.
 The owner-only socket is removed after use. Detach stops this tmux client and
 preserves the harness. The host grid is followed; acquire a separate viewport
 lease when explicit sizing is needed.</p>
-<h2 id="code-graph">Code Graph</h2>
-<p>SUPER DESKTOP ships a built-in, GTK-free Rust SQLite FTS5 Code Graph engine for
-multi-language codebases. Two stdio MCP entry points expose it:</p>
+<h2 id="super-desktop-code-mcp">Super Desktop Code MCP</h2>
+<p>SUPER DESKTOP ships <strong>Super Desktop Code MCP</strong> (<code>super-desktop-code</code>), a built-in,
+GTK-free Rust SQLite FTS5 code-indexing and graph-query engine for multi-language
+codebases (<code>super-desktop code-mcp ...</code>, with <code>code-graph</code> kept as a backward-compatible
+CLI alias). Two stdio MCP entry points expose it:</p>
 <ul>
-<li><strong><code>super-desktop code-graph serve [--session ID] [--workspace PATH]</code></strong> — the
-  standalone Code Graph MCP server wired into installed harnesses. Exposes 8
-  read-only tools (<code>code_explore</code>, <code>code_search</code>, <code>code_slice</code>, <code>code_outline</code>,
-  <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>, <code>code_status</code>), supports
-  both JSONL and <code>Content-Length</code> framing, returns <code>tools: []</code> when disabled or
-  when the card is not opted in, and is gated by <strong>Settings → Code Graph</strong> plus
-  per-session opt-in.</li>
+<li><strong><code>super-desktop code-mcp serve [--session ID] [--workspace PATH]</code></strong> — the
+  standalone <strong>Super Desktop Code MCP</strong> server wired into installed harnesses under
+  <code>super-desktop-code</code>. Exposes 8 read-only tools (<code>code_explore</code>, <code>code_search</code>,
+  <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>, <code>code_diff_context</code>,
+  <code>code_status</code>), supports both JSONL and <code>Content-Length</code> framing, returns
+  <code>tools: []</code> when disabled or when the card is not opted in, and is gated by
+  <strong>Settings → Super Desktop Code MCP</strong> plus per-session opt-in.</li>
 <li><strong><code>super-desktop mcp serve</code></strong> — the main SUPER DESKTOP MCP server. Exposes
   the 8 direct offline read-only tools (<code>code_explore</code>, <code>code_search</code>,
   <code>code_slice</code>, <code>code_outline</code>, <code>code_impact</code>, <code>code_trace</code>,
   <code>code_diff_context</code>, <code>code_graph_status</code>) under <strong>Settings → MCP →
-  Use Code Graph</strong> (<code>codeGraph</code>), plus <code>code_graph_command</code> under
+  Use Super Desktop Code MCP</strong> (<code>codeGraph</code>), plus <code>code_graph_command</code> under
   <strong>Administer this desktop</strong> (<code>administration</code>) for non-blocking <code>code-graph</code>
   CLI workflows.</li>
 </ul>
-<p>All read and management subcommands accept <code>--json</code> or <code>--format text|json</code>:</p>
+<p>All read and management subcommands accept <code>code-mcp</code> (or <code>code-graph</code>) and <code>--json</code> or <code>--format text|json</code>:</p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Reference table"><table>
 <thead>
 <tr>
@@ -2403,75 +2405,75 @@ multi-language codebases. Two stdio MCP entry points expose it:</p>
 </thead>
 <tbody>
 <tr>
-<td><code>code-graph serve [--session ID] [--workspace PATH]</code></td>
-<td>Run the standalone Code Graph MCP stdio server</td>
+<td><code>code-mcp serve [--session ID] [--workspace PATH]</code></td>
+<td>Run the standalone Super Desktop Code MCP stdio server</td>
 </tr>
 <tr>
-<td><code>code-graph status [--workspace PATH] [--rebuild]</code></td>
+<td><code>code-mcp status [--workspace PATH] [--rebuild]</code></td>
 <td>Inspect index status, sync counts, totals, repos and languages</td>
 </tr>
 <tr>
-<td><code>code-graph config</code></td>
-<td>Show settings, harness wiring status and copyable MCP JSON</td>
+<td><code>code-mcp config</code></td>
+<td>Show settings, harness wiring status and copyable <code>super-desktop-code</code> MCP JSON</td>
 </tr>
 <tr>
-<td><code>code-graph stats [--days N\|all]</code></td>
+<td><code>code-mcp stats [--days N\|all]</code></td>
 <td>Show daily and hourly savings history, window rollups, streaks, harness API value estimates, tool latency/cache stats, read-only index graph inventory, projects and sessions</td>
 </tr>
 <tr>
-<td><code>code-graph sessions</code></td>
+<td><code>code-mcp sessions</code></td>
 <td>List tracked sessions with badge color (<code>green</code>/<code>yellow</code>/<code>red</code>)</td>
 </tr>
 <tr>
-<td><code>code-graph enable [--wire]</code></td>
-<td>Enable Code Graph MCP globally (optionally wire harnesses)</td>
+<td><code>code-mcp enable [--wire]</code></td>
+<td>Enable Super Desktop Code MCP globally (optionally wire harnesses)</td>
 </tr>
 <tr>
-<td><code>code-graph disable</code></td>
-<td>Disable Code Graph MCP globally</td>
+<td><code>code-mcp disable</code></td>
+<td>Disable Super Desktop Code MCP globally</td>
 </tr>
 <tr>
-<td><code>code-graph wire</code></td>
-<td>Wire Code Graph MCP into installed harnesses and global rules</td>
+<td><code>code-mcp wire</code></td>
+<td>Wire <code>super-desktop-code</code> into installed harnesses (migrating legacy <code>code-graph</code> entries) and global rules</td>
 </tr>
 <tr>
-<td><code>code-graph init-project [PATH]</code></td>
-<td>Inject Code Graph MCP instructions into project <code>AGENTS.md</code></td>
+<td><code>code-mcp init-project [PATH]</code></td>
+<td>Inject Super Desktop Code MCP instructions into project <code>AGENTS.md</code></td>
 </tr>
 <tr>
-<td><code>code-graph project-auto PATH on\|off</code></td>
+<td><code>code-mcp project-auto PATH on\|off</code></td>
 <td>Toggle per-project Auto-ON</td>
 </tr>
 <tr>
-<td><code>code-graph session-opt-in SESSION on\|off [--workspace PATH] [--harness NAME]</code></td>
+<td><code>code-mcp session-opt-in SESSION on\|off [--workspace PATH] [--harness NAME]</code></td>
 <td>Toggle per-session opt-in override</td>
 </tr>
 <tr>
-<td><code>code-graph explore QUERY [--workspace PATH] [--mode full\|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID]</code></td>
+<td><code>code-mcp explore QUERY [--workspace PATH] [--mode full\|outline] [--budget N] [--max-tokens N] [--path P] [--repo R] [--kind K] [--session ID]</code></td>
 <td>Search symbols and return ranked source slices or compact outline</td>
 </tr>
 <tr>
-<td><code>code-graph search PATTERN [--workspace PATH] [--path P] [--repo R] [--context N] [--expand] [--literal] [--ignore-case] [--max-matches N] [--max-tokens N] [--session ID]</code></td>
+<td><code>code-mcp search PATTERN [--workspace PATH] [--path P] [--repo R] [--context N] [--expand] [--literal] [--ignore-case] [--max-matches N] [--max-tokens N] [--session ID]</code></td>
 <td>Regex/literal body search grouped by enclosing symbol (replaces <code>rg</code>/<code>grep</code>)</td>
 </tr>
 <tr>
-<td><code>code-graph slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID]</code></td>
+<td><code>code-mcp slice TARGET... [--workspace PATH] [--max-lines N] [--context N] [--max-tokens N] [--session ID]</code></td>
 <td>Return exact numbered source slices</td>
 </tr>
 <tr>
-<td><code>code-graph outline FILE [--workspace PATH] [--max-symbols N] [--session ID]</code></td>
+<td><code>code-mcp outline FILE [--workspace PATH] [--max-symbols N] [--session ID]</code></td>
 <td>List symbols, lines, signatures and refs of one file</td>
 </tr>
 <tr>
-<td><code>code-graph impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]</code></td>
+<td><code>code-mcp impact SYMBOL [--workspace PATH] [--depth N] [--limit N] [--session ID]</code></td>
 <td>Show multi-hop callers and consumers</td>
 </tr>
 <tr>
-<td><code>code-graph trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]</code></td>
+<td><code>code-mcp trace SOURCE TARGET [--workspace PATH] [--max-hops N] [--session ID]</code></td>
 <td>Find shortest call, import or scene path</td>
 </tr>
 <tr>
-<td><code>code-graph diff-context [--workspace PATH] [--base REF] [--staged] [--max-tokens N] [--session ID]</code></td>
+<td><code>code-mcp diff-context [--workspace PATH] [--base REF] [--staged] [--max-tokens N] [--session ID]</code></td>
 <td>Show modified symbols from <code>git diff</code> plus 1-hop callers</td>
 </tr>
 </tbody>

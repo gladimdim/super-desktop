@@ -113,17 +113,17 @@ pub(crate) fn apply_code_graph_button(
         btn.set_label(&lbl);
     }
     let tip = if !st.opted_in {
-        "Code Graph MCP: Disabled for this terminal. Click to opt in.".to_string()
+        "Super Desktop Code MCP: Disabled for this terminal. Click to opt in.".to_string()
     } else if !st.last_error.is_empty() {
-        format!("Code Graph MCP: Error ({}). Click to retry.", st.last_error)
+        format!("Super Desktop Code MCP: Error ({}). Click to retry.", st.last_error)
     } else if st.queries > 0 {
         format!(
-            "Code Graph MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
+            "Super Desktop Code MCP: Active ({} queries, ~{} tokens saved). Click to disable.",
             st.queries,
             super_desktop::code_graph::telemetry::format_tokens(st.tokens_saved)
         )
     } else {
-        "Code Graph MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
+        "Super Desktop Code MCP: Enabled (ready, no queries yet). Click to disable.".to_string()
     };
     btn.set_tooltip_text(Some(&tip));
 }

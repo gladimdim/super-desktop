@@ -102,15 +102,15 @@ Plugins extend the SUPER DESKTOP overlay with crash-isolated offscreen Qt Quick 
 - [Plugins section on website](https://superdesktop.dmytrogladkyi.com/#plugins)
 - [Plugins guide](https://github.com/gladimdim/super-desktop/blob/master/guides/PLUGINS.md)
 
-## Code Graph MCP
+## Super Desktop Code MCP
 
 Built-in native Rust SQLite FTS5 code-indexing and graph-query engine inside SUPER DESKTOP — no Python, Node.js, Docker, background daemon, or cloud service. Strictly isolated per repository in gitignored `.codegraphtool/index.sqlite`. Supports 30+ languages and game engines (Rust, Godot, Unity C#/prefabs/scenes/HLSL, Unreal C++, TypeScript/JavaScript, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, Markdown) with incremental `(mtime_ns, size)` sync, daily savings history, and per-harness API cost estimates.
 
-- Quick setup: `super-desktop code-graph enable --wire --json` (or **Settings → Code Graph → Enable**), then toggle the `◈ ●` card badge (desktop or Android/iOS) or run `super-desktop code-graph project-auto <repo> on --json`.
-- Tools & CLI: 8 strictly read-only MCP tools (`code_explore`, `code_search`, `code_slice`, `code_outline`, `code_impact`, `code_trace`, `code_diff_context`, `code_status`), 18 `--json` CLI subcommands, standalone `code-graph serve` (JSONL + `Content-Length`, 4 MiB cap, returns `tools: []` when disabled or opted out), and optional integration on `super-desktop mcp serve` (**Settings → MCP → Use Code Graph**).
+- Quick setup: `super-desktop code-mcp enable --wire --json` (or **Settings → Super Desktop Code MCP → Enable**), then toggle the `◈ ●` card badge (desktop or Android/iOS) or run `super-desktop code-mcp project-auto <repo> on --json`.
+- Tools & CLI: 8 strictly read-only MCP tools (`code_explore`, `code_search`, `code_slice`, `code_outline`, `code_impact`, `code_trace`, `code_diff_context`, `code_status`), 18 `--json` CLI subcommands (`code-mcp` / `code-graph`), standalone `code-mcp serve` wired under `super-desktop-code` (JSONL + `Content-Length`, 4 MiB cap, returns `tools: []` when disabled or opted out), and optional integration on `super-desktop mcp serve` (**Settings → MCP → Use Super Desktop Code MCP**).
 - Security & privacy: 100% local stdio with zero network egress, read-only MCP annotations, automatic redaction of API keys / AWS keys / PEM private keys / auth headers / URL credentials / Telegram tokens before SQLite storage and output, dotfile and key-file skipping, symlink refusal with `O_NOFOLLOW` and 2 MiB file caps, owner-only `0700`/`0600` fail-closed storage, ANSI/control-sequence sanitization, and certificate-pinned Protocol v3 auth for mobile toggles and totals.
 
-- [Code Graph MCP setup tutorial, live savings & security reference](https://superdesktop.dmytrogladkyi.com/codegraph/)
+- [Super Desktop Code MCP setup tutorial, live savings & security reference](https://superdesktop.dmytrogladkyi.com/codegraph/)
 
 ## ESP32-S3 client
 
@@ -126,7 +126,7 @@ A 240×240 ESP32-S3 board on the same LAN bridge (port 8759, mDNS `_omarchy-harn
 - [ESP32-S3 client](https://superdesktop.dmytrogladkyi.com/esp32/)
 - [ESP32-S3 source](https://github.com/gladimdim/super-desktop-esp32)
 - [CLI and MCP reference](https://superdesktop.dmytrogladkyi.com/cli.html)
-- [Code Graph MCP & Live Token Savings](https://superdesktop.dmytrogladkyi.com/codegraph/) — Built-in Rust SQLite FTS5 engine across 30+ languages & game engines with strict per-repo `.codegraphtool/index.sqlite` isolation. Eight read-only tools (`code_explore`, `code_search`, `code_slice`, `code_outline`, `code_impact`, `code_trace`, `code_diff_context`, `code_status`), 18 `--json` CLI commands, dual MCP servers (102 total tools on `super-desktop mcp serve`), per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret/token redaction with `O_NOFOLLOW` symlink safety.
+- [Super Desktop Code MCP & Live Token Savings](https://superdesktop.dmytrogladkyi.com/codegraph/) — Built-in Rust SQLite FTS5 engine (`super-desktop-code`) across 30+ languages & game engines with strict per-repo `.codegraphtool/index.sqlite` isolation. Eight read-only tools (`code_explore`, `code_search`, `code_slice`, `code_outline`, `code_impact`, `code_trace`, `code_diff_context`, `code_status`), 18 `--json` CLI commands, dual MCP servers (102 total tools on `super-desktop mcp serve`), per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret/token redaction with `O_NOFOLLOW` symlink safety.
 - [Connect your phone](https://superdesktop.dmytrogladkyi.com/connect.html)
 - [Privacy policy](https://superdesktop.dmytrogladkyi.com/privacy.html)
 - [Security](https://github.com/gladimdim/super-desktop/blob/master/SECURITY.md)

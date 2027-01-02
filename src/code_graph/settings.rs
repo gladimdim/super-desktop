@@ -279,12 +279,15 @@ pub fn executable() -> PathBuf {
     PathBuf::from("super-desktop")
 }
 
+pub const MCP_SERVER_KEY: &str = "super-desktop-code";
+pub const LEGACY_MCP_SERVER_KEY: &str = "code-graph";
+
 pub fn connection_config(exe: &Path) -> String {
     serde_json::to_string_pretty(&json!({
         "mcpServers": {
-            "code-graph": {
+            MCP_SERVER_KEY: {
                 "command": exe,
-                "args": ["code-graph", "serve"]
+                "args": ["code-mcp", "serve"]
             }
         }
     }))
@@ -356,26 +359,34 @@ pub(crate) fn atomic_write_preserving_parent(path: &Path, content: &[u8], mode: 
     res
 }
 
-fn check_json_entry(val: Option<&Value>, exe_str: &str) -> (bool, bool) {
-    let Some(entry) = val else {
-        return (false, false);
-    };
-    let is_sd = if let Some(cmd) = entry.get("command").and_then(Value::as_str) {
+fn is_sd_subcommand(sub: Option<&str>) -> bool {
+    matches!(sub, Some("code-mcp" | "super-desktop-code" | "code-graph"))
+}
+
+fn is_sd_command_entry(entry: &Value, exe_str: &str) -> bool {
+    if let Some(cmd) = entry.get("command").and_then(Value::as_str) {
         let args = entry.get("args").and_then(Value::as_array);
         cmd == exe_str
             || (cmd.contains("super-desktop")
                 && args.is_some_and(|a| {
-                    a.first().and_then(Value::as_str) == Some("code-graph")
+                    is_sd_subcommand(a.first().and_then(Value::as_str))
                         && a.get(1).and_then(Value::as_str) == Some("serve")
                 }))
     } else if let Some(arr) = entry.get("command").and_then(Value::as_array) {
         let first = arr.first().and_then(Value::as_str).unwrap_or("");
         (first == exe_str || first.contains("super-desktop"))
-            && arr.get(1).and_then(Value::as_str) == Some("code-graph")
+            && is_sd_subcommand(arr.get(1).and_then(Value::as_str))
             && arr.get(2).and_then(Value::as_str) == Some("serve")
     } else {
         false
+    }
+}
+
+fn check_json_entry(val: Option<&Value>, exe_str: &str) -> (bool, bool) {
+    let Some(entry) = val else {
+        return (false, false);
     };
+    let is_sd = is_sd_command_entry(entry, exe_str);
     (is_sd, !is_sd)
 }
 
@@ -393,7 +404,7 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
         .then(|| fs::read_to_string(&agy_path).ok())
         .flatten()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .map(|v| check_json_entry(v.pointer("/mcpServers/code-graph"), &exe_str))
+        .map(|v| check_json_entry(v.pointer("/mcpServers/super-desktop-code"), &exe_str))
         .unwrap_or((false, false));
     out.push(HarnessWireStatus {
         id: "antigravity",
@@ -411,7 +422,7 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
         .then(|| fs::read_to_string(&oc_path).ok())
         .flatten()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .map(|v| check_json_entry(v.pointer("/mcp/code-graph"), &exe_str))
+        .map(|v| check_json_entry(v.pointer("/mcp/super-desktop-code"), &exe_str))
         .unwrap_or((false, false));
     out.push(HarnessWireStatus {
         id: "opencode",
@@ -429,7 +440,7 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
         .then(|| fs::read_to_string(&cl_path).ok())
         .flatten()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .map(|v| check_json_entry(v.pointer("/mcpServers/code-graph"), &exe_str))
+        .map(|v| check_json_entry(v.pointer("/mcpServers/super-desktop-code"), &exe_str))
         .unwrap_or((false, false));
     out.push(HarnessWireStatus {
         id: "claude",
@@ -444,8 +455,11 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
     let cx_path = home.join(".codex/config.toml");
     let (wired_to_sd, wired_other) = if cx_path.is_file() {
         let text = fs::read_to_string(&cx_path).unwrap_or_default();
-        if let Some(block) = extract_toml_section(&text, "mcp_servers.code-graph") {
-            let has_cmd = block.contains("super-desktop") && block.contains("\"code-graph\"");
+        if let Some(block) = extract_toml_section(&text, "mcp_servers.super-desktop-code") {
+            let has_cmd = block.contains("super-desktop")
+                && (block.contains("\"code-mcp\"")
+                    || block.contains("\"super-desktop-code\"")
+                    || block.contains("\"code-graph\""));
             let has_env = block.contains("env_vars") && block.contains("SD_CODE_GRAPH_SESSION");
             (has_cmd && has_env, !has_cmd)
         } else {
@@ -466,8 +480,8 @@ pub fn detect_harness_wiring(exe: &Path) -> Vec<HarnessWireStatus> {
     out
 }
 
-fn find_toml_code_graph_span(text: &str) -> Option<(usize, usize, usize)> {
-    for header in ["[mcp_servers.code-graph]", "[mcp_servers.\"code-graph\"]"] {
+fn find_toml_headers_span(text: &str, headers: &[&str]) -> Option<(usize, usize, usize)> {
+    for header in headers {
         if let Some((start, _)) = text
             .match_indices(header)
             .find(|(idx, _)| *idx == 0 || text.as_bytes()[idx - 1] == b'\n')
@@ -485,9 +499,30 @@ fn find_toml_code_graph_span(text: &str) -> Option<(usize, usize, usize)> {
     None
 }
 
+fn find_toml_sd_code_span(text: &str) -> Option<(usize, usize, usize)> {
+    find_toml_headers_span(
+        text,
+        &[
+            "[mcp_servers.super-desktop-code]",
+            "[mcp_servers.\"super-desktop-code\"]",
+        ],
+    )
+}
+
+fn find_toml_legacy_cg_span(text: &str) -> Option<(usize, usize, usize)> {
+    find_toml_headers_span(
+        text,
+        &["[mcp_servers.code-graph]", "[mcp_servers.\"code-graph\"]"],
+    )
+}
+
 fn extract_toml_section<'a>(text: &'a str, section: &str) -> Option<&'a str> {
+    if section == "mcp_servers.super-desktop-code" {
+        let (_, body_start, next_sec) = find_toml_sd_code_span(text)?;
+        return Some(&text[body_start..next_sec]);
+    }
     if section == "mcp_servers.code-graph" {
-        let (_, body_start, next_sec) = find_toml_code_graph_span(text)?;
+        let (_, body_start, next_sec) = find_toml_legacy_cg_span(text)?;
         return Some(&text[body_start..next_sec]);
     }
     let header = format!("[{section}]");
@@ -508,11 +543,38 @@ fn extract_toml_section<'a>(text: &'a str, section: &str) -> Option<&'a str> {
 fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
     let escaped_exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
     let cmd_line = format!("command = \"{escaped_exe}\"");
-    let args_line = "args = [\"code-graph\", \"serve\"]";
+    let args_line = "args = [\"code-mcp\", \"serve\"]";
     let env_line = "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]";
-    if let Some((start, body_start, next_sec)) = find_toml_code_graph_span(text) {
-        let header = &text[start..body_start];
-        let body = &text[body_start..next_sec];
+
+    // Auto-migrate legacy [mcp_servers.code-graph] pointing to super-desktop if present.
+    let mut working = text.to_string();
+    let mut migrated_extras: Vec<String> = Vec::new();
+    if let Some((l_start, l_body_start, l_next)) = find_toml_legacy_cg_span(&working) {
+        let l_body = &working[l_body_start..l_next];
+        if l_body.contains("super-desktop") {
+            for line in l_body.lines() {
+                let trim = line.trim_start();
+                let is_std = (trim.starts_with("command") && trim[7..].trim_start().starts_with('='))
+                    || (trim.starts_with("args") && trim[4..].trim_start().starts_with('='))
+                    || (trim.starts_with("env_vars") && trim[8..].trim_start().starts_with('='));
+                if !is_std && !line.trim().is_empty() {
+                    migrated_extras.push(line.to_string());
+                }
+            }
+            let before = working[..l_start].trim_end_matches('\n');
+            let after = working[l_next..].trim_start_matches('\n');
+            working = match (before.is_empty(), after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => after.to_string(),
+                (false, true) => format!("{before}\n"),
+                (false, false) => format!("{before}\n\n{after}"),
+            };
+        }
+    }
+
+    if let Some((start, body_start, next_sec)) = find_toml_sd_code_span(&working) {
+        let header = &working[start..body_start];
+        let body = &working[body_start..next_sec];
         let mut saw_cmd = false;
         let mut saw_args = false;
         let mut saw_env = false;
@@ -532,6 +594,11 @@ fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
                 rebuilt.push(line.to_string());
             }
         }
+        for extra in migrated_extras {
+            if !rebuilt.contains(&extra) {
+                rebuilt.push(extra);
+            }
+        }
         if !saw_cmd {
             rebuilt.insert(0, cmd_line);
         }
@@ -541,20 +608,28 @@ fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
         if !saw_env {
             rebuilt.push(env_line.to_string());
         }
-        let mut out = String::with_capacity(text.len() + 64);
-        out.push_str(&text[..start]);
+        let mut out = String::with_capacity(working.len() + 64);
+        out.push_str(&working[..start]);
         out.push_str(header);
         out.push('\n');
         out.push_str(&rebuilt.join("\n"));
         out.push('\n');
-        if next_sec < text.len() {
+        if next_sec < working.len() {
             out.push('\n');
-            out.push_str(&text[next_sec..]);
+            out.push_str(&working[next_sec..]);
         }
         return out;
     }
-    let new_block = format!("[mcp_servers.code-graph]\n{cmd_line}\n{args_line}\n{env_line}\n");
-    let mut out = text.to_string();
+
+    let mut lines = vec![
+        "[mcp_servers.super-desktop-code]".to_string(),
+        cmd_line,
+        args_line.to_string(),
+        env_line.to_string(),
+    ];
+    lines.extend(migrated_extras);
+    let new_block = format!("{}\n", lines.join("\n"));
+    let mut out = working;
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
@@ -565,12 +640,14 @@ fn upsert_toml_code_graph(text: &str, exe: &str) -> String {
     out
 }
 
-const GLOBAL_START: &str = "<!-- code-graph-mcp:start -->";
-const GLOBAL_END: &str = "<!-- code-graph-mcp:end -->";
-const GLOBAL_RULE_BLOCK: &str = r#"<!-- code-graph-mcp:start -->
-## Native Code Graph MCP (Use First When Enabled)
+const GLOBAL_START: &str = "<!-- super-desktop-code-mcp:start -->";
+const GLOBAL_END: &str = "<!-- super-desktop-code-mcp:end -->";
+const LEGACY_GLOBAL_START: &str = "<!-- code-graph-mcp:start -->";
+const LEGACY_GLOBAL_END: &str = "<!-- code-graph-mcp:end -->";
+const GLOBAL_RULE_BLOCK: &str = r#"<!-- super-desktop-code-mcp:start -->
+## Super Desktop Code MCP (Use First When Enabled)
 
-When `code-graph` MCP is enabled for the current repository (opted-in repos have `.codegraphtool/` or a `code-graph` section in their project `AGENTS.md`/`CLAUDE.md`, or `code-graph` tools are active in this terminal), call `code-graph` MCP **before** reading source files with `read_file` or running broad `grep`/`rg` scans. Skip `code-graph` in non-opted-in folders, and if any `code-graph` tool reports that it is disabled or not enabled for this terminal window, do **not** retry it or run the CLI fallback — use normal file/search tools instead.
+When `super-desktop-code` MCP is enabled for the current repository (opted-in repos have `.codegraphtool/` or a `Super Desktop Code MCP` section in their project `AGENTS.md`/`CLAUDE.md`, or `super-desktop-code` tools are active in this terminal), call `super-desktop-code` MCP **before** reading source files with `read_file` or running broad `grep`/`rg` scans. Skip `super-desktop-code` in non-opted-in folders, and if any `super-desktop-code` tool reports that it is disabled or not enabled for this terminal window, do **not** retry it or run the CLI fallback — use normal file/search tools instead.
 
 Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. Each enabled repository is strictly isolated in its own gitignored `.codegraphtool/index.sqlite`. Do NOT read schema JSON files first — call these exact signatures directly:
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
@@ -580,18 +657,38 @@ Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
 - `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
-- CLI fallback (only when Code Graph is enabled for this project): `super-desktop code-graph explore "<query>"`
+- CLI fallback (only when enabled for this project): `super-desktop code-mcp explore "<query>"`
 
 Supports Rust, Godot (`.gd`, `.tscn`, `.gdshader`, `.cs`), Unity (`.cs`, `.prefab`, `.unity`, `.asmdef`, HLSL), Unreal (C++, `UCLASS`/`UFUNCTION`, `.uproject`), TS/JS, Vue/Svelte/Astro, HTML/CSS/SCSS, Python, Go, Java, Kotlin, Scala, Swift, Dart, Zig, Elixir, PHP, Ruby, Lua, SQL, Protobuf, GraphQL, Shell, Terraform, Dockerfile, QML, WGSL/GLSL, and Markdown. The SQLite FTS5 index auto-syncs by `(mtime_ns, size)` — never ask to re-index it.
-<!-- code-graph-mcp:end -->"#;
+<!-- super-desktop-code-mcp:end -->"#;
 
-const PROJECT_START: &str = "<!-- super-desktop-code-graph:start -->";
-const PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
-const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-graph:start -->
-## Code Graph MCP
+const PROJECT_START: &str = "<!-- super-desktop-code-mcp:start -->";
+const PROJECT_END: &str = "<!-- super-desktop-code-mcp:end -->";
+const LEGACY_PROJECT_START: &str = "<!-- super-desktop-code-graph:start -->";
+const LEGACY_PROJECT_END: &str = "<!-- super-desktop-code-graph:end -->";
+const PROJECT_RULE_BLOCK: &str = r#"<!-- super-desktop-code-mcp:start -->
+## Super Desktop Code MCP
 
-This repository is opted in to SUPER DESKTOP's `code-graph` MCP (isolated in `.codegraphtool/index.sqlite`). Query `code_explore`, `code_search`, `code_outline`, `code_slice`, `code_impact`, `code_trace`, and `code_diff_context` before broad `rg`/`grep` or full-file reads when active in this terminal.
-<!-- super-desktop-code-graph:end -->"#;
+This repository is opted in to **Super Desktop Code MCP** (`super-desktop-code`, isolated in `.codegraphtool/index.sqlite`). Query `code_explore`, `code_search`, `code_outline`, `code_slice`, `code_impact`, `code_trace`, and `code_diff_context` before broad `rg`/`grep` or full-file reads when active in this terminal.
+<!-- super-desktop-code-mcp:end -->"#;
+
+fn strip_marked_block(existing: &str, start_marker: &str, end_marker: &str) -> String {
+    let (Some(s), Some(rel_e)) = (
+        existing.find(start_marker),
+        existing.find(start_marker).and_then(|s| existing[s..].find(end_marker)),
+    ) else {
+        return existing.to_string();
+    };
+    let end_idx = s + rel_e + end_marker.len();
+    let before = existing[..s].trim_end_matches('\n');
+    let after = existing[end_idx..].trim_start_matches('\n');
+    match (before.is_empty(), after.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => after.to_string(),
+        (false, true) => format!("{before}\n"),
+        (false, false) => format!("{before}\n\n{after}"),
+    }
+}
 
 fn upsert_marked_block(existing: &str, start_marker: &str, end_marker: &str, block: &str) -> String {
     if let Some(s) = existing.find(start_marker) {
@@ -619,6 +716,14 @@ fn upsert_marked_block(existing: &str, start_marker: &str, end_marker: &str, blo
 fn insert_project_block(existing: &str) -> String {
     if existing.contains(PROJECT_START) {
         return upsert_marked_block(existing, PROJECT_START, PROJECT_END, PROJECT_RULE_BLOCK);
+    }
+    if existing.contains(LEGACY_PROJECT_START) {
+        return upsert_marked_block(
+            existing,
+            LEGACY_PROJECT_START,
+            LEGACY_PROJECT_END,
+            PROJECT_RULE_BLOCK,
+        );
     }
     if existing.trim().is_empty() {
         return format!("{PROJECT_RULE_BLOCK}\n");
@@ -668,21 +773,8 @@ pub fn remove_global_rules_in(home: &Path) {
         let Ok(prev) = fs::read_to_string(&target) else {
             continue;
         };
-        let (Some(s), Some(e)) = (prev.find(GLOBAL_START), prev.find(GLOBAL_END)) else {
-            continue;
-        };
-        if e < s {
-            continue;
-        }
-        let end_idx = e + GLOBAL_END.len();
-        let before = prev[..s].trim_end_matches('\n');
-        let after = prev[end_idx..].trim_start_matches('\n');
-        let next = match (before.is_empty(), after.is_empty()) {
-            (true, true) => String::new(),
-            (true, false) => after.to_string(),
-            (false, true) => format!("{before}\n"),
-            (false, false) => format!("{before}\n\n{after}"),
-        };
+        let stripped = strip_marked_block(&prev, GLOBAL_START, GLOBAL_END);
+        let next = strip_marked_block(&stripped, LEGACY_GLOBAL_START, LEGACY_GLOBAL_END);
         if next != prev {
             let _ = atomic_write_preserving_parent(&target, next.as_bytes(), 0o644);
         }
@@ -700,7 +792,14 @@ pub fn wire_global_rules_in(home: &Path) {
             continue;
         }
         let prev = fs::read_to_string(&target).unwrap_or_default();
-        let next = upsert_marked_block(&prev, GLOBAL_START, GLOBAL_END, GLOBAL_RULE_BLOCK);
+        let next = if prev.contains(GLOBAL_START) {
+            let updated = upsert_marked_block(&prev, GLOBAL_START, GLOBAL_END, GLOBAL_RULE_BLOCK);
+            strip_marked_block(&updated, LEGACY_GLOBAL_START, LEGACY_GLOBAL_END)
+        } else if prev.contains(LEGACY_GLOBAL_START) {
+            upsert_marked_block(&prev, LEGACY_GLOBAL_START, LEGACY_GLOBAL_END, GLOBAL_RULE_BLOCK)
+        } else {
+            upsert_marked_block(&prev, GLOBAL_START, GLOBAL_END, GLOBAL_RULE_BLOCK)
+        };
         if next != prev {
             let _ = atomic_write_preserving_parent(&target, next.as_bytes(), 0o644);
         }
@@ -748,7 +847,10 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
     let agents = git_root.join("AGENTS.md");
     if !fs::symlink_metadata(&agents).is_ok_and(|m| m.file_type().is_symlink()) {
         let prev = fs::read_to_string(&agents).unwrap_or_default();
-        if prev.contains(PROJECT_START) || !prev.contains("code_explore") {
+        if prev.contains(PROJECT_START)
+            || prev.contains(LEGACY_PROJECT_START)
+            || !prev.contains("code_explore")
+        {
             let next = insert_project_block(&prev);
             if next != prev && atomic_write_preserving_parent(&agents, next.as_bytes(), 0o644).is_ok() {
                 changed = true;
@@ -761,7 +863,9 @@ pub fn ensure_project_instructions_with_home(project_dir: &str, home: &Path) -> 
         if meta.is_file() && !meta.file_type().is_symlink() {
             let prev = fs::read_to_string(&claude).unwrap_or_default();
             if prev.trim() != "@AGENTS.md"
-                && (prev.contains(PROJECT_START) || !prev.contains("code_explore"))
+                && (prev.contains(PROJECT_START)
+                    || prev.contains(LEGACY_PROJECT_START)
+                    || !prev.contains("code_explore"))
             {
                 let next = insert_project_block(&prev);
                 if next != prev && atomic_write_preserving_parent(&claude, next.as_bytes(), 0o644).is_ok() {
@@ -788,7 +892,8 @@ pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
         "Antigravity",
         &agy_path,
         "mcpServers",
-        json!({ "command": exe_str, "args": ["code-graph", "serve"] }),
+        json!({ "command": exe_str, "args": ["code-mcp", "serve"] }),
+        &exe_str,
         0o600,
     ));
 
@@ -799,7 +904,8 @@ pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
         "OpenCode",
         &oc_path,
         "mcp",
-        json!({ "type": "local", "command": [exe_str, "code-graph", "serve"], "enabled": true }),
+        json!({ "type": "local", "command": [exe_str, "code-mcp", "serve"], "enabled": true }),
+        &exe_str,
         0o600,
     ));
 
@@ -811,7 +917,8 @@ pub fn wire_harnesses(exe: &Path) -> Vec<HarnessWireResult> {
             "Claude Code",
             &cl_path,
             "mcpServers",
-            json!({ "type": "stdio", "command": exe_str, "args": ["code-graph", "serve"], "env": {} }),
+            json!({ "type": "stdio", "command": exe_str, "args": ["code-mcp", "serve"], "env": {} }),
+            &exe_str,
             0o600,
         ));
     } else {
@@ -870,6 +977,7 @@ fn wire_json_file(
     path: &Path,
     top_key: &str,
     entry: Value,
+    exe_str: &str,
     mode: u32,
 ) -> HarnessWireResult {
     let existed = path.is_file();
@@ -902,7 +1010,13 @@ fn wire_json_file(
         let servers_obj = servers
             .as_object_mut()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "MCP section is not an object"))?;
-        servers_obj.insert("code-graph".into(), entry);
+        if servers_obj
+            .get(LEGACY_MCP_SERVER_KEY)
+            .is_some_and(|legacy| is_sd_command_entry(legacy, exe_str))
+        {
+            servers_obj.remove(LEGACY_MCP_SERVER_KEY);
+        }
+        servers_obj.insert(MCP_SERVER_KEY.into(), entry);
         let serialized = serde_json::to_string_pretty(&root).unwrap() + "\n";
         atomic_write_preserving_parent(path, serialized.as_bytes(), mode)
     })();
@@ -949,32 +1063,41 @@ mod tests {
     }
 
     #[test]
-    fn toml_upsert_preserves_existing_sections() {
+    fn toml_upsert_preserves_existing_sections_and_migrates_legacy_key() {
         let orig = "model = \"gpt\"\n\n[mcp_servers.blender]\ncommand = \"uvx\"\n";
         let added = upsert_toml_code_graph(orig, "/usr/bin/super-desktop-client");
         assert!(added.contains("[mcp_servers.blender]"));
-        assert!(added.contains("[mcp_servers.code-graph]"));
+        assert!(added.contains("[mcp_servers.super-desktop-code]"));
         assert!(added.contains("command = \"/usr/bin/super-desktop-client\""));
+        assert!(added.contains("args = [\"code-mcp\", \"serve\"]"));
         assert!(added.contains(
             "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"
         ));
 
         let replaced = upsert_toml_code_graph(&added, "/home/u/.local/bin/super-desktop");
-        assert_eq!(replaced.matches("[mcp_servers.code-graph]").count(), 1);
+        assert_eq!(replaced.matches("[mcp_servers.super-desktop-code]").count(), 1);
         assert!(replaced.contains("/home/u/.local/bin/super-desktop"));
-        assert!(replaced.contains(
-            "env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"
-        ));
         assert!(replaced.contains("[mcp_servers.blender]"));
 
-        // Quoted header and user-defined extra keys are preserved.
-        let quoted = "[mcp_servers.\"code-graph\"]\ncommand = \"old\"\nstartup_timeout_sec = 45\n\n[other]\nk = 1\n";
+        // Legacy [mcp_servers."code-graph"] pointing to super-desktop auto-migrates to super-desktop-code
+        // while preserving user-defined extra keys such as startup_timeout_sec.
+        let legacy_quoted = "[mcp_servers.\"code-graph\"]\ncommand = \"/opt/sd/super-desktop\"\nargs = [\"code-graph\", \"serve\"]\nstartup_timeout_sec = 45\n\n[other]\nk = 1\n";
+        let migrated = upsert_toml_code_graph(legacy_quoted, "/opt/sd/super-desktop-client");
+        assert_eq!(migrated.matches("[mcp_servers.").count(), 1);
+        assert!(!migrated.contains("code-graph"));
+        assert!(migrated.contains("[mcp_servers.super-desktop-code]"));
+        assert!(migrated.contains("command = \"/opt/sd/super-desktop-client\""));
+        assert!(migrated.contains("args = [\"code-mcp\", \"serve\"]"));
+        assert!(migrated.contains("startup_timeout_sec = 45"));
+        assert!(migrated.contains("[other]"));
+
+        // Quoted super-desktop-code header and user-defined extra keys are preserved.
+        let quoted = "[mcp_servers.\"super-desktop-code\"]\ncommand = \"old\"\nstartup_timeout_sec = 45\n\n[other]\nk = 1\n";
         let updated = upsert_toml_code_graph(quoted, "/opt/sd/super-desktop-client");
         assert_eq!(updated.matches("[mcp_servers.").count(), 1);
-        assert!(updated.contains("[mcp_servers.\"code-graph\"]"));
+        assert!(updated.contains("[mcp_servers.\"super-desktop-code\"]"));
         assert!(updated.contains("command = \"/opt/sd/super-desktop-client\""));
         assert!(updated.contains("startup_timeout_sec = 45"));
-        assert!(updated.contains("env_vars = [\"SD_CODE_GRAPH_SESSION\", \"SD_CODE_GRAPH_WORKSPACE\", \"SD_CODE_GRAPH_HARNESS\"]"));
         assert!(updated.contains("[other]"));
     }
 
@@ -1021,19 +1144,21 @@ mod tests {
         // Idempotent on second call
         assert!(!ensure_project_instructions_with_home(repo.to_str().unwrap(), &fake_home));
 
-        // Global rule block updates cleanly with conditional wording
+        // Legacy global rule block upgrades cleanly to super-desktop-code-mcp markers
         let gm = fake_home.join(".gemini/config/GEMINI.md");
         fs::write(&gm, "# Global\n<!-- code-graph-mcp:start -->\nold\n<!-- code-graph-mcp:end -->\n").unwrap();
         wire_global_rules_in(&fake_home);
         let gm_txt = fs::read_to_string(&gm).unwrap();
+        assert!(gm_txt.contains("super-desktop-code"));
+        assert!(gm_txt.contains(GLOBAL_START));
+        assert!(!gm_txt.contains("<!-- code-graph-mcp:start -->"));
         assert!(gm_txt.contains("code_explore"));
         assert!(gm_txt.contains("not enabled for this terminal"));
-        assert!(!gm_txt.contains("On **every** code"));
         assert!(!gm_txt.contains("\nold\n"));
 
-        // Stale managed project blocks in AGENTS.md and non-@AGENTS.md CLAUDE.md upgrade in-place
+        // Stale legacy managed project blocks in AGENTS.md and non-@AGENTS.md CLAUDE.md upgrade in-place
         let stale_block = format!(
-            "# Stale Repo\n\n{PROJECT_START}\nold `code_explore` only\n{PROJECT_END}\n\nKeep me.\n"
+            "# Stale Repo\n\n{LEGACY_PROJECT_START}\nold `code_explore` only\n{LEGACY_PROJECT_END}\n\nKeep me.\n"
         );
         let stale_repo = fake_home.join("GitHub/stale_repo");
         fs::create_dir_all(stale_repo.join(".git")).unwrap();
@@ -1095,6 +1220,87 @@ mod tests {
         assert!(save_at(&link, &s).is_err());
         assert!(atomic_write_preserving_parent(&link, b"OVERWRITE", 0o600).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "KEEP_ME");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn wire_json_file_migrates_legacy_code_graph_and_preserves_third_party() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = std::env::temp_dir().join(format!("sd-cg-json-wire-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // 1. Legacy super-desktop `code-graph` entry is removed and replaced by `super-desktop-code`
+        let agy = tmp.join("mcp_config.json");
+        fs::write(
+            &agy,
+            serde_json::to_string_pretty(&json!({
+                "mcpServers": {
+                    "code-graph": {
+                        "command": "/home/u/.local/bin/super-desktop",
+                        "args": ["code-graph", "serve"]
+                    },
+                    "sdsh": {
+                        "command": "/home/u/.local/bin/sdsh"
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let exe = "/home/u/.local/bin/super-desktop-client";
+        let res = wire_json_file(
+            "antigravity",
+            "Antigravity",
+            &agy,
+            "mcpServers",
+            json!({ "command": exe, "args": ["code-mcp", "serve"] }),
+            exe,
+            0o600,
+        );
+        assert!(res.ok, "{}", res.message);
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&agy).unwrap()).unwrap();
+        assert!(parsed.pointer("/mcpServers/code-graph").is_none());
+        assert_eq!(
+            parsed.pointer("/mcpServers/super-desktop-code/args"),
+            Some(&json!(["code-mcp", "serve"]))
+        );
+        assert!(parsed.pointer("/mcpServers/sdsh").is_some());
+
+        // 2. Unrelated third-party `code-graph` entry is preserved alongside `super-desktop-code`
+        let third_party = tmp.join("third_party.json");
+        fs::write(
+            &third_party,
+            serde_json::to_string_pretty(&json!({
+                "mcpServers": {
+                    "code-graph": {
+                        "command": "/usr/local/bin/other-tool",
+                        "args": ["serve"]
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let res2 = wire_json_file(
+            "claude",
+            "Claude Code",
+            &third_party,
+            "mcpServers",
+            json!({ "type": "stdio", "command": exe, "args": ["code-mcp", "serve"], "env": {} }),
+            exe,
+            0o600,
+        );
+        assert!(res2.ok, "{}", res2.message);
+        let parsed2: Value =
+            serde_json::from_str(&fs::read_to_string(&third_party).unwrap()).unwrap();
+        assert_eq!(
+            parsed2.pointer("/mcpServers/code-graph/command"),
+            Some(&json!("/usr/local/bin/other-tool"))
+        );
+        assert!(parsed2.pointer("/mcpServers/super-desktop-code").is_some());
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -45,7 +45,7 @@ fn build_with_store(root: &Box, load: Load, save: Save) -> Rc<dyn Fn()> {
         ("mcp-history", "Read prompt history", "Allow agents to read earlier prompts for a supported terminal."),
         ("mcp-editor", "Control SD Editor", "Open local files, read and modify unsaved buffers, and save files as your user account."),
         ("mcp-plugins", "Run plugin commands", "Allow authoring, executing, installing, approving and removing plugins as your user account."),
-        ("mcp-code-graph", "Use Code Graph", "Allow agents to query the native Code Graph (explore, slice, impact, trace, status and token-savings stats)."),
+        ("mcp-code-graph", "Use Super Desktop Code MCP", "Allow agents to query Super Desktop Code MCP (explore, search, slice, outline, impact, trace, status and token-savings stats)."),
         ("mcp-admin", "Administer this desktop", "Allow application start and stop, settings changes, Telegram administration, peer commands, device authorization and update installation. These actions have owner authority."),
     ] {
         let row = Box::new(Orientation::Horizontal, 12);

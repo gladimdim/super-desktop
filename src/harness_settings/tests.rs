@@ -997,7 +997,7 @@ fn panel_gtk_structure_child() {
             &[
                 ("settings-harnesses-entry", 2, "Harness launchers"),
                 ("settings-local-ai-entry", 6, "Local AI"),
-                ("settings-code-graph-entry", 7, "Code Graph"),
+                ("settings-code-graph-entry", 7, "Super Desktop Code MCP"),
                 ("settings-mcp-entry", 9, "MCP"),
                 ("settings-plugins-entry", 10, "Plugins"),
             ][..],

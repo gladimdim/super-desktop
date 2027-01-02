@@ -39,7 +39,7 @@ From an existing clone, `./install.sh` installs that clone instead and does not 
 On daemon startup and harness launch, SUPER DESKTOP automatically installs and maintains missing harness hooks/plugins while preserving existing user hooks:
 - **Antigravity (`agy`)**: registers the `super-desktop` `PreInvocation` hook in `~/.gemini/config/hooks.json` (for conversation ID tracking, prompts, titles, and **Resume conversation**).
 - **Hermes (`hermes`)**: installs the plugin under `~/.hermes/plugins/super-desktop/`.
-- **Code Graph MCP**: when enabled in **Settings → Code Graph**, automatically wires `super-desktop-client code-graph serve` into installed harnesses (Antigravity, OpenCode, Claude Code, Codex).
+- **Super Desktop Code MCP**: when enabled in **Settings → Super Desktop Code MCP**, automatically wires `super-desktop-client code-mcp serve` (`super-desktop-code`) into installed harnesses (Antigravity, OpenCode, Claude Code, Codex).
 
 ### 2. Verify the install (all must pass)
 

@@ -77,7 +77,7 @@
         "ESP32-S3 client: a 1.54 inch board that lists agents and sends prompts over Wi-Fi, paired with a TV code",
         "Bring-your-own Telegram bot with a live Telegram Mini Web App plus 1-card-1-topic Forum groups",
         "100% CLI and local stdio MCP support (99 tools, idempotent --request-id receipts)",
-        "Built-in Rust SQLite FTS5 Code Graph MCP (code_explore, code_search, code_slice, code_outline, code_impact, code_trace, code_diff_context, code_status) across 30+ languages and game engines with strict per-repo .codegraphtool/index.sqlite isolation, per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret redaction",
+        "Built-in Rust SQLite FTS5 Super Desktop Code MCP (super-desktop-code: code_explore, code_search, code_slice, code_outline, code_impact, code_trace, code_diff_context, code_status) across 30+ languages and game engines with strict per-repo .codegraphtool/index.sqlite isolation, per-terminal Green/Yellow/Red badges, Statistics Usage daily savings chart and API cost estimates, auto-configured harness wiring, and built-in secret redaction",
         "Qt Quick (QML) overlay plugins: cook custom live-reloading docks, top-bar items, popups, panels, desktop cards, full-screen views, and Settings pages with your own AI coding agent, or discover and install community plugins with explicit approval and AI code review",
         "SD Editor for files your agents write",
         "4K and HiDPI terminal typography engine with manual pixel-grid hinting, panel presets (Crisp 4K, QD-OLED, IPS LCD, 4K Retina, Sharp Grid), Current vs After live VTE preview, 3-step A/B Eye Test, variable weight, subpixel layouts, anti-halation OLED contrast, per-monitor profiles, live Ctrl+=/−/0 zoom, and CLI preferences",
@@ -1240,7 +1240,7 @@
     <nav class="nav" aria-label="Primary">
       <a class="hide-xs" href="#desktop">Desktop</a>
       <a href="#plugins">Plugins</a>
-      <a href="codegraph/">Code Graph</a>
+      <a href="codegraph/">Code MCP</a>
       <a class="hide-md" href="#typography">Typography</a>
       <a class="hide-sm" href="#mobile">On the go</a>
       <a href="#install">Install</a>
@@ -1348,7 +1348,7 @@
         </div>
         <div class="pillar">
           <h3>Scriptable CLI &amp; local MCP</h3>
-          <p>Structured JSON CLI and local stdio MCP server (99 tools including built-in Code Graph) so your own agents can inspect, search, and launch cards with no network listener.</p>
+          <p>Structured JSON CLI and local stdio MCP server (99 tools, plus separate standalone Super Desktop Code MCP) so your own agents can inspect, search, and launch cards with no network listener.</p>
           <a class="inline-link" href="cli.html">CLI &amp; MCP reference →</a>
         </div>
       </div>
@@ -1603,12 +1603,12 @@
   <section id="codegraph">
     <div class="wrap">
       <div class="section-head">
-        <p class="eyebrow">Built-in Rust Code Graph MCP</p>
+        <p class="eyebrow">Built-in Rust Super Desktop Code MCP</p>
         <h2>Cut agent token usage by up to 94% with exact symbol slices.</h2>
-        <p>No extra Python or Node daemon. SUPER DESKTOP ships a native Rust SQLite FTS5 Code Graph engine isolated per repo in <code>.codegraphtool/index.sqlite</code>, with BM25 search, multi-hop call/scene impact, daily savings history, API cost estimates, live Green/Yellow/Red terminal badges, and automatic secret redaction across 30+ languages and game engines.</p>
+        <p>No extra Python or Node daemon. SUPER DESKTOP ships <strong>Super Desktop Code MCP</strong> (<code>super-desktop-code</code>), a native Rust SQLite FTS5 code-graph engine isolated per repo in <code>.codegraphtool/index.sqlite</code>, with BM25 search, multi-hop call/scene impact, daily savings history, API cost estimates, live Green/Yellow/Red terminal badges, and automatic secret redaction across 30+ languages and game engines.</p>
       </div>
 
-      <div class="cg-kpi-strip" aria-label="Observed Code Graph token savings">
+      <div class="cg-kpi-strip" aria-label="Observed Super Desktop Code MCP token savings">
         <div class="cg-kpi-box">
           <div class="k-lbl">Tokens saved</div>
           <div class="k-val">~1.4M</div>
@@ -1645,18 +1645,18 @@
         </div>
         <div class="pillar">
           <h3>Live badges &amp; Statistics Usage</h3>
-          <p>Every local card shows a live Green / Yellow / Red badge with saved tokens. Inspect per-project and per-session savings in Settings or <code>code-graph stats --json</code>.</p>
+          <p>Every local card shows a live Green / Yellow / Red badge with saved tokens. Inspect per-project and per-session savings in Settings or <code>code-mcp stats --json</code>.</p>
         </div>
         <div class="pillar">
           <h3>Auto-wired &amp; redacted by default</h3>
-          <p>One switch wires Antigravity, OpenCode, Claude Code, and Codex. Masks API keys, PEM keys, AWS/Telegram tokens, skips dotfiles, and refuses symlinks.</p>
+          <p>One switch wires <code>super-desktop-code</code> into Antigravity, OpenCode, Claude Code, and Codex. Masks API keys, PEM keys, AWS/Telegram tokens, skips dotfiles, and refuses symlinks.</p>
         </div>
       </div>
 
       <div class="typo-cta-row">
-        <a class="btn primary" href="codegraph/">Explore Code Graph &amp; Live Savings →</a>
+        <a class="btn primary" href="codegraph/">Explore Super Desktop Code MCP &amp; Live Savings →</a>
         <a class="btn-link" href="codegraph/#savings">See real observed stats →</a>
-        <a class="btn-link" href="cli.html#code-graph">CLI &amp; MCP reference →</a>
+        <a class="btn-link" href="cli.html#super-desktop-code-mcp">CLI &amp; MCP reference →</a>
       </div>
     </div>
   </section>
@@ -1922,7 +1922,7 @@
         <a href="#plugins">Plugins</a>
         <a href="https://github.com/gladimdim/super-desktop-plugins">Plugin Directory</a>
         <a href="cli.html">CLI &amp; MCP</a>
-        <a href="codegraph/">Code Graph</a>
+        <a href="codegraph/">Code MCP</a>
         <a href="typography/">Typography</a>
         <a href="connect.html">Pairing</a>
         <a href="launcher/">Launcher</a>

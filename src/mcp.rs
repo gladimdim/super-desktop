@@ -266,7 +266,7 @@ fn code_graph_tool_def(name: &str) -> Value {
             }),
         ),
         "code_graph_status" => (
-            "Inspect Code Graph index status, feature settings, harness wiring, and token-savings statistics. Requires the Use Code Graph permission.",
+            "Inspect Super Desktop Code MCP index status, feature settings, harness wiring, and token-savings statistics. Requires the Use Super Desktop Code MCP permission.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -1240,7 +1240,7 @@ impl Session {
                     json!(control::Reply::failure(
                         "mcp",
                         "mcp_disabled",
-                        "This Code Graph MCP tool is disabled in Settings → MCP."
+                        "This Super Desktop Code MCP tool is disabled in Settings → MCP."
                     ))
                 };
                 json!({"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply,"isError":reply["ok"] != true})

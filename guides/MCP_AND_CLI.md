@@ -22,9 +22,9 @@ PATH. The server uses stdio and supports MCP 2025-11-25 and 2025-03-26.
 Fresh preferences expose 14 metadata tools. Enabling every permission exposes
 102 tools covering terminal input and output, prompts and history, files, notes,
 workspace layouts, SD Editor buffers, plugins, Telegram, peers, optional
-**Use Code Graph** tools, and desktop administration. Discovery works offline.
-For the built-in Rust Code Graph MCP server, setup tutorial, and security model,
-see **[Code Graph MCP & Live Token Savings](CODE_GRAPH.md)**. Desktop operations
+**Use Super Desktop Code MCP** tools, and desktop administration. Discovery works offline.
+For the built-in Rust Super Desktop Code MCP server (`super-desktop-code`), setup tutorial, and security model,
+see **[Super Desktop Code MCP & Live Token Savings](CODE_GRAPH.md)**. Desktop operations
 check the local daemon's capabilities. Application start and restart are explicit
 actions. See [the MCP tool reference](../CLI.md#local-mcp-tools).
 

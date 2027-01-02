@@ -1,9 +1,9 @@
 # SUPER DESKTOP contributor instructions
 
-<!-- super-desktop-code-graph:start -->
-## Codebase Navigation (SUPER DESKTOP Code Graph MCP)
+<!-- super-desktop-code-mcp:start -->
+## Codebase Navigation (Super Desktop Code MCP)
 
-When `code-graph` MCP is enabled in this terminal, query it **before** calling `read_file`, `grep`, or `rg` on source files (if it reports disabled or not enabled for this terminal, skip it and use normal tools without retrying or running the CLI fallback). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
+When `super-desktop-code` MCP is enabled in this terminal, query it **before** calling `read_file`, `grep`, or `rg` on source files (if it reports disabled or not enabled for this terminal, skip it and use normal tools without retrying or running the CLI fallback). Replace `rg`/`grep` with `code_search` (grouped by enclosing symbol) and replace full-file `read_file` with `code_outline` + batched `code_slice`. This repository's index is strictly isolated in `.codegraphtool/index.sqlite`. Call these exact signatures directly (no need to read schema JSON files first):
 - `code_explore`: `{"query": "<keywords/symbol/path/route>", "mode": "outline|full", "budget_lines": 160, "max_tokens": 2500}`
 - `code_search`: `{"pattern": "<regex|literal>", "path": "<subdir/>", "expand": false, "max_tokens": 2500}`
 - `code_slice`: `{"targets": ["Type::method", "file:L1-L40"], "max_lines": 220, "max_tokens": 2500}`
@@ -11,8 +11,8 @@ When `code-graph` MCP is enabled in this terminal, query it **before** calling `
 - `code_impact`: `{"symbol": "<symbol|file|/api/v1/...>", "depth": 2}`
 - `code_trace`: `{"source": "<from>", "target": "<to>", "max_hops": 5}`
 - `code_diff_context`: `{"base": "HEAD", "staged": false, "max_tokens": 2500}`
-- CLI fallback (only when enabled): `super-desktop code-graph explore "<query>"`
-<!-- super-desktop-code-graph:end -->
+- CLI fallback (only when enabled): `super-desktop code-mcp explore "<query>"`
+<!-- super-desktop-code-mcp:end -->
 
 When a change in this repository adds, changes, or removes a feature exposed to
 the Android companion, update the maintained Android feature inventory in the
@@ -256,7 +256,7 @@ rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
 ### Crate & process boundaries
 
 - **`src/lib.rs` (GTK-free core, compiles with `--no-default-features`)**:
-  Structured CLI (`cli*`), native Code Graph engine & MCP server (`code_graph`),
+  Structured CLI (`cli*`), Super Desktop Code MCP engine & server (`code_graph`),
   local control wire protocol (`control`,
   `control_journal`, `control_output`), MCP (`mcp.rs` loaded via `cli.rs`,
   `mcp_operations`, `mcp_client_tools`, `mcp_settings`), shared `platform::*`
@@ -292,7 +292,7 @@ rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
 | **New plugin `sd.call` method** | `src/plugin_ui/api.rs` (`call`/`call_async` + `SUPPORTED_METHODS`), `src/window/plugin_hooks.rs` if overlay state is needed, `skills/super-desktop-plugin/SKILL.md` + examples | Plugin API 1 is additive only; run `cargo test plugins_`. |
 | **Private files / secrets** | `super_desktop::platform::fs` (`ensure_private_dir`, `verify_private_dir`, `atomic_write_private`, `read_private_bounded`, `constant_time_eq`) | Never write private state with plain `std::fs::write` or fall back to world-writable `/tmp`. |
 
-### Auto-configured harness hooks & Code Graph MCP
+### Auto-configured harness hooks & Super Desktop Code MCP
 
 - **Daemon startup & launch-time hook setup**: `ensure_harness_integrations()` in
   `src/main.rs` (background thread) and `harness_metadata::prepare()`
@@ -305,13 +305,15 @@ rule covers scripts: `tests/two_pc_matrix.py` runs its GUI phase on Broadway.
     `~/.hermes/plugins/super-desktop/`.
   - **Claude Code / OpenCode / Pi**: wired per launch via `--settings`,
     `OPENCODE_CONFIG_CONTENT`, and `--extension` (no global hook file edits).
-- **Native Rust Code Graph MCP (`src/code_graph/`)**: when enabled in
-  **Settings → Code Graph**, daemon startup and toggling the master switch ON
-  automatically wire `super-desktop-client code-graph serve` into installed
-  harnesses (Antigravity, OpenCode, Claude Code, Codex). Each launched tmux
-  session exports `SD_CODE_GRAPH_SESSION`, `SD_CODE_GRAPH_WORKSPACE`, and
-  `SD_CODE_GRAPH_HARNESS`; terminals opt in individually (or via per-project
-  Auto-ON) with live Green/Yellow/Red badge states and token-savings tracking.
+- **Super Desktop Code MCP (`src/code_graph/`, MCP key `super-desktop-code`)**:
+  when enabled in **Settings → Super Desktop Code MCP**, daemon startup and
+  toggling the master switch ON automatically wire
+  `super-desktop-client code-mcp serve` (`super-desktop-code`, migrating legacy
+  `code-graph` entries) into installed harnesses (Antigravity, OpenCode, Claude
+  Code, Codex). Each launched tmux session exports `SD_CODE_GRAPH_SESSION`,
+  `SD_CODE_GRAPH_WORKSPACE`, and `SD_CODE_GRAPH_HARNESS`; terminals opt in
+  individually (or via per-project Auto-ON) with live Green/Yellow/Red badge
+  states and token-savings tracking.
 
 ### Runtime pitfalls & verification commands
 

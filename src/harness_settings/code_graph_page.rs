@@ -67,20 +67,20 @@ pub(in crate::harness_settings) fn build(
     let root = settings_page_root();
 
     // Section 1: Master Switch + Totals + Harness Wiring
-    let (_, body) = section_card(&root, "", "Code Graph MCP");
+    let (_, body) = section_card(&root, "", "Super Desktop Code MCP");
     body.append(&hint(
-        "Native Rust SQLite FTS5 code graph built into SUPER DESKTOP. Gives coding agents exact symbol slices, call/scene impact, and cross-file traces to cut token usage.",
+        "Native Rust SQLite FTS5 code graph MCP built into SUPER DESKTOP (`super-desktop-code`). Gives coding agents exact symbol slices, call/scene impact, and cross-file traces to cut token usage.",
     ));
 
     let master_row = Box::new(Orientation::Horizontal, 12);
     let master_words = Box::new(Orientation::Vertical, 3);
     master_words.set_hexpand(true);
-    let master_title = Label::new(Some("Enable Code Graph MCP"));
+    let master_title = Label::new(Some("Enable Super Desktop Code MCP"));
     master_title.add_css_class("settings-entry-title");
     master_title.set_xalign(0.0);
     master_words.append(&master_title);
     let master_desc = Label::new(Some(
-        "Turn the whole Code Graph feature on or off. Individual terminals must still opt in (or enable Auto-ON per project below).",
+        "Turn Super Desktop Code MCP on or off globally. Individual terminals must still opt in (or enable Auto-ON per project below).",
     ));
     master_desc.add_css_class("settings-entry-summary");
     master_desc.set_xalign(0.0);
@@ -130,7 +130,7 @@ pub(in crate::harness_settings) fn build(
     // Section 2: Opened harnesses (live Green/Yellow/Red state + per-terminal opt-in)
     let (_, open_body) = section_card(&root, "", "Opened harnesses");
     open_body.append(&hint(
-        "Each open terminal shows its harness icon and Code Graph state: Green (active), Yellow (enabled, idle), Red (disabled / not opted in).",
+        "Each open terminal shows its harness icon and Super Desktop Code MCP state: Green (active), Yellow (enabled, idle), Red (disabled / not opted in).",
     ));
     let open_list = Box::new(Orientation::Vertical, 6);
     open_body.append(&open_list);
@@ -138,7 +138,7 @@ pub(in crate::harness_settings) fn build(
     // Section 3: Projects Auto-ON & token savings table
     let (_, proj_body) = section_card(&root, "", "Projects Auto-ON & token savings");
     proj_body.append(&hint(
-        "Projects listed from your SUPER DESKTOP directories history. Toggle Auto-ON to opt new terminals in that project into Code Graph MCP automatically.",
+        "Projects listed from your SUPER DESKTOP directories history. Toggle Auto-ON to opt new terminals in that project into Super Desktop Code MCP automatically.",
     ));
     let proj_list = Box::new(Orientation::Vertical, 6);
     proj_body.append(&proj_list);
@@ -207,7 +207,7 @@ pub(in crate::harness_settings) fn build(
             }
             let st_snap = state.borrow().clone();
             if !cfg.enabled {
-                open_list.append(&hint("Code Graph MCP is turned OFF above."));
+                open_list.append(&hint("Super Desktop Code MCP is turned OFF above."));
             } else if st_snap.terminals.is_empty() {
                 open_list.append(&hint("No harness terminals are open right now."));
             } else {
@@ -366,12 +366,12 @@ pub(in crate::harness_settings) fn build(
                         let results = cg_settings::wire_harnesses(&exe);
                         let ok_n = results.iter().filter(|r| r.ok).count();
                         wire_status.set_text(&format!(
-                            "Code Graph MCP is ON (wired {ok_n}/{} installed harnesses).",
+                            "Super Desktop Code MCP is ON (wired {ok_n}/{} installed harnesses).",
                             results.len()
                         ));
                     } else {
                         cg_settings::remove_global_rules();
-                        wire_status.set_text("Code Graph MCP is OFF.");
+                        wire_status.set_text("Super Desktop Code MCP is OFF.");
                     }
                     refresh();
                 }
@@ -388,7 +388,7 @@ pub(in crate::harness_settings) fn build(
             let results = cg_settings::wire_harnesses(&exe);
             let ok_n = results.iter().filter(|r| r.ok).count();
             wire_status.set_text(&format!(
-                "Wired {ok_n}/{} harnesses to {} code-graph serve.",
+                "Wired {ok_n}/{} harnesses to {} code-mcp serve.",
                 results.len(),
                 exe.display()
             ));
@@ -401,7 +401,7 @@ pub(in crate::harness_settings) fn build(
         move |btn| {
             let exe = cg_settings::executable();
             btn.clipboard().set_text(&cg_settings::connection_config(&exe));
-            wire_status.set_text("Copied Code Graph MCP config to clipboard.");
+            wire_status.set_text("Copied Super Desktop Code MCP config to clipboard.");
         }
     });
 

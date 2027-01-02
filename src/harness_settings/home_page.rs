@@ -134,10 +134,10 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
     let (btn_ai_agents, _) = settings_entry(
         "◈",
         "AI & Agents",
-        "Harness launchers, Local AI monitor, Code Graph, MCP access and plugins.",
+        "Harness launchers, Local AI monitor, Super Desktop Code MCP, MCP access and plugins.",
         "settings-ai-agents-entry",
     );
-    btn_ai_agents.set_tooltip_text(Some("Manage coding agents, Local AI, Code Graph, MCP and plugins"));
+    btn_ai_agents.set_tooltip_text(Some("Manage coding agents, Local AI, Super Desktop Code MCP, MCP and plugins"));
     root.append(&btn_ai_agents);
 
     let (btn_connections, connections_trailing) = settings_entry(
@@ -310,8 +310,8 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
 
     let (btn_code_graph, cg_trailing) = settings_entry(
         "◈",
-        "Code Graph",
-        "Native Rust MCP code graph, per-project Auto-ON, and token savings.",
+        "Super Desktop Code MCP",
+        "Native Rust code graph MCP, per-project Auto-ON, and token savings.",
         "settings-code-graph-entry",
     );
     let cg_chip = chip(&crate::harness_settings::code_graph_page::home_status_summary());

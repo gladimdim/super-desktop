@@ -265,7 +265,7 @@ pub fn handle_tool_call_with_cache(
     let cfg = settings::load().unwrap_or_default();
     if !cfg.enabled {
         return tool_text(
-            "Code Graph MCP is disabled in SUPER DESKTOP Settings → Code Graph. Turn it ON to enable code graph queries.".into(),
+            "Super Desktop Code MCP is disabled in SUPER DESKTOP Settings → Super Desktop Code MCP. Turn it ON to enable code graph queries.".into(),
             true,
         );
     }
@@ -282,7 +282,7 @@ pub fn handle_tool_call_with_cache(
 
     if !default_session.is_empty() && !telemetry::is_session_opted_in(default_session, &ws_str, &cfg) {
         return tool_text(
-            "Code Graph MCP is not enabled for this terminal window. Click the Code Graph badge (red dot) in the terminal card header or toggle it in Settings → Code Graph to opt in.".into(),
+            "Super Desktop Code MCP is not enabled for this terminal window. Click the Super Desktop Code MCP badge (red dot) in the terminal card header or toggle it in Settings → Super Desktop Code MCP to opt in.".into(),
             true,
         );
     }
@@ -507,7 +507,7 @@ pub fn run_stdio(
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": { "listChanged": true } },
-                        "serverInfo": { "name": "super-desktop-code-graph", "version": env!("CARGO_PKG_VERSION") }
+                        "serverInfo": { "name": "super-desktop-code", "version": env!("CARGO_PKG_VERSION") }
                     }
                 })
             }
@@ -638,7 +638,7 @@ pub fn serve(session_override: Option<String>, workspace_override: Option<String
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": { "listChanged": true } },
-                        "serverInfo": { "name": "super-desktop-code-graph", "version": env!("CARGO_PKG_VERSION") }
+                        "serverInfo": { "name": "super-desktop-code", "version": env!("CARGO_PKG_VERSION") }
                     }
                 })
             }

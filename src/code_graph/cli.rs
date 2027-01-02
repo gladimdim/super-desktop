@@ -1,4 +1,4 @@
-//! CLI entry point for `super-desktop code-graph ...`.
+//! CLI entry point for `super-desktop code-mcp ...` (alias: `code-graph`).
 use super::mcp;
 use super::queries::{
     query_diff_context, query_explore_with, query_impact, query_outline, query_search,
@@ -13,20 +13,20 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: super-desktop code-graph <command> [options]
+const USAGE: &str = "usage: super-desktop code-mcp <command> [options]   (alias: code-graph)
 
   serve [--session ID] [--workspace PATH]
-                                      run the standalone Code Graph MCP stdio server
+                                      run the standalone Super Desktop Code MCP stdio server
   status [--workspace PATH] [--rebuild] [--json]
                                       inspect index status, sync counts and languages
-  config [--json]                     show Code Graph settings, harness wiring and MCP config
+  config [--json]                     show Super Desktop Code MCP settings, harness wiring and MCP config
   stats [--days N|all] [--json]       show daily savings history, API value estimates, projects and sessions
   sessions [--json]                   list tracked harness sessions and badge colors
-  enable [--wire] [--json]            enable Code Graph MCP globally (optionally wire harnesses)
-  disable [--json]                    disable Code Graph MCP globally
-  wire [--json]                       wire Code Graph MCP into installed harnesses
+  enable [--wire] [--json]            enable Super Desktop Code MCP globally (optionally wire harnesses)
+  disable [--json]                    disable Super Desktop Code MCP globally
+  wire [--json]                       wire Super Desktop Code MCP into installed harnesses
   init-project [PATH] [--workspace PATH] [--json]
-                                      inject Code Graph MCP instructions into a project
+                                      inject Super Desktop Code MCP instructions into a project
   project-auto PATH on|off [--json]   toggle per-project Auto-ON
   session-opt-in SESSION on|off [--workspace PATH] [--harness NAME] [--json]
                                       toggle per-session opt-in override
@@ -57,7 +57,7 @@ fn command_help(command: &str) -> Option<String> {
     let rest: Vec<&str> = lines.take_while(|l| l.starts_with("     ")).collect();
     Some(
         format!(
-            "usage: super-desktop code-graph {}\n{}",
+            "usage: super-desktop code-mcp {}\n{}",
             first.trim_start(),
             rest.join("\n")
         )
@@ -350,7 +350,7 @@ pub fn run(args: &[String]) -> i32 {
     if matches!(sub, "help" | "--help" | "-h") {
         if let Some(topic) = rest.first() {
             if let Some(help) = command_help(topic) {
-                println!("{help}\n\nAll commands: super-desktop code-graph help");
+                println!("{help}\n\nAll commands: super-desktop code-mcp help");
                 return 0;
             }
         }
@@ -361,7 +361,7 @@ pub fn run(args: &[String]) -> i32 {
     if rest.iter().any(|a| a == "--help" || a == "-h") {
         let lookup = if sub == "graph" { "status" } else { sub };
         match command_help(lookup) {
-            Some(help) => println!("{help}\n\nAll commands: super-desktop code-graph help"),
+            Some(help) => println!("{help}\n\nAll commands: super-desktop code-mcp help"),
             None => println!("{USAGE}"),
         }
         return 0;
@@ -1024,7 +1024,7 @@ pub fn run(args: &[String]) -> i32 {
                     None => "all time".to_string(),
                 };
                 println!(
-                    "Code Graph Totals ({win_label}): {} queries, ~{} tokens saved ({}% reduction, {:.1}× less context, ~{:.1}× 200k windows, ~{} est. API value{lat_str})",
+                    "Super Desktop Code MCP Totals ({win_label}): {} queries, ~{} tokens saved ({}% reduction, {:.1}× less context, ~{:.1}× 200k windows, ~{} est. API value{lat_str})",
                     tot_q,
                     telemetry::format_tokens(tot_saved),
                     total_pct,
