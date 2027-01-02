@@ -257,6 +257,75 @@ fn tokens_saved_from_bytes(returned_bytes: usize, avoided_bytes: usize) -> u64 {
     ((avoided_bytes / 4) as u64).saturating_sub((returned_bytes / 4) as u64)
 }
 
+fn rollup_json(r: &telemetry::WindowRollup) -> Value {
+    json!({
+        "queries": r.queries,
+        "errors": r.errors,
+        "tokensSaved": r.tokens_saved,
+        "returnedTokens": r.returned_tokens,
+        "avoidedTokens": r.avoided_tokens,
+        "reductionPct": r.reduction_pct,
+        "estUsdSaved": r.est_usd_saved,
+        "compressionRatio": r.compression_ratio,
+        "contextWindowsSaved": r.context_windows_saved,
+        "avgLatencyMs": r.avg_latency_ms,
+        "maxLatencyMs": r.max_latency_ms,
+        "fastQueries": r.fast_queries,
+        "fastPct": r.fast_pct,
+        "cacheHits": r.cache_hits,
+        "activeDays": r.active_days
+    })
+}
+
+fn peak_day_json(p: &Option<telemetry::PeakDayInfo>) -> Value {
+    match p {
+        Some(pk) => json!({
+            "day": pk.day,
+            "shortDay": pk.short_day,
+            "queries": pk.queries,
+            "tokensSaved": pk.tokens_saved,
+            "estUsdSaved": pk.est_usd_saved
+        }),
+        None => Value::Null,
+    }
+}
+
+fn repo_graph_json(info: Option<&telemetry::RepoGraphInfo>) -> Value {
+    match info {
+        Some(g) => json!({
+            "autoEnabled": g.auto_enabled,
+            "indexed": g.indexed,
+            "files": g.files,
+            "lines": g.lines,
+            "sourceBytes": g.source_bytes,
+            "symbols": g.symbols,
+            "edges": g.edges,
+            "indexDbBytes": g.index_db_bytes,
+            "topExtensions": g.top_extensions.iter().take(6).map(|e| json!({
+                "ext": e.ext,
+                "files": e.files,
+                "lines": e.lines
+            })).collect::<Vec<_>>(),
+            "topSymbolKinds": g.top_symbol_kinds.iter().take(6).map(|k| json!({
+                "kind": k.kind,
+                "count": k.count
+            })).collect::<Vec<_>>()
+        }),
+        None => json!({
+            "autoEnabled": false,
+            "indexed": false,
+            "files": 0,
+            "lines": 0,
+            "sourceBytes": 0,
+            "symbols": 0,
+            "edges": 0,
+            "indexDbBytes": 0,
+            "topExtensions": [],
+            "topSymbolKinds": []
+        }),
+    }
+}
+
 fn session_json(s: &telemetry::SessionStats, global_enabled: bool) -> Value {
     json!({
         "sessionId": s.session_id,
@@ -650,6 +719,7 @@ pub fn run(args: &[String]) -> i32 {
             };
             let window_days = explicit_days.unwrap_or(Some(30));
             let snap = telemetry::analytics_snapshot(&cfg, window_days);
+            let ext = telemetry::extended_analytics(&cfg, window_days);
             let sessions = telemetry::all_sessions();
 
             // When --days is omitted, keep legacy all-time totals/projects for backward compatibility.
@@ -694,6 +764,9 @@ pub fn run(args: &[String]) -> i32 {
                 projects
                     .iter()
                     .map(|(dir, st)| {
+                        let canon = settings::canonical_dir(dir);
+                        let ginfo = ext.graph_inventory.by_repo.get(&canon);
+                        let pextra = ext.project_extras.get(dir.as_str()).or_else(|| ext.project_extras.get(&canon));
                         json!({
                             "projectDir": dir,
                             "queries": st.queries,
@@ -702,7 +775,10 @@ pub fn run(args: &[String]) -> i32 {
                             "avoidedTokens": st.avoided_tokens,
                             "reductionPct": telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens),
                             "estUsdSaved": period_usd.get(dir.as_str()).copied().unwrap_or(0.0),
-                            "lastQueryAt": st.last_query_at
+                            "lastQueryAt": st.last_query_at,
+                            "avgLatencyMs": pextra.and_then(|e| e.avg_latency_ms()),
+                            "cacheHits": pextra.map(|e| e.cache_hits).unwrap_or(0),
+                            "graph": repo_graph_json(ginfo)
                         })
                     })
                     .collect()
@@ -710,6 +786,12 @@ pub fn run(args: &[String]) -> i32 {
                 snap.by_project
                     .iter()
                     .map(|st| {
+                        let canon = settings::canonical_dir(&st.project_dir);
+                        let ginfo = ext.graph_inventory.by_repo.get(&canon);
+                        let pextra = ext
+                            .project_extras
+                            .get(st.project_dir.as_str())
+                            .or_else(|| ext.project_extras.get(&canon));
                         json!({
                             "projectDir": st.project_dir,
                             "queries": st.queries,
@@ -719,7 +801,10 @@ pub fn run(args: &[String]) -> i32 {
                             "avoidedTokens": st.avoided_tokens,
                             "reductionPct": telemetry::reduction_pct(st.tokens_saved, st.avoided_tokens),
                             "estUsdSaved": st.est_usd_saved,
-                            "lastDay": st.last_day
+                            "lastDay": st.last_day,
+                            "avgLatencyMs": pextra.and_then(|e| e.avg_latency_ms()),
+                            "cacheHits": pextra.map(|e| e.cache_hits).unwrap_or(0),
+                            "graph": repo_graph_json(ginfo)
                         })
                     })
                     .collect()
@@ -730,22 +815,34 @@ pub fn run(args: &[String]) -> i32 {
                     .daily
                     .iter()
                     .map(|d| {
+                        let dex = ext.daily_extras.get(&d.day);
                         json!({
                             "day": d.day,
+                            "shortDay": telemetry::format_short_day(&d.day),
                             "queries": d.queries,
                             "errors": d.errors,
                             "tokensSaved": d.tokens_saved,
                             "returnedTokens": d.returned_tokens,
                             "avoidedTokens": d.avoided_tokens,
+                            "reductionPct": telemetry::reduction_pct(d.tokens_saved, d.avoided_tokens),
                             "estUsdSaved": d.est_usd_saved,
+                            "avgLatencyMs": dex.and_then(|e| e.avg_latency_ms()),
+                            "maxLatencyMs": dex.map(|e| e.max_latency_ms).unwrap_or(0),
+                            "fastQueries": dex.map(|e| e.fast_queries).unwrap_or(0),
+                            "cacheHits": dex.map(|e| e.cache_hits).unwrap_or(0),
                             "byHarness": d.by_harness
                         })
                     })
                     .collect();
+                let win_saved_denom = snap.total_tokens_saved.max(1);
                 let harness_json: Vec<Value> = snap
                     .by_harness
                     .iter()
                     .map(|h| {
+                        let hex = ext.harness_extras.get(&h.harness);
+                        let fast_q = hex.map(|e| e.fast_queries).unwrap_or(0);
+                        let fast_pct = (fast_q * 100).checked_div(h.queries).map(|p| p.min(100)).unwrap_or(0);
+                        let share_pct = ((h.tokens_saved * 100) / win_saved_denom).min(100);
                         json!({
                             "harness": h.harness,
                             "queries": h.queries,
@@ -754,9 +851,14 @@ pub fn run(args: &[String]) -> i32 {
                             "returnedTokens": h.returned_tokens,
                             "avoidedTokens": h.avoided_tokens,
                             "reductionPct": telemetry::reduction_pct(h.tokens_saved, h.avoided_tokens),
+                            "sharePct": share_pct,
                             "rateUsdPerMillion": h.rate_usd_per_1m,
                             "estUsdSaved": h.est_usd_saved,
-                            "avgLatencyMs": h.avg_latency_ms()
+                            "avgLatencyMs": h.avg_latency_ms(),
+                            "maxLatencyMs": hex.map(|e| e.max_latency_ms).unwrap_or(0),
+                            "fastQueries": fast_q,
+                            "fastPct": fast_pct,
+                            "cacheHits": hex.map(|e| e.cache_hits).unwrap_or(0)
                         })
                     })
                     .collect();
@@ -764,6 +866,10 @@ pub fn run(args: &[String]) -> i32 {
                     .by_tool
                     .iter()
                     .map(|t| {
+                        let tex = ext.tool_extras.get(&t.tool_name);
+                        let fast_q = tex.map(|e| e.fast_queries).unwrap_or(0);
+                        let fast_pct = (fast_q * 100).checked_div(t.queries).map(|p| p.min(100)).unwrap_or(0);
+                        let share_pct = ((t.tokens_saved * 100) / win_saved_denom).min(100);
                         json!({
                             "tool": t.tool_name,
                             "queries": t.queries,
@@ -772,15 +878,89 @@ pub fn run(args: &[String]) -> i32 {
                             "returnedTokens": t.returned_tokens,
                             "avoidedTokens": t.avoided_tokens,
                             "reductionPct": telemetry::reduction_pct(t.tokens_saved, t.avoided_tokens),
-                            "avgLatencyMs": t.avg_latency_ms()
+                            "sharePct": share_pct,
+                            "avgLatencyMs": t.avg_latency_ms(),
+                            "maxLatencyMs": tex.map(|e| e.max_latency_ms).unwrap_or(0),
+                            "fastQueries": fast_q,
+                            "fastPct": fast_pct,
+                            "cacheHits": tex.map(|e| e.cache_hits).unwrap_or(0)
                         })
                     })
                     .collect();
                 let sess_json: Vec<Value> =
                     sessions.iter().map(|s| session_json(s, cfg.enabled)).collect();
+                let (mut green_n, mut yellow_n, mut red_n, mut opted_in_n) = (0usize, 0usize, 0usize, 0usize);
+                for s in &sessions {
+                    if s.opted_in {
+                        opted_in_n += 1;
+                    }
+                    match s.color(cfg.enabled) {
+                        telemetry::BadgeColor::Green => green_n += 1,
+                        telemetry::BadgeColor::Yellow => yellow_n += 1,
+                        telemetry::BadgeColor::Red => red_n += 1,
+                    }
+                }
+                let hourly_json: Vec<Value> = ext
+                    .hourly
+                    .iter()
+                    .map(|hb| {
+                        json!({
+                            "hour": hb.hour,
+                            "queries": hb.queries,
+                            "errors": hb.errors,
+                            "tokensSaved": hb.tokens_saved,
+                            "todayQueries": hb.today_queries,
+                            "todayTokensSaved": hb.today_tokens_saved
+                        })
+                    })
+                    .collect();
+                let prev_json = match &ext.prev_period {
+                    Some(p) => json!({
+                        "queries": p.prev_queries,
+                        "tokensSaved": p.prev_tokens_saved,
+                        "estUsdSaved": p.prev_est_usd_saved,
+                        "tokensDeltaPct": p.tokens_delta_pct,
+                        "queriesDeltaPct": p.queries_delta_pct
+                    }),
+                    None => Value::Null,
+                };
+                let wire_summary: Vec<Value> = settings::detect_harness_wiring(&settings::executable())
+                    .into_iter()
+                    .map(|w| {
+                        json!({
+                            "id": w.id,
+                            "label": w.label,
+                            "installed": w.config_exists,
+                            "wired": w.wired_to_sd || w.wired_other,
+                            "wiredToSuperDesktop": w.wired_to_sd
+                        })
+                    })
+                    .collect();
+                let ginv = &ext.graph_inventory;
+                let graph_inv_json = json!({
+                    "trackedRepos": ginv.tracked_repos,
+                    "indexedRepos": ginv.indexed_repos,
+                    "autoEnabledRepos": ginv.auto_enabled_repos,
+                    "totalFiles": ginv.total_files,
+                    "totalLines": ginv.total_lines,
+                    "totalSourceBytes": ginv.total_source_bytes,
+                    "totalSymbols": ginv.total_symbols,
+                    "totalEdges": ginv.total_edges,
+                    "totalIndexBytes": ginv.total_index_bytes,
+                    "byExtension": ginv.by_extension.iter().map(|e| json!({
+                        "ext": e.ext,
+                        "files": e.files,
+                        "lines": e.lines
+                    })).collect::<Vec<_>>(),
+                    "bySymbolKind": ginv.by_symbol_kind.iter().map(|k| json!({
+                        "kind": k.kind,
+                        "count": k.count
+                    })).collect::<Vec<_>>()
+                });
                 print_json(&json!({
                     "ok": true,
                     "enabled": cfg.enabled,
+                    "todayDay": telemetry::today_local_day(),
                     "windowDays": window_days,
                     "totals": {
                         "queries": tot_q,
@@ -793,13 +973,45 @@ pub fn run(args: &[String]) -> i32 {
                         "contextWindowsSaved": ctx_win,
                         "compressionRatio": ratio,
                         "avgLatencyMs": snap.avg_latency_ms,
+                        "maxLatencyMs": ext.window.max_latency_ms,
+                        "fastQueries": ext.window.fast_queries,
+                        "fastPct": ext.window.fast_pct,
+                        "cacheHits": ext.window.cache_hits,
                         "activeDays": snap.active_days,
                         "lastQueryAt": tot_last
                     },
+                    "today": rollup_json(&ext.windows.today),
+                    "windows": {
+                        "today": rollup_json(&ext.windows.today),
+                        "days7": rollup_json(&ext.windows.days_7),
+                        "days30": rollup_json(&ext.windows.days_30),
+                        "allTime": rollup_json(&ext.windows.all_time)
+                    },
+                    "prevPeriod": prev_json,
+                    "peakDay": peak_day_json(&ext.window_peak),
+                    "allTimePeakDay": peak_day_json(&ext.all_time_peak),
+                    "streaks": {
+                        "currentDays": ext.streaks.current_days,
+                        "longestDays": ext.streaks.longest_days,
+                        "totalActiveDays": ext.streaks.total_active_days,
+                        "activeToday": ext.streaks.active_today,
+                        "firstActiveDay": ext.streaks.first_active_day,
+                        "lastActiveDay": ext.streaks.last_active_day
+                    },
+                    "hourly": hourly_json,
                     "daily": daily_json,
                     "byHarness": harness_json,
                     "byTool": tool_json,
                     "projects": proj_json,
+                    "graphInventory": graph_inv_json,
+                    "harnessesWired": wire_summary,
+                    "sessionCounts": {
+                        "total": sessions.len(),
+                        "optedIn": opted_in_n,
+                        "green": green_n,
+                        "yellow": yellow_n,
+                        "red": red_n
+                    },
                     "sessions": sess_json
                 }));
             } else {
@@ -1035,7 +1247,7 @@ pub fn run(args: &[String]) -> i32 {
             let started = std::time::Instant::now();
             match query_explore_with(&q, &opts, ws.as_deref(), None) {
                 Ok(r) => {
-                    telemetry::record_query_detailed(
+                    telemetry::record_query_with_meta(
                         session,
                         "cli",
                         &ws_str,
@@ -1043,6 +1255,7 @@ pub fn run(args: &[String]) -> i32 {
                         r.returned_bytes,
                         r.avoided_bytes,
                         started.elapsed().as_millis() as u64,
+                        r.cache_hits,
                         None,
                     );
                     if f.json {
@@ -1119,7 +1332,7 @@ pub fn run(args: &[String]) -> i32 {
             let started = std::time::Instant::now();
             match query_search(&pattern, &opts, ws.as_deref(), None) {
                 Ok(r) => {
-                    telemetry::record_query_detailed(
+                    telemetry::record_query_with_meta(
                         session,
                         "cli",
                         &ws_str,
@@ -1127,6 +1340,7 @@ pub fn run(args: &[String]) -> i32 {
                         r.returned_bytes,
                         r.avoided_bytes,
                         started.elapsed().as_millis() as u64,
+                        r.cache_hits,
                         None,
                     );
                     if f.json {

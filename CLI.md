@@ -1476,7 +1476,7 @@ All read and management subcommands accept `--json` or `--format text|json`:
 | `code-graph serve [--session ID] [--workspace PATH]` | Run the standalone Code Graph MCP stdio server |
 | `code-graph status [--workspace PATH] [--rebuild]` | Inspect index status, sync counts, totals, repos and languages |
 | `code-graph config` | Show settings, harness wiring status and copyable MCP JSON |
-| `code-graph stats [--days N|all]` | Show daily savings history, harness API value estimates, tool stats, projects and sessions |
+| `code-graph stats [--days N\|all]` | Show daily and hourly savings history, window rollups, streaks, harness API value estimates, tool latency/cache stats, read-only index graph inventory, projects and sessions |
 | `code-graph sessions` | List tracked sessions with badge color (`green`/`yellow`/`red`) |
 | `code-graph enable [--wire]` | Enable Code Graph MCP globally (optionally wire harnesses) |
 | `code-graph disable` | Disable Code Graph MCP globally |

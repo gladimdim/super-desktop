@@ -317,6 +317,16 @@ pub fn local_day_from_epoch(epoch_secs: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+pub fn local_hour_from_epoch(epoch_secs: i64) -> u32 {
+    let t = epoch_secs as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ptr = unsafe { libc::localtime_r(&t, &mut tm) };
+    if ptr.is_null() {
+        return (epoch_secs.rem_euclid(86_400) / 3600) as u32;
+    }
+    tm.tm_hour.clamp(0, 23) as u32
+}
+
 pub fn today_local_day() -> String {
     local_day_from_epoch(now_epoch_secs())
 }
@@ -423,55 +433,180 @@ pub fn open_telemetry_at(path: &Path) -> rusqlite::Result<Connection> {
     let user_ver: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap_or(0);
-    if user_ver >= 1 {
+    if user_ver >= 3 {
         return Ok(conn);
     }
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+    if user_ver < 1 {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS sessions (
+                session_id TEXT PRIMARY KEY,
+                harness TEXT NOT NULL DEFAULT '',
+                project_dir TEXT NOT NULL DEFAULT '',
+                opted_in INTEGER NOT NULL DEFAULT 0,
+                queries INTEGER NOT NULL DEFAULT 0,
+                tokens_saved INTEGER NOT NULL DEFAULT 0,
+                returned_tokens INTEGER NOT NULL DEFAULT 0,
+                avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                last_query_at INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS project_totals (
+                project_dir TEXT PRIMARY KEY,
+                queries INTEGER NOT NULL DEFAULT 0,
+                tokens_saved INTEGER NOT NULL DEFAULT 0,
+                returned_tokens INTEGER NOT NULL DEFAULT 0,
+                avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                last_query_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS daily_stats (
+                day TEXT NOT NULL,
+                harness TEXT NOT NULL DEFAULT '',
+                project_dir TEXT NOT NULL DEFAULT '',
+                tool_name TEXT NOT NULL DEFAULT '',
+                queries INTEGER NOT NULL DEFAULT 0,
+                errors INTEGER NOT NULL DEFAULT 0,
+                tokens_saved INTEGER NOT NULL DEFAULT 0,
+                returned_tokens INTEGER NOT NULL DEFAULT 0,
+                avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                latency_ms_sum INTEGER NOT NULL DEFAULT 0,
+                latency_max_ms INTEGER NOT NULL DEFAULT 0,
+                fast_queries INTEGER NOT NULL DEFAULT 0,
+                cache_hits INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, harness, project_dir, tool_name)
+            );
+            CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats(day);
+            CREATE TABLE IF NOT EXISTS hourly_stats (
+                day TEXT NOT NULL,
+                hour INTEGER NOT NULL,
+                queries INTEGER NOT NULL DEFAULT 0,
+                errors INTEGER NOT NULL DEFAULT 0,
+                tokens_saved INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, hour)
+            );
+            CREATE INDEX IF NOT EXISTS idx_hourly_stats_day ON hourly_stats(day);
+            CREATE TABLE IF NOT EXISTS telemetry_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );",
+        )?;
+        backfill_daily_stats_once(&conn)?;
+        backfill_hourly_stats_once(&conn)?;
+    } else {
+        if user_ver < 2 {
+            migrate_v1_to_v2(&conn)?;
+        }
+        backfill_hourly_stats_once(&conn)?;
+    }
+    let _ = conn.pragma_update(None, "user_version", 3);
+    Ok(conn)
+}
+
+fn migrate_v1_to_v2(conn: &Connection) -> rusqlite::Result<()> {
+    let mut existing_cols = std::collections::HashSet::new();
+    if let Ok(mut stmt) = conn.prepare("PRAGMA table_info(daily_stats)") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) {
+            existing_cols.extend(rows.flatten());
+        }
+    }
+    for (col, ddl) in [
+        ("latency_max_ms", "ALTER TABLE daily_stats ADD COLUMN latency_max_ms INTEGER NOT NULL DEFAULT 0"),
+        ("fast_queries", "ALTER TABLE daily_stats ADD COLUMN fast_queries INTEGER NOT NULL DEFAULT 0"),
+        ("cache_hits", "ALTER TABLE daily_stats ADD COLUMN cache_hits INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !existing_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
     conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS sessions (
-            session_id TEXT PRIMARY KEY,
-            harness TEXT NOT NULL DEFAULT '',
-            project_dir TEXT NOT NULL DEFAULT '',
-            opted_in INTEGER NOT NULL DEFAULT 0,
-            queries INTEGER NOT NULL DEFAULT 0,
-            tokens_saved INTEGER NOT NULL DEFAULT 0,
-            returned_tokens INTEGER NOT NULL DEFAULT 0,
-            avoided_tokens INTEGER NOT NULL DEFAULT 0,
-            last_query_at INTEGER NOT NULL DEFAULT 0,
-            last_error TEXT NOT NULL DEFAULT '',
-            updated_at INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS project_totals (
-            project_dir TEXT PRIMARY KEY,
-            queries INTEGER NOT NULL DEFAULT 0,
-            tokens_saved INTEGER NOT NULL DEFAULT 0,
-            returned_tokens INTEGER NOT NULL DEFAULT 0,
-            avoided_tokens INTEGER NOT NULL DEFAULT 0,
-            last_query_at INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS daily_stats (
+        "CREATE TABLE IF NOT EXISTS hourly_stats (
             day TEXT NOT NULL,
-            harness TEXT NOT NULL DEFAULT '',
-            project_dir TEXT NOT NULL DEFAULT '',
-            tool_name TEXT NOT NULL DEFAULT '',
+            hour INTEGER NOT NULL,
             queries INTEGER NOT NULL DEFAULT 0,
             errors INTEGER NOT NULL DEFAULT 0,
             tokens_saved INTEGER NOT NULL DEFAULT 0,
-            returned_tokens INTEGER NOT NULL DEFAULT 0,
-            avoided_tokens INTEGER NOT NULL DEFAULT 0,
-            latency_ms_sum INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (day, harness, project_dir, tool_name)
+            PRIMARY KEY (day, hour)
         );
-        CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats(day);
+        CREATE INDEX IF NOT EXISTS idx_hourly_stats_day ON hourly_stats(day);
         CREATE TABLE IF NOT EXISTS telemetry_meta (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );",
     )?;
-    backfill_daily_stats_once(&conn)?;
-    let _ = conn.pragma_update(None, "user_version", 1);
-    Ok(conn)
+    Ok(())
+}
+
+fn backfill_hourly_stats_once(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS hourly_stats (
+            day TEXT NOT NULL,
+            hour INTEGER NOT NULL,
+            queries INTEGER NOT NULL DEFAULT 0,
+            errors INTEGER NOT NULL DEFAULT 0,
+            tokens_saved INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, hour)
+        );
+        CREATE INDEX IF NOT EXISTS idx_hourly_stats_day ON hourly_stats(day);
+        CREATE TABLE IF NOT EXISTS telemetry_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );",
+    )?;
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM telemetry_meta WHERE key = 'hourly_backfilled_v1'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if done.is_some() {
+        return Ok(());
+    }
+    let existing: i64 = conn
+        .query_row("SELECT COUNT(*) FROM hourly_stats", [], |r| r.get(0))
+        .unwrap_or(0);
+    if existing == 0 {
+        let mut rows_buf = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT queries, tokens_saved, last_query_at, updated_at
+             FROM sessions
+             WHERE queries > 0 AND (last_query_at > 0 OR updated_at > 0)",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?.max(0),
+                    r.get::<_, i64>(1)?.max(0),
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            }) {
+                rows_buf.extend(rows.flatten());
+            }
+        }
+        for (q, saved, last_q, upd) in rows_buf {
+            let ts = if last_q > 0 { last_q } else { upd };
+            if ts <= 0 {
+                continue;
+            }
+            let day = local_day_from_epoch(ts);
+            let hour = local_hour_from_epoch(ts) as i64;
+            conn.execute(
+                "INSERT INTO hourly_stats(day, hour, queries, errors, tokens_saved)
+                 VALUES(?1, ?2, ?3, 0, ?4)
+                 ON CONFLICT(day, hour) DO UPDATE SET
+                     queries = hourly_stats.queries + excluded.queries,
+                     tokens_saved = hourly_stats.tokens_saved + excluded.tokens_saved",
+                params![day, hour, q, saved],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO telemetry_meta(key, value) VALUES('hourly_backfilled_v1', '1')",
+        [],
+    )?;
+    Ok(())
 }
 
 fn backfill_daily_stats_once(conn: &Connection) -> rusqlite::Result<()> {
@@ -699,7 +834,7 @@ pub fn is_session_opted_in(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn record_query_detailed_at(
+pub fn record_query_with_meta_at(
     path: &Path,
     session_id: &str,
     harness: &str,
@@ -708,6 +843,7 @@ pub fn record_query_detailed_at(
     returned_bytes: usize,
     avoided_bytes: usize,
     latency_ms: u64,
+    cache_hits: u64,
     error: Option<&str>,
     now_secs: i64,
 ) -> rusqlite::Result<()> {
@@ -728,6 +864,9 @@ pub fn record_query_detailed_at(
     };
     let ok_query = if error.is_none() { 1i64 } else { 0i64 };
     let err_inc = if error.is_some() { 1i64 } else { 0i64 };
+    let fast_inc = if error.is_none() && latency_ms < 50 { 1i64 } else { 0i64 };
+    let clamped_lat = latency_ms.min(i64::MAX as u64) as i64;
+    let clamped_hits = cache_hits.min(i64::MAX as u64) as i64;
 
     if !session_id.trim().is_empty() {
         conn.execute(
@@ -782,20 +921,25 @@ pub fn record_query_detailed_at(
     }
 
     let day = local_day_from_epoch(now);
+    let hour = local_hour_from_epoch(now) as i64;
     let h = canonical_harness(harness);
     let tool = tool_name.trim();
     conn.execute(
         "INSERT INTO daily_stats(
             day, harness, project_dir, tool_name,
-            queries, errors, tokens_saved, returned_tokens, avoided_tokens, latency_ms_sum
-        ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            queries, errors, tokens_saved, returned_tokens, avoided_tokens,
+            latency_ms_sum, latency_max_ms, fast_queries, cache_hits
+        ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
         ON CONFLICT(day, harness, project_dir, tool_name) DO UPDATE SET
             queries = daily_stats.queries + excluded.queries,
             errors = daily_stats.errors + excluded.errors,
             tokens_saved = daily_stats.tokens_saved + excluded.tokens_saved,
             returned_tokens = daily_stats.returned_tokens + excluded.returned_tokens,
             avoided_tokens = daily_stats.avoided_tokens + excluded.avoided_tokens,
-            latency_ms_sum = daily_stats.latency_ms_sum + excluded.latency_ms_sum",
+            latency_ms_sum = daily_stats.latency_ms_sum + excluded.latency_ms_sum,
+            latency_max_ms = MAX(daily_stats.latency_max_ms, excluded.latency_max_ms),
+            fast_queries = daily_stats.fast_queries + excluded.fast_queries,
+            cache_hits = daily_stats.cache_hits + excluded.cache_hits",
         params![
             day,
             h,
@@ -806,10 +950,80 @@ pub fn record_query_detailed_at(
             saved_tokens as i64,
             returned_tokens as i64,
             avoided_tokens as i64,
-            latency_ms.min(i64::MAX as u64) as i64
+            clamped_lat,
+            clamped_lat,
+            fast_inc,
+            clamped_hits
         ],
     )?;
+
+    conn.execute(
+        "INSERT INTO hourly_stats(day, hour, queries, errors, tokens_saved)
+         VALUES(?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(day, hour) DO UPDATE SET
+             queries = hourly_stats.queries + excluded.queries,
+             errors = hourly_stats.errors + excluded.errors,
+             tokens_saved = hourly_stats.tokens_saved + excluded.tokens_saved",
+        params![day, hour, ok_query, err_inc, saved_tokens as i64],
+    )?;
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn record_query_with_meta(
+    session_id: &str,
+    harness: &str,
+    project_dir: &str,
+    tool_name: &str,
+    returned_bytes: usize,
+    avoided_bytes: usize,
+    latency_ms: u64,
+    cache_hits: u64,
+    error: Option<&str>,
+) {
+    if let Ok(path) = telemetry_db_path() {
+        let _ = record_query_with_meta_at(
+            &path,
+            session_id,
+            harness,
+            project_dir,
+            tool_name,
+            returned_bytes,
+            avoided_bytes,
+            latency_ms,
+            cache_hits,
+            error,
+            now_epoch_secs(),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn record_query_detailed_at(
+    path: &Path,
+    session_id: &str,
+    harness: &str,
+    project_dir: &str,
+    tool_name: &str,
+    returned_bytes: usize,
+    avoided_bytes: usize,
+    latency_ms: u64,
+    error: Option<&str>,
+    now_secs: i64,
+) -> rusqlite::Result<()> {
+    record_query_with_meta_at(
+        path,
+        session_id,
+        harness,
+        project_dir,
+        tool_name,
+        returned_bytes,
+        avoided_bytes,
+        latency_ms,
+        0,
+        error,
+        now_secs,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1320,6 +1534,817 @@ pub fn analytics_snapshot(cfg: &CodeGraphSettings, days_window: Option<usize>) -
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowRollup {
+    pub queries: u64,
+    pub errors: u64,
+    pub tokens_saved: u64,
+    pub returned_tokens: u64,
+    pub avoided_tokens: u64,
+    pub reduction_pct: u64,
+    pub est_usd_saved: f64,
+    pub compression_ratio: f64,
+    pub context_windows_saved: f64,
+    pub avg_latency_ms: Option<f64>,
+    pub max_latency_ms: u64,
+    pub fast_queries: u64,
+    pub fast_pct: u64,
+    pub cache_hits: u64,
+    pub active_days: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowsComparison {
+    pub today: WindowRollup,
+    pub days_7: WindowRollup,
+    pub days_30: WindowRollup,
+    pub all_time: WindowRollup,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreakSummary {
+    pub current_days: usize,
+    pub longest_days: usize,
+    pub total_active_days: usize,
+    pub active_today: bool,
+    pub first_active_day: Option<String>,
+    pub last_active_day: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PeakDayInfo {
+    pub day: String,
+    pub short_day: String,
+    pub queries: u64,
+    pub tokens_saved: u64,
+    pub est_usd_saved: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PeriodComparison {
+    pub prev_queries: u64,
+    pub prev_tokens_saved: u64,
+    pub prev_est_usd_saved: f64,
+    pub tokens_delta_pct: Option<i64>,
+    pub queries_delta_pct: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HourlyBucket {
+    pub hour: u32,
+    pub queries: u64,
+    pub errors: u64,
+    pub tokens_saved: u64,
+    pub today_queries: u64,
+    pub today_tokens_saved: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RollupExtras {
+    pub latency_ms_sum: u64,
+    pub latency_calls: u64,
+    pub max_latency_ms: u64,
+    pub fast_queries: u64,
+    pub cache_hits: u64,
+}
+
+impl RollupExtras {
+    pub fn avg_latency_ms(&self) -> Option<f64> {
+        if self.latency_calls == 0 || self.latency_ms_sum == 0 {
+            None
+        } else {
+            Some(self.latency_ms_sum as f64 / self.latency_calls as f64)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExtensionCount {
+    pub ext: String,
+    pub files: u64,
+    pub lines: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SymbolKindCount {
+    pub kind: String,
+    pub count: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RepoGraphInfo {
+    pub project_dir: String,
+    pub git_root: String,
+    pub auto_enabled: bool,
+    pub indexed: bool,
+    pub files: u64,
+    pub lines: u64,
+    pub source_bytes: u64,
+    pub symbols: u64,
+    pub edges: u64,
+    pub index_db_bytes: u64,
+    pub top_extensions: Vec<ExtensionCount>,
+    pub top_symbol_kinds: Vec<SymbolKindCount>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GraphInventory {
+    pub tracked_repos: usize,
+    pub indexed_repos: usize,
+    pub auto_enabled_repos: usize,
+    pub total_files: u64,
+    pub total_lines: u64,
+    pub total_source_bytes: u64,
+    pub total_symbols: u64,
+    pub total_edges: u64,
+    pub total_index_bytes: u64,
+    pub by_extension: Vec<ExtensionCount>,
+    pub by_symbol_kind: Vec<SymbolKindCount>,
+    pub by_repo: BTreeMap<String, RepoGraphInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtendedAnalytics {
+    pub window: WindowRollup,
+    pub windows: WindowsComparison,
+    pub streaks: StreakSummary,
+    pub window_peak: Option<PeakDayInfo>,
+    pub all_time_peak: Option<PeakDayInfo>,
+    pub prev_period: Option<PeriodComparison>,
+    pub hourly: Vec<HourlyBucket>,
+    pub daily_extras: BTreeMap<String, RollupExtras>,
+    pub harness_extras: BTreeMap<String, RollupExtras>,
+    pub tool_extras: BTreeMap<String, RollupExtras>,
+    pub project_extras: BTreeMap<String, RollupExtras>,
+    pub graph_inventory: GraphInventory,
+}
+
+fn is_safe_tag(raw: &str, max_len: usize) -> bool {
+    let s = raw.trim();
+    !s.is_empty()
+        && s.len() <= max_len
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+' | b'.' | b'#')
+        })
+}
+
+fn delta_pct(curr: u64, prev: u64) -> Option<i64> {
+    if prev == 0 {
+        None
+    } else {
+        let diff = curr as i128 - prev as i128;
+        let pct = (diff * 100) / (prev as i128);
+        Some(pct.clamp(-9999, 99_999) as i64)
+    }
+}
+
+#[derive(Clone, Default)]
+struct RawRollup {
+    queries: u64,
+    errors: u64,
+    tokens_saved: u64,
+    returned_tokens: u64,
+    avoided_tokens: u64,
+    est_usd_saved: f64,
+    latency_ms_sum: u64,
+    latency_calls: u64,
+    max_latency_ms: u64,
+    fast_queries: u64,
+    cache_hits: u64,
+    active_days_set: std::collections::BTreeSet<String>,
+}
+
+impl RawRollup {
+    #[allow(clippy::too_many_arguments)]
+    fn add(
+        &mut self,
+        day: &str,
+        queries: u64,
+        errors: u64,
+        saved: u64,
+        ret: u64,
+        avoided: u64,
+        usd: f64,
+        lat_sum: u64,
+        lat_max: u64,
+        fast_q: u64,
+        hits: u64,
+    ) {
+        self.queries += queries;
+        self.errors += errors;
+        self.tokens_saved += saved;
+        self.returned_tokens += ret;
+        self.avoided_tokens += avoided;
+        self.est_usd_saved += usd;
+        if lat_sum > 0 {
+            self.latency_ms_sum += lat_sum;
+            self.latency_calls += queries + errors;
+        }
+        self.max_latency_ms = self.max_latency_ms.max(lat_max);
+        self.fast_queries += fast_q;
+        self.cache_hits += hits;
+        if queries > 0 || saved > 0 {
+            self.active_days_set.insert(day.to_string());
+        }
+    }
+
+    fn finish(&self) -> WindowRollup {
+        let avg_latency_ms = if self.latency_calls == 0 || self.latency_ms_sum == 0 {
+            None
+        } else {
+            Some(self.latency_ms_sum as f64 / self.latency_calls as f64)
+        };
+        let fast_pct = (self.fast_queries * 100)
+            .checked_div(self.queries)
+            .map(|p| p.min(100))
+            .unwrap_or(0);
+        WindowRollup {
+            queries: self.queries,
+            errors: self.errors,
+            tokens_saved: self.tokens_saved,
+            returned_tokens: self.returned_tokens,
+            avoided_tokens: self.avoided_tokens,
+            reduction_pct: reduction_pct(self.tokens_saved, self.avoided_tokens),
+            est_usd_saved: self.est_usd_saved,
+            compression_ratio: compression_ratio(self.avoided_tokens, self.returned_tokens),
+            context_windows_saved: context_windows_saved(self.tokens_saved),
+            avg_latency_ms,
+            max_latency_ms: self.max_latency_ms,
+            fast_queries: self.fast_queries,
+            fast_pct,
+            cache_hits: self.cache_hits,
+            active_days: self.active_days_set.len(),
+        }
+    }
+}
+
+/// Strictly read-only inspection of an existing `<git_root>/.codegraphtool/index.sqlite`.
+/// Never creates files or directories, rejects symlinks and foreign-UID files, and reads
+/// only structural numeric aggregates (files, lines, symbols, edges, extensions, kinds).
+pub fn inspect_repo_graph_readonly(project_dir: &str, auto_enabled: bool) -> RepoGraphInfo {
+    use std::os::unix::fs::MetadataExt;
+    let canon = canonical_dir(project_dir);
+    let p = Path::new(if canon.is_empty() { project_dir } else { &canon });
+    let git_root = if p.is_absolute() && p.is_dir() {
+        super::workspaces::find_git_root(p)
+    } else {
+        p.to_path_buf()
+    };
+    let mut info = RepoGraphInfo {
+        project_dir: if canon.is_empty() {
+            project_dir.to_string()
+        } else {
+            canon
+        },
+        git_root: git_root.to_string_lossy().into_owned(),
+        auto_enabled,
+        ..Default::default()
+    };
+    let cg_dir = git_root.join(".codegraphtool");
+    let db_path = cg_dir.join("index.sqlite");
+    let my_uid = unsafe { libc::getuid() };
+    let Ok(dir_meta) = fs::symlink_metadata(&cg_dir) else {
+        return info;
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() || dir_meta.uid() != my_uid {
+        return info;
+    }
+    let Ok(db_meta) = fs::symlink_metadata(&db_path) else {
+        return info;
+    };
+    if db_meta.file_type().is_symlink() || !db_meta.is_file() || db_meta.uid() != my_uid {
+        return info;
+    }
+    let mut db_bytes = db_meta.len();
+    let wal_path = cg_dir.join("index.sqlite-wal");
+    if let Ok(wal_meta) = fs::symlink_metadata(&wal_path) {
+        if !wal_meta.file_type().is_symlink() && wal_meta.is_file() && wal_meta.uid() == my_uid {
+            db_bytes = db_bytes.saturating_add(wal_meta.len());
+        }
+    }
+    let flags =
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let Ok(conn) = Connection::open_with_flags(&db_path, flags) else {
+        return info;
+    };
+    let _ = conn.busy_timeout(Duration::from_millis(200));
+
+    let Ok((files, lines, source_bytes)) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(line_count), 0), COALESCE(SUM(size), 0) FROM files",
+        [],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?.max(0) as u64,
+                r.get::<_, i64>(1)?.max(0) as u64,
+                r.get::<_, i64>(2)?.max(0) as u64,
+            ))
+        },
+    ) else {
+        return info;
+    };
+    let symbols: u64 = conn
+        .query_row("SELECT COUNT(*) FROM symbols", [], |r| r.get::<_, i64>(0))
+        .map(|v| v.max(0) as u64)
+        .unwrap_or(0);
+    let edges: u64 = conn
+        .query_row("SELECT COUNT(*) FROM edges", [], |r| r.get::<_, i64>(0))
+        .map(|v| v.max(0) as u64)
+        .unwrap_or(0);
+
+    let mut top_extensions = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT LOWER(TRIM(ext)), COUNT(*), COALESCE(SUM(line_count), 0)
+         FROM files
+         WHERE TRIM(ext) != ''
+         GROUP BY LOWER(TRIM(ext))
+         ORDER BY COALESCE(SUM(line_count), 0) DESC, COUNT(*) DESC
+         LIMIT 32",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?.max(0) as u64,
+                r.get::<_, i64>(2)?.max(0) as u64,
+            ))
+        }) {
+            for (ext, f_cnt, l_cnt) in rows.flatten() {
+                let clean = ext.trim_start_matches('.').to_string();
+                if is_safe_tag(&clean, 16) {
+                    top_extensions.push(ExtensionCount {
+                        ext: clean,
+                        files: f_cnt,
+                        lines: l_cnt,
+                    });
+                }
+            }
+        }
+    }
+
+    let mut top_symbol_kinds = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT LOWER(TRIM(kind)), COUNT(*)
+         FROM symbols
+         WHERE TRIM(kind) != ''
+         GROUP BY LOWER(TRIM(kind))
+         ORDER BY COUNT(*) DESC, LOWER(TRIM(kind)) ASC
+         LIMIT 24",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        }) {
+            for (kind, cnt) in rows.flatten() {
+                if is_safe_tag(&kind, 24) {
+                    top_symbol_kinds.push(SymbolKindCount { kind, count: cnt });
+                }
+            }
+        }
+    }
+
+    info.indexed = true;
+    info.files = files;
+    info.lines = lines;
+    info.source_bytes = source_bytes;
+    info.symbols = symbols;
+    info.edges = edges;
+    info.index_db_bytes = db_bytes;
+    info.top_extensions = top_extensions;
+    info.top_symbol_kinds = top_symbol_kinds;
+    info
+}
+
+pub fn build_graph_inventory(cfg: &CodeGraphSettings, extra_dirs: &[String]) -> GraphInventory {
+    let mut candidate_dirs = std::collections::BTreeSet::new();
+    let mut auto_on_count = 0usize;
+    for (dir, &enabled) in &cfg.auto_projects {
+        if enabled {
+            auto_on_count += 1;
+        }
+        let c = canonical_dir(dir);
+        if !c.is_empty() {
+            candidate_dirs.insert(c);
+        }
+    }
+    for dir in extra_dirs {
+        let c = canonical_dir(dir);
+        if !c.is_empty() {
+            candidate_dirs.insert(c);
+        }
+    }
+
+    let mut inv = GraphInventory {
+        tracked_repos: candidate_dirs.len(),
+        auto_enabled_repos: auto_on_count,
+        ..Default::default()
+    };
+    let mut seen_git_roots = std::collections::BTreeSet::new();
+    let mut ext_totals: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut kind_totals: BTreeMap<String, u64> = BTreeMap::new();
+
+    for dir in candidate_dirs {
+        let auto_on = cfg.is_project_auto_enabled(&dir);
+        let info = inspect_repo_graph_readonly(&dir, auto_on);
+        if info.indexed && seen_git_roots.insert(info.git_root.clone()) {
+            inv.indexed_repos += 1;
+            inv.total_files += info.files;
+            inv.total_lines += info.lines;
+            inv.total_source_bytes += info.source_bytes;
+            inv.total_symbols += info.symbols;
+            inv.total_edges += info.edges;
+            inv.total_index_bytes += info.index_db_bytes;
+            for ec in &info.top_extensions {
+                let entry = ext_totals.entry(ec.ext.clone()).or_insert((0, 0));
+                entry.0 += ec.files;
+                entry.1 += ec.lines;
+            }
+            for kc in &info.top_symbol_kinds {
+                *kind_totals.entry(kc.kind.clone()).or_insert(0) += kc.count;
+            }
+        }
+        inv.by_repo.insert(dir, info);
+    }
+
+    let mut exts: Vec<ExtensionCount> = ext_totals
+        .into_iter()
+        .map(|(ext, (files, lines))| ExtensionCount { ext, files, lines })
+        .collect();
+    exts.sort_by(|a, b| {
+        b.lines
+            .cmp(&a.lines)
+            .then_with(|| b.files.cmp(&a.files))
+            .then_with(|| a.ext.cmp(&b.ext))
+    });
+    exts.truncate(12);
+    inv.by_extension = exts;
+
+    let mut kinds: Vec<SymbolKindCount> = kind_totals
+        .into_iter()
+        .map(|(kind, count)| SymbolKindCount { kind, count })
+        .collect();
+    kinds.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.kind.cmp(&b.kind)));
+    kinds.truncate(10);
+    inv.by_symbol_kind = kinds;
+
+    inv
+}
+
+fn compute_streaks(active_day_totals: &BTreeMap<String, (u64, u64, f64)>, today_day: &str) -> StreakSummary {
+    let active_days: Vec<&String> = active_day_totals
+        .iter()
+        .filter(|(_, &(q, saved, _))| q > 0 || saved > 0)
+        .map(|(d, _)| d)
+        .collect();
+    if active_days.is_empty() {
+        return StreakSummary::default();
+    }
+    let first_active_day = active_days.first().map(|s| (*s).clone());
+    let last_active_day = active_days.last().map(|s| (*s).clone());
+    let active_ords: std::collections::BTreeSet<i64> = active_days
+        .iter()
+        .filter_map(|d| parse_day_to_ordinal(d))
+        .collect();
+
+    let mut longest = 0usize;
+    let mut run = 0usize;
+    let mut prev_ord: Option<i64> = None;
+    for &ord in &active_ords {
+        if prev_ord.is_some_and(|p| ord == p + 1) {
+            run += 1;
+        } else {
+            run = 1;
+        }
+        longest = longest.max(run);
+        prev_ord = Some(ord);
+    }
+
+    let today_ord = parse_day_to_ordinal(today_day);
+    let active_today = today_ord.is_some_and(|o| active_ords.contains(&o));
+    let mut current = 0usize;
+    if let Some(t_ord) = today_ord {
+        let mut cursor = if active_ords.contains(&t_ord) {
+            Some(t_ord)
+        } else if active_ords.contains(&(t_ord - 1)) {
+            Some(t_ord - 1)
+        } else {
+            None
+        };
+        while let Some(c) = cursor {
+            if active_ords.contains(&c) {
+                current += 1;
+                cursor = Some(c - 1);
+            } else {
+                break;
+            }
+        }
+    }
+
+    StreakSummary {
+        current_days: current,
+        longest_days: longest,
+        total_active_days: active_days.len(),
+        active_today,
+        first_active_day,
+        last_active_day,
+    }
+}
+
+pub fn extended_analytics_at(
+    path: &Path,
+    cfg: &CodeGraphSettings,
+    days_window: Option<usize>,
+    today_day: &str,
+    extra_project_dirs: &[String],
+) -> ExtendedAnalytics {
+    let mut out = ExtendedAnalytics {
+        hourly: (0..24)
+            .map(|hour| HourlyBucket {
+                hour,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+
+    let start_window = days_window.and_then(|n| shift_day(today_day, -(n.saturating_sub(1) as i64)));
+    let start_7 = shift_day(today_day, -6);
+    let start_30 = shift_day(today_day, -29);
+    let prev_range = days_window.and_then(|n| {
+        let end_prev = shift_day(today_day, -(n as i64))?;
+        let start_prev = shift_day(&end_prev, -(n.saturating_sub(1) as i64))?;
+        Some((start_prev, end_prev))
+    });
+
+    let mut roll_window = RawRollup::default();
+    let mut roll_today = RawRollup::default();
+    let mut roll_7 = RawRollup::default();
+    let mut roll_30 = RawRollup::default();
+    let mut roll_all = RawRollup::default();
+    let mut roll_prev = RawRollup::default();
+
+    let mut all_days_agg: BTreeMap<String, (u64, u64, f64)> = BTreeMap::new();
+    let mut win_days_agg: BTreeMap<String, (u64, u64, f64)> = BTreeMap::new();
+    let mut seen_projects: Vec<String> = extra_project_dirs.to_vec();
+
+    let add_extra = |slot: &mut RollupExtras, q: u64, err: u64, lat_sum: u64, lat_max: u64, fast_q: u64, hits: u64| {
+        if lat_sum > 0 {
+            slot.latency_ms_sum += lat_sum;
+            slot.latency_calls += q + err;
+        }
+        slot.max_latency_ms = slot.max_latency_ms.max(lat_max);
+        slot.fast_queries += fast_q;
+        slot.cache_hits += hits;
+    };
+
+    if let Ok(conn) = open_telemetry_at(path) {
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT day, harness, project_dir, tool_name,
+                    queries, errors, tokens_saved, returned_tokens, avoided_tokens,
+                    latency_ms_sum, latency_max_ms, fast_queries, cache_hits
+             FROM daily_stats
+             ORDER BY day ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?.max(0) as u64,
+                    r.get::<_, i64>(5)?.max(0) as u64,
+                    r.get::<_, i64>(6)?.max(0) as u64,
+                    r.get::<_, i64>(7)?.max(0) as u64,
+                    r.get::<_, i64>(8)?.max(0) as u64,
+                    r.get::<_, i64>(9)?.max(0) as u64,
+                    r.get::<_, i64>(10)?.max(0) as u64,
+                    r.get::<_, i64>(11)?.max(0) as u64,
+                    r.get::<_, i64>(12)?.max(0) as u64,
+                ))
+            }) {
+                for (day, harness, project_dir, tool_name, q, err, saved, ret, avoided, lat_sum, lat_max, fast_q, hits) in rows.flatten() {
+                    let h = canonical_harness(&harness);
+                    let rate = effective_input_cost_per_million(&h, cfg);
+                    let usd = estimate_cost_usd(saved, rate);
+                    if !project_dir.trim().is_empty() {
+                        seen_projects.push(project_dir.clone());
+                    }
+
+                    if day.as_str() <= today_day {
+                        roll_all.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                        let all_d = all_days_agg.entry(day.clone()).or_insert((0, 0, 0.0));
+                        all_d.0 += q;
+                        all_d.1 += saved;
+                        all_d.2 += usd;
+                    }
+                    if day == today_day {
+                        roll_today.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                    }
+                    if start_7.as_deref().is_some_and(|s7| day.as_str() >= s7 && day.as_str() <= today_day) {
+                        roll_7.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                    }
+                    if start_30.as_deref().is_some_and(|s30| day.as_str() >= s30 && day.as_str() <= today_day) {
+                        roll_30.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                    }
+                    if let Some((ref ps, ref pe)) = prev_range {
+                        if day.as_str() >= ps.as_str() && day.as_str() <= pe.as_str() {
+                            roll_prev.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                        }
+                    }
+
+                    let in_window = match start_window {
+                        Some(ref sw) => day.as_str() >= sw.as_str() && day.as_str() <= today_day,
+                        None => true,
+                    };
+                    if in_window {
+                        roll_window.add(&day, q, err, saved, ret, avoided, usd, lat_sum, lat_max, fast_q, hits);
+                        let win_d = win_days_agg.entry(day.clone()).or_insert((0, 0, 0.0));
+                        win_d.0 += q;
+                        win_d.1 += saved;
+                        win_d.2 += usd;
+
+                        add_extra(
+                            out.daily_extras.entry(day.clone()).or_default(),
+                            q,
+                            err,
+                            lat_sum,
+                            lat_max,
+                            fast_q,
+                            hits,
+                        );
+                        add_extra(
+                            out.harness_extras.entry(h).or_default(),
+                            q,
+                            err,
+                            lat_sum,
+                            lat_max,
+                            fast_q,
+                            hits,
+                        );
+                        let tkey = if tool_name.trim().is_empty() {
+                            "legacy".to_string()
+                        } else {
+                            tool_name.trim().to_string()
+                        };
+                        add_extra(
+                            out.tool_extras.entry(tkey).or_default(),
+                            q,
+                            err,
+                            lat_sum,
+                            lat_max,
+                            fast_q,
+                            hits,
+                        );
+                        if !project_dir.trim().is_empty() {
+                            add_extra(
+                                out.project_extras.entry(project_dir).or_default(),
+                                q,
+                                err,
+                                lat_sum,
+                                lat_max,
+                                fast_q,
+                                hits,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT day, hour, queries, errors, tokens_saved FROM hourly_stats",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?.clamp(0, 23) as usize,
+                    r.get::<_, i64>(2)?.max(0) as u64,
+                    r.get::<_, i64>(3)?.max(0) as u64,
+                    r.get::<_, i64>(4)?.max(0) as u64,
+                ))
+            }) {
+                for (day, hour, q, err, saved) in rows.flatten() {
+                    let in_window = match start_window {
+                        Some(ref sw) => day.as_str() >= sw.as_str() && day.as_str() <= today_day,
+                        None => true,
+                    };
+                    if in_window {
+                        out.hourly[hour].queries += q;
+                        out.hourly[hour].errors += err;
+                        out.hourly[hour].tokens_saved += saved;
+                    }
+                    if day == today_day {
+                        out.hourly[hour].today_queries += q;
+                        out.hourly[hour].today_tokens_saved += saved;
+                    }
+                }
+            }
+        }
+    }
+
+    // Reconcile all-time rollup with project_totals if legacy pre-daily totals exceed daily_stats
+    let proj_map = if path == telemetry_db_path().unwrap_or_default() {
+        all_project_stats()
+    } else {
+        let mut m = BTreeMap::new();
+        if let Ok(conn) = open_telemetry_at(path) {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT project_dir, queries, tokens_saved, returned_tokens, avoided_tokens, last_query_at FROM project_totals",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        ProjectStats {
+                            queries: r.get::<_, i64>(1)?.max(0) as u64,
+                            tokens_saved: r.get::<_, i64>(2)?.max(0) as u64,
+                            returned_tokens: r.get::<_, i64>(3)?.max(0) as u64,
+                            avoided_tokens: r.get::<_, i64>(4)?.max(0) as u64,
+                            last_query_at: r.get::<_, i64>(5)?,
+                        },
+                    ))
+                }) {
+                    for (dir, st) in rows.flatten() {
+                        seen_projects.push(dir.clone());
+                        m.insert(dir, st);
+                    }
+                }
+            }
+        }
+        m
+    };
+    for dir in proj_map.keys() {
+        seen_projects.push(dir.clone());
+    }
+    let mut legacy_tot = ProjectStats::default();
+    for st in proj_map.values() {
+        legacy_tot.queries += st.queries;
+        legacy_tot.tokens_saved += st.tokens_saved;
+        legacy_tot.returned_tokens += st.returned_tokens;
+        legacy_tot.avoided_tokens += st.avoided_tokens;
+    }
+
+    out.window = roll_window.finish();
+    let mut all_finished = roll_all.finish();
+    if legacy_tot.tokens_saved > all_finished.tokens_saved || legacy_tot.queries > all_finished.queries {
+        all_finished.queries = all_finished.queries.max(legacy_tot.queries);
+        all_finished.tokens_saved = all_finished.tokens_saved.max(legacy_tot.tokens_saved);
+        all_finished.returned_tokens = all_finished.returned_tokens.max(legacy_tot.returned_tokens);
+        all_finished.avoided_tokens = all_finished.avoided_tokens.max(legacy_tot.avoided_tokens);
+        all_finished.reduction_pct = reduction_pct(all_finished.tokens_saved, all_finished.avoided_tokens);
+        all_finished.compression_ratio = compression_ratio(all_finished.avoided_tokens, all_finished.returned_tokens);
+        all_finished.context_windows_saved = context_windows_saved(all_finished.tokens_saved);
+    }
+    out.windows = WindowsComparison {
+        today: roll_today.finish(),
+        days_7: roll_7.finish(),
+        days_30: roll_30.finish(),
+        all_time: all_finished,
+    };
+
+    out.streaks = compute_streaks(&all_days_agg, today_day);
+    let pick_peak = |m: &BTreeMap<String, (u64, u64, f64)>| -> Option<PeakDayInfo> {
+        m.iter()
+            .filter(|(_, &(q, saved, _))| q > 0 || saved > 0)
+            .max_by(|(da, &(qa, sa, _)), (db, &(qb, sb, _))| {
+                sa.cmp(&sb).then_with(|| qa.cmp(&qb)).then_with(|| da.cmp(db))
+            })
+            .map(|(day, &(queries, tokens_saved, est_usd_saved))| PeakDayInfo {
+                short_day: format_short_day(day),
+                day: day.clone(),
+                queries,
+                tokens_saved,
+                est_usd_saved,
+            })
+    };
+    out.window_peak = pick_peak(&win_days_agg);
+    out.all_time_peak = pick_peak(&all_days_agg);
+
+    if prev_range.is_some() {
+        let prev_fin = roll_prev.finish();
+        out.prev_period = Some(PeriodComparison {
+            prev_queries: prev_fin.queries,
+            prev_tokens_saved: prev_fin.tokens_saved,
+            prev_est_usd_saved: prev_fin.est_usd_saved,
+            tokens_delta_pct: delta_pct(out.window.tokens_saved, prev_fin.tokens_saved),
+            queries_delta_pct: delta_pct(out.window.queries, prev_fin.queries),
+        });
+    }
+
+    out.graph_inventory = build_graph_inventory(cfg, &seen_projects);
+    out
+}
+
+pub fn extended_analytics(cfg: &CodeGraphSettings, days_window: Option<usize>) -> ExtendedAnalytics {
+    let today = today_local_day();
+    let sessions = all_sessions();
+    let sess_dirs: Vec<String> = sessions
+        .iter()
+        .map(|s| s.project_dir.clone())
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    match telemetry_db_path() {
+        Ok(path) => extended_analytics_at(&path, cfg, days_window, &today, &sess_dirs),
+        Err(_) => ExtendedAnalytics::default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1495,6 +2520,154 @@ mod tests {
         assert_eq!(format_relative_time_from(200_000 - 300, 200_000), "5m ago");
         assert_eq!(format_relative_time_from(200_000 - 7200, 200_000), "2h ago");
         assert_eq!(format_relative_time_from(200_000 - 172_800, 200_000), "2d ago");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extended_analytics_migrates_v1_tracks_streaks_hourly_cache_and_graph_inventory() {
+        let dir = std::env::temp_dir().join(format!("sd-cg-ext-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let tmp = dir.join("telemetry.sqlite");
+
+        // Simulate a user_version = 1 database without v2 columns/hourly_stats
+        {
+            let conn = Connection::open(&tmp).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE sessions (
+                    session_id TEXT PRIMARY KEY,
+                    harness TEXT NOT NULL DEFAULT '',
+                    project_dir TEXT NOT NULL DEFAULT '',
+                    opted_in INTEGER NOT NULL DEFAULT 0,
+                    queries INTEGER NOT NULL DEFAULT 0,
+                    tokens_saved INTEGER NOT NULL DEFAULT 0,
+                    returned_tokens INTEGER NOT NULL DEFAULT 0,
+                    avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                    last_query_at INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE project_totals (
+                    project_dir TEXT PRIMARY KEY,
+                    queries INTEGER NOT NULL DEFAULT 0,
+                    tokens_saved INTEGER NOT NULL DEFAULT 0,
+                    returned_tokens INTEGER NOT NULL DEFAULT 0,
+                    avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                    last_query_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE daily_stats (
+                    day TEXT NOT NULL,
+                    harness TEXT NOT NULL DEFAULT '',
+                    project_dir TEXT NOT NULL DEFAULT '',
+                    tool_name TEXT NOT NULL DEFAULT '',
+                    queries INTEGER NOT NULL DEFAULT 0,
+                    errors INTEGER NOT NULL DEFAULT 0,
+                    tokens_saved INTEGER NOT NULL DEFAULT 0,
+                    returned_tokens INTEGER NOT NULL DEFAULT 0,
+                    avoided_tokens INTEGER NOT NULL DEFAULT 0,
+                    latency_ms_sum INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (day, harness, project_dir, tool_name)
+                );
+                CREATE TABLE telemetry_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+
+        // Create a temporary repo with a real .codegraphtool/index.sqlite
+        let repo_dir = dir.join("sample-repo");
+        fs::create_dir_all(repo_dir.join(".git")).unwrap();
+        let cg_dir = repo_dir.join(".codegraphtool");
+        fs::create_dir_all(&cg_dir).unwrap();
+        let idx_db = cg_dir.join("index.sqlite");
+        {
+            let mut conn = super::super::db::open_db(&idx_db).unwrap();
+            super::super::db::ensure_schema(&mut conn, false).unwrap();
+            conn.execute(
+                "INSERT INTO files(path, repo, rel_path, ext, mtime_ns, size, line_count)
+                 VALUES('/tmp/a.rs', 'sample-repo', 'src/a.rs', 'rs', 1, 4096, 120),
+                       ('/tmp/b.qml', 'sample-repo', 'BarWidget.qml', 'qml', 1, 2048, 80)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO symbols(file_path, repo, rel_path, name, qual_name, kind, start_line, end_line)
+                 VALUES('/tmp/a.rs', 'sample-repo', 'src/a.rs', 'run', 'a::run', 'func', 1, 30),
+                       ('/tmp/a.rs', 'sample-repo', 'src/a.rs', 'Cfg', 'a::Cfg', 'struct', 32, 50),
+                       ('/tmp/b.qml', 'sample-repo', 'BarWidget.qml', 'root', 'BarWidget', 'component', 1, 80)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO edges(caller_file, caller_symbol, caller_line, target_name, kind)
+                 VALUES('/tmp/b.qml', 'BarWidget', 10, 'run', 'call')",
+                [],
+            )
+            .unwrap();
+        }
+        let repo_str = repo_dir.to_string_lossy().into_owned();
+
+        // Record across 3 consecutive days (streak = 3) + 1 earlier isolated day
+        let day_today = 1_798_372_800i64; // 2026-12-27T12:00:00Z
+        let today_str = local_day_from_epoch(day_today);
+        let hour_today = local_hour_from_epoch(day_today) as usize;
+        let day_m1 = day_today - 86_400;
+        let day_m2 = day_today - 2 * 86_400;
+        let day_m9 = day_today - 9 * 86_400;
+
+        record_query_with_meta_at(&tmp, "s1", "antigravity", &repo_str, "code_search", 2_000, 42_000, 18, 3, None, day_today).unwrap();
+        record_query_with_meta_at(&tmp, "s1", "claude", &repo_str, "code_slice", 4_000, 24_000, 140, 1, None, day_today).unwrap();
+        record_query_with_meta_at(&tmp, "s1", "antigravity", &repo_str, "code_explore", 1_000, 21_000, 25, 2, None, day_m1).unwrap();
+        record_query_with_meta_at(&tmp, "s1", "antigravity", &repo_str, "code_outline", 1_000, 13_000, 12, 0, None, day_m2).unwrap();
+        record_query_with_meta_at(&tmp, "s1", "claude", &repo_str, "code_explore", 2_000, 22_000, 30, 0, None, day_m9).unwrap();
+
+        let mut cfg = CodeGraphSettings::default();
+        cfg.set_project_auto(&repo_str, true);
+
+        let ext = extended_analytics_at(&tmp, &cfg, Some(7), &today_str, &[]);
+        assert_eq!(ext.streaks.current_days, 3);
+        assert_eq!(ext.streaks.longest_days, 3);
+        assert_eq!(ext.streaks.total_active_days, 4);
+        assert!(ext.streaks.active_today);
+
+        // Today: 10k + 5k = 15k saved, 2 queries, 1 fast (<50ms), max latency 140ms, 4 cache hits
+        assert_eq!(ext.windows.today.queries, 2);
+        assert_eq!(ext.windows.today.tokens_saved, 15_000);
+        assert_eq!(ext.windows.today.fast_queries, 1);
+        assert_eq!(ext.windows.today.fast_pct, 50);
+        assert_eq!(ext.windows.today.max_latency_ms, 140);
+        assert_eq!(ext.windows.today.cache_hits, 4);
+
+        // 7d: 15k + 5k + 3k = 23k saved; prev 7d (day -9): 5k saved -> +360%
+        assert_eq!(ext.windows.days_7.tokens_saved, 23_000);
+        assert_eq!(ext.windows.all_time.tokens_saved, 28_000);
+        let prev = ext.prev_period.as_ref().unwrap();
+        assert_eq!(prev.prev_tokens_saved, 5_000);
+        assert_eq!(prev.tokens_delta_pct, Some(360));
+
+        // Hourly bucket recorded
+        assert_eq!(ext.hourly.len(), 24);
+        assert_eq!(ext.hourly[hour_today].today_queries, 2);
+        assert_eq!(ext.hourly[hour_today].today_tokens_saved, 15_000);
+
+        // Graph inventory read-only stats
+        assert_eq!(ext.graph_inventory.indexed_repos, 1);
+        assert_eq!(ext.graph_inventory.total_files, 2);
+        assert_eq!(ext.graph_inventory.total_lines, 200);
+        assert_eq!(ext.graph_inventory.total_symbols, 3);
+        assert_eq!(ext.graph_inventory.total_edges, 1);
+        assert!(ext.graph_inventory.total_index_bytes > 0);
+        assert_eq!(ext.graph_inventory.by_extension[0].ext, "rs");
+        assert_eq!(ext.graph_inventory.by_extension[0].lines, 120);
+
+        // Symlinked index.sqlite must be rejected by read-only inspector
+        let evil_repo = dir.join("evil-repo");
+        fs::create_dir_all(evil_repo.join(".git")).unwrap();
+        fs::create_dir_all(evil_repo.join(".codegraphtool")).unwrap();
+        std::os::unix::fs::symlink(&idx_db, evil_repo.join(".codegraphtool/index.sqlite")).unwrap();
+        let evil_info = inspect_repo_graph_readonly(&evil_repo.to_string_lossy(), false);
+        assert!(!evil_info.indexed);
 
         let _ = fs::remove_dir_all(&dir);
     }

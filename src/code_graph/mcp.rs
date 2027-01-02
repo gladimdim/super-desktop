@@ -419,7 +419,7 @@ pub fn handle_tool_call_with_cache(
 
     match res {
         Ok(qr) => {
-            telemetry::record_query_detailed(
+            telemetry::record_query_with_meta(
                 default_session,
                 default_harness,
                 &ws_str,
@@ -427,12 +427,13 @@ pub fn handle_tool_call_with_cache(
                 qr.returned_bytes,
                 qr.avoided_bytes,
                 latency_ms,
+                qr.cache_hits,
                 None,
             );
             tool_text(qr.text, false)
         }
         Err(err) => {
-            telemetry::record_query_detailed(
+            telemetry::record_query_with_meta(
                 default_session,
                 default_harness,
                 &ws_str,
@@ -440,6 +441,7 @@ pub fn handle_tool_call_with_cache(
                 0,
                 0,
                 latency_ms,
+                0,
                 Some(&err),
             );
             tool_text(err, true)

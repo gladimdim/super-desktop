@@ -107,6 +107,7 @@ pub struct QueryResult {
     pub text: String,
     pub returned_bytes: usize,
     pub avoided_bytes: usize,
+    pub cache_hits: u64,
 }
 
 impl QueryResult {
@@ -117,7 +118,13 @@ impl QueryResult {
             text: safe,
             returned_bytes,
             avoided_bytes: avoided_bytes.max(returned_bytes),
+            cache_hits: 0,
         }
+    }
+
+    fn with_cache_hits(mut self, cache_hits: u64) -> Self {
+        self.cache_hits = cache_hits;
+        self
     }
 }
 
@@ -703,6 +710,7 @@ fn query_explore_inner(
     let mut used_lines = 1usize;
     let mut used_bytes = parts[0].len();
     let mut avoided_bytes = 0usize;
+    let mut cache_hits = 0u64;
     let mut seen_files = HashSet::new();
     let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
 
@@ -734,6 +742,7 @@ fn query_explore_inner(
             ExploreMode::Full => {
                 if let Some(c) = cache.as_deref() {
                     if c.is_covered(&row.file_path, row.start_line, row.end_line, row.mtime_ns) {
+                        cache_hits += 1;
                         let disp = display_rel(&row.repo, &row.rel_path);
                         let stub = format!(
                             "=== [{}] {disp}:L{}-L{} · {} [{}] (unchanged; already sent in session — call code_slice to re-read) ===",
@@ -785,7 +794,7 @@ fn query_explore_inner(
         parts.push("No matching symbols found.".into());
     }
     let sep = if opts.mode == ExploreMode::Outline { "\n" } else { "\n\n" };
-    Ok(QueryResult::from_text(parts.join(sep), avoided_bytes))
+    Ok(QueryResult::from_text(parts.join(sep), avoided_bytes).with_cache_hits(cache_hits))
 }
 
 pub fn query_explore_with(
@@ -1643,6 +1652,7 @@ pub fn query_search(
     let mut total_hits = 0usize;
     let mut matched_files = 0usize;
     let mut avoided_bytes = 0usize;
+    let mut cache_hits = 0u64;
     let mut seen_files = HashSet::new();
     let mut covered_ranges: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     let mut truncated = false;
@@ -1755,6 +1765,7 @@ pub fn query_search(
                 }
                 if let Some(c) = cache.as_deref() {
                     if c.is_covered(&row.file_path, row.start_line, row.end_line, row.mtime_ns) {
+                        cache_hits += 1;
                         let disp = display_rel(&row.repo, &row.rel_path);
                         let stub = format!(
                             "=== [{}] {disp}:L{}-L{} · {} [{}] (unchanged; already sent in session — call code_slice to re-read) ===",
@@ -1813,7 +1824,7 @@ pub fn query_search(
             "(showing {total_hits} hits across {matched_files} files; refine path/repo or raise max_tokens/max_matches)"
         ));
     }
-    Ok(QueryResult::from_text(parts.join("\n\n"), avoided_bytes))
+    Ok(QueryResult::from_text(parts.join("\n\n"), avoided_bytes).with_cache_hits(cache_hits))
 }
 
 #[cfg(test)]
