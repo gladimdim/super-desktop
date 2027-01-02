@@ -204,6 +204,7 @@ pub(in crate::harness_settings) fn arm_shortcut_recorder(panel: &Box, page: &Sho
         let recording = Rc::clone(&recorder.recording);
         let stop_recording = Rc::clone(&recorder.stop);
         let panel = panel.downgrade();
+        let page_root = page.root.downgrade();
         let generation = Rc::new(Cell::new(0u64));
         Rc::new(move || {
             generation.set(generation.get().wrapping_add(1));
@@ -212,10 +213,11 @@ pub(in crate::harness_settings) fn arm_shortcut_recorder(panel: &Box, page: &Sho
             let recording = Rc::clone(&recording);
             let stop_recording = Rc::clone(&stop_recording);
             let panel = panel.clone();
+            let page_root = page_root.clone();
             let mut armed_ticks = 0u32;
             let max_ticks = (RECORD_WATCHDOG.as_millis() / RECORD_TICK.as_millis()).max(1) as u32;
             glib::timeout_add_local(RECORD_TICK, move || {
-                let Some(panel) = panel.upgrade() else {
+                let (Some(panel), Some(page_root)) = (panel.upgrade(), page_root.upgrade()) else {
                     return glib::ControlFlow::Break;
                 };
                 if !recording.get() || generation.get() != ticket {
@@ -223,8 +225,9 @@ pub(in crate::harness_settings) fn arm_shortcut_recorder(panel: &Box, page: &Sho
                 }
                 armed_ticks += 1;
                 // `is_mapped`, not `is_visible`: hiding the whole overlay unmaps the
-                // window without ever touching the panel's own visibility flag.
-                if !panel.is_mapped() {
+                // window without ever touching the panel's own visibility flag, and
+                // stepping back to Interface unmaps the shortcut page itself.
+                if !panel.is_mapped() || !page_root.is_mapped() {
                     stop_recording(Some("Recording cancelled — the panel was closed."));
                     return glib::ControlFlow::Break;
                 }
@@ -308,6 +311,16 @@ pub(in crate::harness_settings) fn arm_shortcut_recorder(panel: &Box, page: &Sho
         });
     }
     panel.add_controller(key_ctrl);
+
+    page.root.connect_unmap({
+        let recording = Rc::clone(&recorder.recording);
+        let stop_recording = Rc::clone(&recorder.stop);
+        move |_| {
+            if recording.get() {
+                stop_recording(Some("Recording cancelled — the shortcut is unchanged."));
+            }
+        }
+    });
 
     page.btn_record.connect_clicked({
         let recording = Rc::clone(&recorder.recording);

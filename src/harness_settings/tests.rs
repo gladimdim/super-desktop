@@ -903,14 +903,14 @@ fn panel_gtk_structure_child() {
     );
     (panel.refresh)();
 
-    // The hub is deliberately short. Each substantial setting has its own
-    // page; Connections is an overview with a sub-page per kind of
-    // connection, so none of them is a long scroll.
+    // The hub is deliberately short (6 entries) and groups related pages under
+    // Interface, AI & Agents, Connections, and System sub-panels so neither
+    // the landing hub nor any category overview scrolls.
     let pages = find_all::<gtk4::Widget>(&panel.widget, "harness-page");
     assert_eq!(
         pages.len(),
-        25,
-        "hub + five destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram + Terminal font + Code Graph + Code Graph stats"
+        28,
+        "hub + 3 category sub-panels + five original destinations + SD Editor + Local AI + plugins + custom harness page + seven Connections pages + system launch + updates + harness parameters page + a plugin's page + Telegram + Terminal font + Code Graph + Code Graph stats"
     );
     let sections: Vec<usize> = pages
         .iter()
@@ -918,11 +918,22 @@ fn panel_gtk_structure_child() {
         .collect();
     // hub, shortcut, harnesses, custom, top bar, SD Editor, Local AI, Code Graph, Code Graph stats, MCP, plugins,
     // overview, add, invitation, PCs, phones, rejected, network, sleep,
-    // system launch, updates, Telegram, terminal font, harness parameters, a plugin's page
-    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 3, 5, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 6, 1, 0]);
+    // system launch, updates, Telegram, terminal font, Interface, AI & Agents, System, harness parameters, a plugin's page
+    assert_eq!(sections, vec![0, 1, 2, 1, 1, 1, 3, 3, 5, 2, 0, 1, 0, 2, 2, 3, 1, 2, 1, 1, 1, 5, 6, 0, 0, 0, 1, 0]);
     assert_eq!(count_class(&panel.widget, "launcher-section-num"), 0);
     assert_eq!(count_class(&panel.widget, "launcher-section-title"), 44);
     assert_eq!(count_class(&panel.widget, "settings-firewall-warning"), 1);
+
+    let home_titles: Vec<String> = find_all::<Button>(&pages[0], "settings-entry")
+        .into_iter()
+        .flat_map(|btn| find_all::<Label>(btn.upcast_ref(), "settings-entry-title"))
+        .map(|l| l.text().to_string())
+        .collect();
+    assert_eq!(
+        home_titles,
+        ["Interface", "AI & Agents", "Connections", "Telegram", "System", "Updates"],
+        "the Settings landing hub keeps 6 top-level rows"
+    );
 
     // The card opens on the hub, and ← appears on every destination page.
     let btn_back = find_all::<Button>(&panel.widget, "term-btn")
@@ -934,35 +945,88 @@ fn panel_gtk_structure_child() {
     assert!(!shown(&btn_back));
     assert_eq!(title_text(&panel.widget), "Settings");
 
+    // Top-level entries from the Settings hub.
     for (class, page_index, page_title) in [
-        ("settings-shortcut-entry", 1, "Keyboard shortcut"),
-        ("settings-harnesses-entry", 2, "Harness launchers"),
-        ("settings-top-bar-entry", 4, "Toolbar"),
-        ("settings-editor-entry", 5, "SD Editor"),
-        ("settings-local-ai-entry", 6, "Local AI"),
-        ("settings-code-graph-entry", 7, "Code Graph"),
-        ("settings-mcp-entry", 9, "MCP"),
-        ("settings-plugins-entry", 10, "Plugins"),
+        ("settings-interface-entry", 23, "Interface"),
+        ("settings-ai-agents-entry", 24, "AI & Agents"),
         ("android-settings-entry", 11, "Connections"),
-        ("settings-sleep-lock-entry", 18, "Sleep lock"),
-        ("settings-system-launch-entry", 19, "System launch"),
-        ("settings-updates-entry", 20, "Updates"),
         ("settings-telegram-entry", 21, "Telegram"),
-        ("settings-terminal-font-entry", 22, "Terminal font"),
+        ("settings-system-entry", 25, "System"),
+        ("settings-updates-entry", 20, "Updates"),
     ] {
         let button = find_all::<Button>(&panel.widget, class)
             .into_iter()
             .next()
-            .expect("each settings destination needs a navigation button");
+            .expect("each top-level settings destination needs a navigation button");
         button.emit_clicked();
-        assert!(shown(&pages[page_index]));
+        assert!(shown(&pages[page_index]), "{class}");
         assert!(pages
             .iter()
             .enumerate()
             .filter(|(index, _)| *index != page_index)
             .all(|(_, page)| !shown(page)));
         assert!(shown(&btn_back));
+        assert_eq!(btn_back.tooltip_text().as_deref(), Some("Back to settings"));
         assert_eq!(title_text(&panel.widget), page_title);
+        btn_back.emit_clicked();
+        assert!(shown(&pages[0]));
+        assert!(!shown(&btn_back));
+        assert_eq!(title_text(&panel.widget), "Settings");
+    }
+
+    // Sub-panel navigation: opening a category hub, drilling into each child
+    // page, and climbing back with ← one level at a time.
+    for (hub_class, hub_index, hub_title, back_tip, children) in [
+        (
+            "settings-interface-entry",
+            23usize,
+            "Interface",
+            "Back to Interface",
+            &[
+                ("settings-shortcut-entry", 1usize, "Keyboard shortcut"),
+                ("settings-top-bar-entry", 4, "Toolbar"),
+                ("settings-terminal-font-entry", 22, "Terminal font"),
+                ("settings-editor-entry", 5, "SD Editor"),
+            ][..],
+        ),
+        (
+            "settings-ai-agents-entry",
+            24,
+            "AI & Agents",
+            "Back to AI & Agents",
+            &[
+                ("settings-harnesses-entry", 2, "Harness launchers"),
+                ("settings-local-ai-entry", 6, "Local AI"),
+                ("settings-code-graph-entry", 7, "Code Graph"),
+                ("settings-mcp-entry", 9, "MCP"),
+                ("settings-plugins-entry", 10, "Plugins"),
+            ][..],
+        ),
+        (
+            "settings-system-entry",
+            25,
+            "System",
+            "Back to System",
+            &[
+                ("settings-sleep-lock-entry", 18, "Sleep lock"),
+                ("settings-system-launch-entry", 19, "System launch"),
+            ][..],
+        ),
+    ] {
+        find_all::<Button>(&panel.widget, hub_class)[0].emit_clicked();
+        assert!(shown(&pages[hub_index]));
+        assert_eq!(title_text(&panel.widget), hub_title);
+        for (class, page_index, page_title) in children {
+            find_all::<Button>(&panel.widget, class)[0].emit_clicked();
+            assert!(shown(&pages[*page_index]), "{class}");
+            assert_eq!(pages.iter().filter(|page| shown(*page)).count(), 1);
+            assert!(shown(&btn_back));
+            assert_eq!(btn_back.tooltip_text().as_deref(), Some(back_tip));
+            assert_eq!(title_text(&panel.widget), *page_title);
+            btn_back.emit_clicked();
+            assert!(shown(&pages[hub_index]), "back from {page_title} returns to {hub_title}");
+            assert_eq!(title_text(&panel.widget), hub_title);
+        }
         btn_back.emit_clicked();
         assert!(shown(&pages[0]));
         assert!(!shown(&btn_back));
@@ -991,13 +1055,19 @@ fn panel_gtk_structure_child() {
     assert!(!update.is_visible(), "nothing to update from here");
     btn_back.emit_clicked();
 
+    find_all::<Button>(&panel.widget, "settings-ai-agents-entry")[0].emit_clicked();
     find_all::<Button>(&panel.widget, "settings-harnesses-entry")[0].emit_clicked();
     find_all::<Button>(&panel.widget, "settings-add-harness-entry")[0].emit_clicked();
     assert!(shown(&pages[3]));
     assert_eq!(title_text(&panel.widget), "Add a harness");
+    assert_eq!(btn_back.tooltip_text().as_deref(), Some("Back to harness launchers"));
     btn_back.emit_clicked();
     assert!(shown(&pages[2]), "back from the form returns to harness launchers");
     assert_eq!(title_text(&panel.widget), "Harness launchers");
+    assert_eq!(btn_back.tooltip_text().as_deref(), Some("Back to AI & Agents"));
+    btn_back.emit_clicked();
+    assert!(shown(&pages[24]), "back from harness launchers returns to AI & Agents");
+    assert_eq!(title_text(&panel.widget), "AI & Agents");
     btn_back.emit_clicked();
     assert!(shown(&pages[0]));
 
@@ -1161,15 +1231,70 @@ fn settings_opens_the_getting_started_guide() {
         move || opened.set(opened.get() + 1)
     }));
     let panel = inert_panel(Rc::new(RefCell::new(AppState::default())));
-    let entries = find_all::<Button>(&panel.widget, "settings-entry");
-    let guide = find_all::<Button>(&panel.widget, "settings-tour-entry");
-    assert_eq!(guide.len(), 1, "one Getting started guide entry");
-    assert_eq!(entries.first(), guide.first(), "it is the first entry on the Settings home");
+    find_all::<Button>(&panel.widget, "settings-system-entry")[0].emit_clicked();
+    assert_eq!(title_text(&panel.widget), "System");
+    let system_hub = &find_all::<gtk4::Box>(&panel.widget, "settings-system-hub")[0];
+    let entries = find_all::<Button>(system_hub.upcast_ref(), "settings-entry");
+    let guide = find_all::<Button>(system_hub.upcast_ref(), "settings-tour-entry");
+    assert_eq!(guide.len(), 1, "one Getting started guide entry in Settings → System");
+    assert_eq!(entries.last(), guide.first(), "it is the third entry in Settings → System");
     let titles: Vec<String> = find_all::<Label>(guide[0].upcast_ref(), "settings-entry-title")
         .iter().map(|label| label.text().to_string()).collect();
     assert_eq!(titles, ["Getting started guide"]);
     guide[0].emit_clicked();
     assert_eq!(opened.get(), 1, "the entry opens the guide");
+}
+
+#[test]
+fn settings_hubs_fit_min_panel_without_scrolling() {
+    if !crate::gtk_test::is_child() {
+        crate::gtk_test::run_in_child_process(
+            "harness_settings::tests::settings_hubs_fit_min_panel_without_scrolling",
+        );
+        return;
+    }
+    gtk4::init().unwrap();
+    crate::styles::apply_styles();
+    let panel = inert_panel(Rc::new(RefCell::new(AppState::default())));
+    let header = find_all::<gtk4::Box>(&panel.widget, "term-header")
+        .into_iter()
+        .next()
+        .expect("panel header");
+    let (_, header_h, _, _) = header.measure(Orientation::Vertical, SETTINGS_PANEL_MIN_SIZE.0);
+    let max_body_h = SETTINGS_PANEL_MIN_SIZE.1 - header_h;
+
+    for hub_class in [
+        "settings-home",
+        "settings-interface-hub",
+        "settings-ai-agents-hub",
+        "settings-system-hub",
+    ] {
+        let hub = find_all::<gtk4::Box>(&panel.widget, hub_class)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("missing {hub_class}"));
+        let (_, nat_h, _, _) = hub.measure(Orientation::Vertical, SETTINGS_PANEL_MIN_SIZE.0);
+        assert!(
+            nat_h <= max_body_h,
+            "{hub_class} natural height {nat_h}px exceeds available min-panel body height {max_body_h}px (would scroll)"
+        );
+    }
+
+    if let Some(out) = std::env::var_os("SD_SETTINGS_PREVIEW").map(std::path::PathBuf::from) {
+        let _ = std::fs::create_dir_all(&out);
+        gtk4::Settings::default().unwrap().set_gtk_application_prefer_dark_theme(true);
+        let window = gtk4::Window::new();
+        window.add_css_class("super-desktop");
+        window.set_default_size(920, 660);
+        window.set_child(Some(&panel.widget));
+        window.present();
+        crate::gtk_test::pump(250);
+        crate::gtk_test::save_png(&panel.widget, &out.join("settings-home.png"));
+        find_all::<Button>(&panel.widget, "settings-ai-agents-entry")[0].emit_clicked();
+        crate::gtk_test::pump(150);
+        crate::gtk_test::save_png(&panel.widget, &out.join("settings-ai-agents.png"));
+        window.destroy();
+    }
 }
 
 #[test]

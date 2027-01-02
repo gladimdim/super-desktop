@@ -52,7 +52,7 @@ fn build_with_store(root: &Box, load: Load, save: Save) -> Rc<dyn Fn()> {
         let words = Box::new(Orientation::Vertical, 4);
         words.set_hexpand(true);
         text(&words, title).add_css_class("settings-entry-title");
-        text(&words, description).add_css_class("launcher-note");
+        text(&words, description).add_css_class("settings-entry-summary");
         let toggle = Switch::new();
         toggle.set_widget_name(name);
         toggle.set_valign(Align::Center);

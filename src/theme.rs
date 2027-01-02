@@ -150,6 +150,63 @@ impl OmarchyTheme {
             .to_string()
     }
 
+    /// Opaque `#rrggbb` interpolation from `base` (`t = 0.0`) toward `target` (`t = 1.0`).
+    pub fn blended_hex(base: &str, target: &str, t: f64) -> String {
+        let t = t.clamp(0.0, 1.0);
+        match (Self::hex_rgb(base), Self::hex_rgb(target)) {
+            (Some(a), Some(b)) => {
+                let rgb: [u8; 3] = std::array::from_fn(|i| {
+                    ((a[i] * (1.0 - t) + b[i] * t).clamp(0.0, 1.0) * 255.0).round() as u8
+                });
+                format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+            }
+            _ => base.to_string(),
+        }
+    }
+
+    /// Secondary UI text colour blended from `bgs[0]` toward `fg` at `weight`,
+    /// automatically lifted until its contrast ratio meets `min_contrast` on
+    /// every background in `bgs` (avoiding unreadable ANSI `dark_foreground`
+    /// values across dark and light Omarchy themes).
+    pub fn readable_subtext(
+        &self,
+        bgs: &[&str],
+        fg: &str,
+        weight: f64,
+        min_contrast: f64,
+    ) -> String {
+        let parsed_bgs: Vec<[f64; 3]> = bgs.iter().filter_map(|h| Self::hex_rgb(h)).collect();
+        if parsed_bgs.is_empty() {
+            return fg.to_string();
+        }
+        let worst = |c: [f64; 3]| {
+            parsed_bgs
+                .iter()
+                .map(|bg| Self::contrast_ratio(c, *bg))
+                .fold(f64::INFINITY, f64::min)
+        };
+        if let (Some(base), Some(target)) = (parsed_bgs.first().copied(), Self::hex_rgb(fg)) {
+            for step in 0..=20 {
+                let t = (weight + (1.0 - weight) * (f64::from(step) / 20.0)).clamp(0.0, 1.0);
+                let c: [f64; 3] = std::array::from_fn(|i| base[i] * (1.0 - t) + target[i] * t);
+                if worst(c) >= min_contrast {
+                    let rgb = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    return format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                }
+            }
+        }
+        let pole = if self.mode == "light" { "#111111" } else { "#f5f5f5" };
+        [fg, self.bright_foreground.as_str(), self.foreground.as_str(), pole]
+            .into_iter()
+            .max_by(|a, b| {
+                let ca = Self::hex_rgb(a).map_or(0.0, &worst);
+                let cb = Self::hex_rgb(b).map_or(0.0, &worst);
+                ca.total_cmp(&cb)
+            })
+            .unwrap_or(fg)
+            .to_string()
+    }
+
     pub fn rgba_accent(&self, alpha: f32) -> String {
         Self::hex_to_rgba(&self.accent, alpha)
     }

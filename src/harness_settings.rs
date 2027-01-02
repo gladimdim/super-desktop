@@ -70,9 +70,12 @@ pub(in crate::harness_settings) use system_pages::{
 };
 pub(in crate::harness_settings) use updates_page::build_updates_page;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::harness_settings) enum SettingsPage {
     Home,
+    Interface,
+    AiAgents,
+    System,
     Shortcut,
     Harnesses,
     CustomHarness,
@@ -95,11 +98,55 @@ pub(in crate::harness_settings) enum SettingsPage {
 }
 
 impl SettingsPage {
+    /// Where ← goes; `None` is the settings hub.
+    pub(in crate::harness_settings) fn parent(self) -> Option<Self> {
+        match self {
+            Self::Home => None,
+            Self::Interface
+            | Self::AiAgents
+            | Self::System
+            | Self::Telegram
+            | Self::Updates => Some(Self::Home),
+            Self::Shortcut
+            | Self::TopBar
+            | Self::TerminalFont
+            | Self::Editor => Some(Self::Interface),
+            Self::Harnesses
+            | Self::LocalAi
+            | Self::CodeGraph
+            | Self::Mcp
+            | Self::Plugins => Some(Self::AiAgents),
+            Self::CustomHarness | Self::HarnessArgs => Some(Self::Harnesses),
+            Self::CodeGraphStats => Some(Self::CodeGraph),
+            Self::PluginDetail => Some(Self::Plugins),
+            Self::SleepLock | Self::SystemLaunch => Some(Self::System),
+            Self::Connections(page) => Some(page.parent().map_or(Self::Home, Self::Connections)),
+        }
+    }
+
+    pub(in crate::harness_settings) fn back_tooltip(self) -> &'static str {
+        match self.parent() {
+            None | Some(Self::Home) => "Back to settings",
+            Some(Self::Interface) => "Back to Interface",
+            Some(Self::AiAgents) => "Back to AI & Agents",
+            Some(Self::System) => "Back to System",
+            Some(Self::Harnesses) => "Back to harness launchers",
+            Some(Self::CodeGraph) => "Back to Code Graph",
+            Some(Self::Plugins) => "Back to plugins",
+            Some(Self::Connections(ConnectionPage::AddDevice)) => "Back to Add a device",
+            Some(Self::Connections(_)) => "Back to Connections",
+            Some(_) => "Back to settings",
+        }
+    }
+
     /// Badge, title and subtitle for the panel header. The pages that edit a
     /// harness are titled by it in `nav`.
     pub(in crate::harness_settings) fn header(self, connections: &ConnectionPages) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Home => ("⚙", "Settings", "Choose a section"),
+            Self::Interface => ("▤", "Interface", "Shortcut · toolbar · terminal font · SD Editor"),
+            Self::AiAgents => ("◈", "AI & Agents", "Harnesses · Local AI · Code Graph · MCP · plugins"),
+            Self::System => ("⚡", "System", "Power · autostart · getting started guide"),
             Self::Plugins => ("🧩", "Plugins", "Widgets, docks and panels made by AI agents"),
             Self::PluginDetail => ("🧩", "Plugin", "Its settings, actions and log"),
             Self::Shortcut => ("⌨", "Keyboard shortcut", "Show or hide SUPER DESKTOP"),
@@ -241,7 +288,7 @@ pub(in crate::harness_settings) fn panel_shell() -> PanelShell {
     outer.set_size_request(SETTINGS_PANEL_MIN_SIZE.0, SETTINGS_PANEL_MIN_SIZE.1);
 
     let badge = Label::new(Some("⚙"));
-    let header = crate::floating_panel::PanelHeader::new(&badge, "Settings", "Connections · shortcuts · top bar", true);
+    let header = crate::floating_panel::PanelHeader::new(&badge, "Settings", "Choose a section", true);
     let (title, subtitle) = (header.title.clone(), header.subtitle.clone());
     // Shown on every page after the settings hub (see `nav`).
     let btn_back = header.button("←", Some("term-btn"), Some("Back to settings"));
@@ -368,6 +415,9 @@ pub fn build_harness_settings_panel(
         (SettingsPage::Updates, page_scroll(&updates_root).upcast()),
         (SettingsPage::Telegram, page_scroll(&telegram_root).upcast()),
         (SettingsPage::TerminalFont, terminal_font_root.upcast()),
+        (SettingsPage::Interface, page_scroll(&home.interface_root).upcast()),
+        (SettingsPage::AiAgents, page_scroll(&home.ai_agents_root).upcast()),
+        (SettingsPage::System, page_scroll(&home.system_root).upcast()),
         (SettingsPage::HarnessArgs, page_scroll(&args.root).upcast()),
         (SettingsPage::PluginDetail, page_scroll(&plugin_detail_root).upcast()),
     ]);
@@ -409,15 +459,7 @@ pub fn build_harness_settings_panel(
                 connection_pages.invite.stop();
             }
             btn_back.set_visible(page != SettingsPage::Home);
-            btn_back.set_tooltip_text(Some(match page {
-                SettingsPage::CustomHarness | SettingsPage::HarnessArgs => "Back to harness launchers",
-                SettingsPage::CodeGraphStats => "Back to Code Graph",
-                SettingsPage::PluginDetail => "Back to plugins",
-                SettingsPage::Connections(ConnectionPage::Invite) => "Back to Add a device",
-                SettingsPage::Connections(ConnectionPage::Overview) => "Back to settings",
-                SettingsPage::Connections(_) => "Back to Connections",
-                _ => "Back to settings",
-            }));
+            btn_back.set_tooltip_text(Some(page.back_tooltip()));
 
             let (icon, heading, summary) = page.header(&connection_pages);
             badge.set_label(icon);
@@ -446,6 +488,9 @@ pub fn build_harness_settings_panel(
     };
 
     for (button, page) in [
+        (&home.btn_interface, SettingsPage::Interface),
+        (&home.btn_ai_agents, SettingsPage::AiAgents),
+        (&home.btn_system, SettingsPage::System),
         (&home.btn_shortcut, SettingsPage::Shortcut),
         (&home.btn_harnesses, SettingsPage::Harnesses),
         (&home.btn_top_bar, SettingsPage::TopBar),
@@ -485,15 +530,10 @@ pub fn build_harness_settings_panel(
         let nav = Rc::clone(&nav);
         let refresh = Rc::clone(&firewall_notice_refresh);
         let current_page = Rc::clone(&current_page);
-        move |_| match current_page.get() {
-            SettingsPage::CustomHarness | SettingsPage::HarnessArgs => nav(SettingsPage::Harnesses),
-            SettingsPage::CodeGraphStats => nav(SettingsPage::CodeGraph),
-            SettingsPage::PluginDetail => nav(SettingsPage::Plugins),
-            SettingsPage::Connections(page) if page.parent().is_some() => {
-                nav(SettingsPage::Connections(page.parent().unwrap_or(ConnectionPage::Overview)))
-            }
-            _ => {
-                nav(SettingsPage::Home);
+        move |_| {
+            let dest = current_page.get().parent().unwrap_or(SettingsPage::Home);
+            nav(dest);
+            if dest == SettingsPage::Home {
                 refresh();
             }
         }

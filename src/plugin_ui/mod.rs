@@ -76,16 +76,16 @@ pub fn css(theme: &crate::theme::OmarchyTheme) -> String {
 .plugin-settings-row {{ padding: 6px 0 10px 0; border-bottom: 1px solid {border}; }}
 .plugin-toolbar-item {{ border-radius: 999px; }}
 .plugin-tabs {{ background-color: {chip_bg}; border-radius: 10px; padding: 3px; }}
-.plugin-tab {{ background: none; box-shadow: none; border: none; border-radius: 8px; padding: 5px 16px; color: {text_soft}; font-weight: 700; font-size: 12px; }}
+.plugin-tab {{ background: none; box-shadow: none; border: none; border-radius: 8px; padding: 5px 16px; color: {text_soft}; font-weight: 700; font-size: 12.5px; }}
 .plugin-tab:hover {{ color: {foreground}; }}
 .plugin-tab:checked {{ background-color: {accent_soft}; color: {foreground}; }}
 .plugin-search {{ min-height: 34px; border-radius: 10px; }}
 .plugin-icon-button {{ background: {chip_bg}; box-shadow: none; border: none; border-radius: 10px; min-width: 34px; color: {text_soft}; }}
 .plugin-icon-button:hover {{ color: {foreground}; background-color: {accent_soft}; }}
-.plugin-chip {{ background: {chip_bg}; box-shadow: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 14px; min-height: 0; color: {text_soft}; font-size: 11.5px; font-weight: 600; }}
+.plugin-chip {{ background: {chip_bg}; box-shadow: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 14px; min-height: 0; color: {text_soft}; font-size: 12px; font-weight: 600; }}
 .plugin-chip:hover {{ border-color: {accent_line}; color: {foreground}; }}
 .plugin-chip:checked {{ background-color: {accent}; color: {on_accent}; }}
-.plugin-group-title {{ color: {foreground}; font-size: 13px; font-weight: 800; margin-top: 4px; }}
+.plugin-group-title {{ color: {foreground}; font-size: 13.5px; font-weight: 800; margin-top: 4px; }}
 .plugin-card {{ background-color: {card_solid}; background-image: linear-gradient({card_bg}, {card_bg}); border: 1px solid {card_border}; border-radius: 14px; }}
 .plugin-installed-card {{ background-color: {card_solid}; background-image: linear-gradient({card_bg}, {card_bg}); border: 1px solid {card_border}; border-radius: 14px; padding: 12px 14px; }}
 .plugin-card:hover {{ border-color: {accent_line}; }}
@@ -97,24 +97,24 @@ pub fn css(theme: &crate::theme::OmarchyTheme) -> String {
 .plugin-row-open {{ background: none; box-shadow: none; border: none; border-radius: 10px; padding: 6px 4px 6px 8px; min-height: 0; }}
 .plugin-row-off .plugin-thumb, .plugin-row-off .plugin-row-icon, .plugin-row-off .plugin-row-name {{ opacity: 0.55; }}
 .plugin-row-icon {{ font-size: 18px; }}
-.plugin-row-name {{ color: {foreground}; font-size: 12.5px; font-weight: 800; }}
-.plugin-row-version {{ color: {text_hint}; font-size: 10.5px; font-weight: 600; }}
-.plugin-row-desc {{ color: {text_soft}; font-size: 11px; }}
+.plugin-row-name {{ color: {foreground}; font-size: 13.5px; font-weight: 800; }}
+.plugin-row-version {{ color: {text_hint}; font-size: 11.5px; font-weight: 600; }}
+.plugin-row-desc {{ color: {text_soft}; font-size: 12.5px; }}
 .plugin-row-chevron {{ color: {text_hint}; font-size: 18px; margin: 0 2px; }}
 .plugin-detail-name {{ color: {foreground}; font-size: 15px; font-weight: 800; }}
 .plugin-card-body {{ padding: 12px 14px 14px 14px; }}
-.plugin-card-name {{ color: {foreground}; font-size: 13.5px; font-weight: 800; }}
-.plugin-card-text {{ color: {text_soft}; font-size: 11.5px; }}
-.plugin-card-meta {{ color: {text_hint}; font-size: 10.5px; }}
-.plugin-subtle {{ color: {text_hint}; font-size: 10.5px; }}
+.plugin-card-name {{ color: {foreground}; font-size: 14px; font-weight: 800; }}
+.plugin-card-text {{ color: {text_soft}; font-size: 12.5px; }}
+.plugin-card-meta {{ color: {text_hint}; font-size: 11.5px; }}
+.plugin-subtle {{ color: {text_hint}; font-size: 11.5px; }}
 .plugin-error {{ color: {error_text}; }}
-.plugin-badge {{ background-color: {chip_bg}; color: {text_soft}; border-radius: 999px; padding: 1px 8px; font-size: 10px; font-weight: 700; }}
-.plugin-action {{ background-color: {chip_bg}; background-image: none; box-shadow: none; border: 1px solid transparent; border-radius: 9px; padding: 5px 12px; color: {text_soft}; font-size: 11.5px; font-weight: 700; }}
+.plugin-badge {{ background-color: {chip_bg}; color: {text_soft}; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }}
+.plugin-action {{ background-color: {chip_bg}; background-image: none; box-shadow: none; border: 1px solid transparent; border-radius: 9px; padding: 5px 12px; color: {text_soft}; font-size: 12px; font-weight: 700; }}
 .plugin-action:disabled {{ color: {text_hint}; }}
 .plugin-action-primary {{ background-color: {accent}; color: {on_accent}; }}
 .plugin-action-primary:hover {{ background-color: {accent_hover}; }}
 .plugin-action-primary:disabled {{ background-color: {chip_bg}; color: {text_hint}; }}
-.plugin-link {{ background: none; box-shadow: none; border: none; padding: 5px 6px; color: {text_hint}; font-size: 11px; font-weight: 600; }}
+.plugin-link {{ background: none; box-shadow: none; border: none; padding: 5px 6px; color: {text_hint}; font-size: 12px; font-weight: 600; }}
 .plugin-link:hover {{ color: {foreground}; }}
 .plugin-confirm {{ border-left: 3px solid {accent_line}; padding: 4px 0 4px 10px; margin-top: 4px; }}
 .plugin-popup {{ background-color: {background}; border: 1px solid {border}; border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); }}
@@ -123,8 +123,8 @@ pub fn css(theme: &crate::theme::OmarchyTheme) -> String {
         error_border = OmarchyTheme::hex_to_rgba(&theme.red, 0.75),
         foreground = theme.foreground,
         background = theme.background,
-        text_soft = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.78),
-        text_hint = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.55),
+        text_soft = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.82),
+        text_hint = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.68),
         chip_bg = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.07),
         card_bg = OmarchyTheme::hex_to_rgba(&theme.foreground, 0.045),
         card_solid = OmarchyTheme::hex_to_rgba(&theme.background, 0.94),

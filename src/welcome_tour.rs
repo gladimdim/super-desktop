@@ -1,5 +1,5 @@
 //! The welcome tour: a short, animated introduction shown once, the first time
-//! a fresh install opens the overlay, and again from ⚙ Settings → Getting started guide
+//! a fresh install opens the overlay, and again from ⚙ Settings → System → Getting started guide
 //! or `super-desktop tour`.
 //!
 //! Each slide pairs a few lines of text with a small scene: a miniature of the
@@ -920,7 +920,7 @@ const WORDS: [Words; 7] = [
     Words {
         eyebrow: "ADD YOUR OWN",
         title: "Bring any harness",
-        body: "Open ⚙ Settings → Harness launchers to choose which agents sit in the top bar. Missing one? Add a harness with its executable and arguments, and it gets a launcher like the rest.",
+        body: "Open ⚙ Settings → AI & Agents → Harness launchers to choose which agents sit in the top bar. Missing one? Add a harness with its executable and arguments, and it gets a launcher like the rest.",
     },
     Words {
         eyebrow: "HIDE ANYTIME",
@@ -940,7 +940,7 @@ const WORDS: [Words; 7] = [
     Words {
         eyebrow: "YOU'RE ALL SET",
         title: "One shortcut away",
-        body: "Press {combo} any time to show or hide SUPER DESKTOP. Esc hides it too. Open this guide again any time from ⚙ Settings → Getting started guide.",
+        body: "Press {combo} any time to show or hide SUPER DESKTOP. Esc hides it too. Open this guide again any time from ⚙ Settings → System → Getting started guide.",
     },
 ];
 

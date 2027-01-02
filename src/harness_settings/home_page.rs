@@ -19,9 +19,11 @@ pub(crate) fn settings_entry_with_summary(
     button.add_css_class(class);
     button.set_hexpand(true);
 
-    let row = Box::new(Orientation::Horizontal, 12);
+    let row = Box::new(Orientation::Horizontal, 14);
     let icon = Label::new(Some(icon));
     icon.add_css_class("settings-entry-icon");
+    icon.set_size_request(28, -1);
+    icon.set_xalign(0.5);
     icon.set_valign(Align::Center);
     row.append(&icon);
 
@@ -41,7 +43,7 @@ pub(crate) fn settings_entry_with_summary(
     let arrow = Label::new(Some("›"));
     arrow.add_css_class("settings-entry-arrow");
     arrow.set_valign(Align::Center);
-    let trailing = Box::new(Orientation::Horizontal, 6);
+    let trailing = Box::new(Orientation::Horizontal, 8);
     trailing.set_valign(Align::Center);
     trailing.append(&arrow);
     row.append(&trailing);
@@ -53,7 +55,7 @@ pub(crate) fn settings_entry_with_summary(
 
 /// A settings destination's content, before `page_scroll` wraps it.
 pub(in crate::harness_settings) fn settings_page_root() -> Box {
-    let root = Box::new(Orientation::Vertical, 10);
+    let root = Box::new(Orientation::Vertical, 8);
     root.add_css_class("launcher-body");
     root
 }
@@ -63,14 +65,20 @@ pub(in crate::harness_settings) fn run_refresh(slot: &std::rc::Weak<RefCell<Opti
     if let Some(refresh) = slot.upgrade().and_then(|slot| slot.borrow().clone()) { refresh(); }
 }
 
-/// The settings hub. The landing page keeps the choices short: each
-/// substantial setting gets its own scrollable destination, so a user never
-/// has to hunt through an ever-growing stack of unrelated controls.
+/// The settings hub and its category sub-panels (`Interface`, `AI & Agents`,
+/// and `System`). Keeping the landing page to six entries lets it and every
+/// category sub-panel fit inside the minimum panel height without scrolling.
 pub(in crate::harness_settings) struct HomePage {
     pub(in crate::harness_settings) root: Box,
+    pub(in crate::harness_settings) interface_root: Box,
+    pub(in crate::harness_settings) ai_agents_root: Box,
+    pub(in crate::harness_settings) system_root: Box,
     /// Shows or hides the firewall warning from a fresh check.
     pub(in crate::harness_settings) firewall_refresh: Rc<dyn Fn()>,
     pub(in crate::harness_settings) btn_review_firewall: Button,
+    pub(in crate::harness_settings) btn_interface: Button,
+    pub(in crate::harness_settings) btn_ai_agents: Button,
+    pub(in crate::harness_settings) btn_system: Button,
     pub(in crate::harness_settings) btn_shortcut: Button,
     pub(in crate::harness_settings) btn_harnesses: Button,
     pub(in crate::harness_settings) btn_top_bar: Button,
@@ -114,160 +122,23 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
     firewall_notice.append(&btn_review_firewall);
     root.append(&firewall_notice);
 
-    // First, where a new user looks for help.
-    let (btn_tour, _) = settings_entry(
-        "✨",
-        "Getting started guide",
-        "A short animated tour: launch agents, hide them, use your phone and other PCs.",
-        "settings-tour-entry",
-    );
-    btn_tour.set_tooltip_text(Some("Open the getting started guide"));
-    btn_tour.connect_clicked(|_| crate::welcome_tour::replay());
-    root.append(&btn_tour);
-
-    let (btn_shortcut, _) = settings_entry(
-        "⌨",
-        "Keyboard shortcut",
-        "Record the shortcut that shows or hides SUPER DESKTOP.",
-        "settings-shortcut-entry",
-    );
-    btn_shortcut.set_tooltip_text(Some("Change the overlay shortcut"));
-    root.append(&btn_shortcut);
-
-    let (btn_harnesses, _) = settings_entry(
-        "⌘",
-        "Harness launchers",
-        "Choose which installed coding agents appear in the top bar.",
-        "settings-harnesses-entry",
-    );
-    btn_harnesses.set_tooltip_text(Some("Manage harness launch buttons"));
-    root.append(&btn_harnesses);
-
-    let (btn_top_bar, _) = settings_entry(
+    let (btn_interface, _) = settings_entry(
         "▤",
-        "Toolbar",
-        "Choose the toolbar size and screen edge.",
-        "settings-top-bar-entry",
+        "Interface",
+        "Keyboard shortcut, toolbar size and edge, terminal font and SD Editor.",
+        "settings-interface-entry",
     );
-    btn_top_bar.set_tooltip_text(Some("Change the toolbar size and position"));
-    root.append(&btn_top_bar);
+    btn_interface.set_tooltip_text(Some("Keyboard shortcut, toolbar, terminal font and SD Editor"));
+    root.append(&btn_interface);
 
-    let (btn_terminal_font, _) = settings_entry(
-        "Aa",
-        "Terminal font",
-        "Font family, size, hinting, antialiasing and crispness for 4K displays.",
-        "settings-terminal-font-entry",
-    );
-    btn_terminal_font.set_tooltip_text(Some("Tune terminal font rendering and crispness"));
-    root.append(&btn_terminal_font);
-
-    let (btn_editor, _) = settings_entry(
-        "✎",
-        "SD Editor",
-        "The built-in text editor: show or hide its button in the top bar.",
-        "settings-editor-entry",
-    );
-    root.append(&btn_editor);
-
-    let (btn_local_ai, local_ai_trailing) = settings_entry(
+    let (btn_ai_agents, _) = settings_entry(
         "◈",
-        "Local AI",
-        "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio in the top bar.",
-        "settings-local-ai-entry",
+        "AI & Agents",
+        "Harness launchers, Local AI monitor, Code Graph, MCP access and plugins.",
+        "settings-ai-agents-entry",
     );
-    let local_ai_chip = chip(&crate::harness_settings::local_ai_page::home_status_summary());
-    local_ai_chip.add_css_class("local-ai-settings-chip");
-    local_ai_trailing.prepend(&local_ai_chip);
-    root.append(&btn_local_ai);
-    let local_ai_refresh = crate::launcher_settings::background_refresh(
-        crate::harness_settings::local_ai_page::home_status_summary,
-        move |label| {
-            if local_ai_chip.text().as_str() != label {
-                local_ai_chip.set_text(&label);
-            }
-        },
-    );
-    btn_local_ai.connect_map({
-        let refresh = Rc::clone(&local_ai_refresh);
-        move |_| refresh()
-    });
-    crate::launcher_settings::tick_while_mapped(
-        &[btn_local_ai.clone().upcast()],
-        Duration::from_secs(2),
-        move || local_ai_refresh(),
-    );
-
-    let (btn_code_graph, cg_trailing) = settings_entry(
-        "◈",
-        "Code Graph",
-        "Native Rust MCP code graph, per-project Auto-ON, and token savings.",
-        "settings-code-graph-entry",
-    );
-    let cg_chip = chip(&crate::harness_settings::code_graph_page::home_status_summary());
-    cg_chip.add_css_class("code-graph-settings-chip");
-    cg_trailing.prepend(&cg_chip);
-    root.append(&btn_code_graph);
-    let cg_refresh = crate::launcher_settings::background_refresh(
-        crate::harness_settings::code_graph_page::home_status_summary,
-        move |label| {
-            if cg_chip.text().as_str() != label {
-                cg_chip.set_text(&label);
-            }
-        },
-    );
-    btn_code_graph.connect_map({
-        let refresh = Rc::clone(&cg_refresh);
-        move |_| refresh()
-    });
-    crate::launcher_settings::tick_while_mapped(
-        &[btn_code_graph.clone().upcast()],
-        Duration::from_secs(3),
-        move || cg_refresh(),
-    );
-
-    let (btn_mcp, _) = settings_entry("⚙", "MCP", "Control local agent access and copy connection instructions.", "settings-mcp-entry");
-    root.append(&btn_mcp);
-    let (btn_telegram, telegram_trailing) = settings_entry(
-        "✈",
-        "Telegram",
-        "Control harnesses from your own Telegram bot and Forum Topics.",
-        "settings-telegram-entry",
-    );
-    let telegram_chip = chip("Off");
-    telegram_chip.add_css_class("telegram-status-chip");
-    telegram_trailing.prepend(&telegram_chip);
-    root.append(&btn_telegram);
-    let telegram_refresh = crate::launcher_settings::background_refresh(
-        crate::harness_settings::telegram_settings_page::home_status_summary,
-        move |label| {
-            if telegram_chip.text().as_str() != label {
-                telegram_chip.set_text(label);
-            }
-        },
-    );
-    btn_telegram.connect_map({
-        let refresh = Rc::clone(&telegram_refresh);
-        move |_| refresh()
-    });
-    crate::launcher_settings::tick_while_mapped(
-        &[btn_telegram.clone().upcast()],
-        Duration::from_secs(2),
-        move || telegram_refresh(),
-    );
-    let (btn_plugins, _) = settings_entry("🧩", "Plugins", "Create widgets, docks, panels and games with AI; turn plugins on or off.", "settings-plugins-entry");
-    root.append(&btn_plugins);
-
-    let (btn_sleep_lock, _) = settings_entry(
-        "☀", "Sleep lock", "Keep the bridge and AI harnesses awake on external power.",
-        "settings-sleep-lock-entry",
-    );
-    root.append(&btn_sleep_lock);
-
-    let (btn_system_launch, _) = settings_entry(
-        "⚡", "System launch", "Start the daemon at login on this PC, headless included.",
-        "settings-system-launch-entry",
-    );
-    root.append(&btn_system_launch);
+    btn_ai_agents.set_tooltip_text(Some("Manage coding agents, Local AI, Code Graph, MCP and plugins"));
+    root.append(&btn_ai_agents);
 
     let (btn_connections, connections_trailing) = settings_entry(
         "▣",
@@ -303,6 +174,43 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
         move || count_refresh(),
     );
 
+    let (btn_telegram, telegram_trailing) = settings_entry(
+        "✈",
+        "Telegram",
+        "Control harnesses from your own Telegram bot and Forum Topics.",
+        "settings-telegram-entry",
+    );
+    let telegram_chip = chip("Off");
+    telegram_chip.add_css_class("telegram-status-chip");
+    telegram_trailing.prepend(&telegram_chip);
+    root.append(&btn_telegram);
+    let telegram_refresh = crate::launcher_settings::background_refresh(
+        crate::harness_settings::telegram_settings_page::home_status_summary,
+        move |label| {
+            if telegram_chip.text().as_str() != label {
+                telegram_chip.set_text(label);
+            }
+        },
+    );
+    btn_telegram.connect_map({
+        let refresh = Rc::clone(&telegram_refresh);
+        move |_| refresh()
+    });
+    crate::launcher_settings::tick_while_mapped(
+        &[btn_telegram.clone().upcast()],
+        Duration::from_secs(2),
+        move || telegram_refresh(),
+    );
+
+    let (btn_system, _) = settings_entry(
+        "⚡",
+        "System",
+        "Sleep lock on charger, daemon autostart at login and the getting started guide.",
+        "settings-system-entry",
+    );
+    btn_system.set_tooltip_text(Some("Power, autostart and getting started guide"));
+    root.append(&btn_system);
+
     let (btn_updates, updates_trailing) = settings_entry(
         "⟳",
         "Updates",
@@ -320,6 +228,160 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
     home_footer.set_xalign(0.5);
     root.append(&home_footer);
 
+    // ================= Interface sub-panel =================
+    let interface_root = settings_page_root();
+    interface_root.add_css_class("settings-interface-hub");
+
+    let (btn_shortcut, _) = settings_entry(
+        "⌨",
+        "Keyboard shortcut",
+        "Record the shortcut that shows or hides SUPER DESKTOP.",
+        "settings-shortcut-entry",
+    );
+    btn_shortcut.set_tooltip_text(Some("Change the overlay shortcut"));
+    interface_root.append(&btn_shortcut);
+
+    let (btn_top_bar, _) = settings_entry(
+        "▤",
+        "Toolbar",
+        "Choose the toolbar size and screen edge.",
+        "settings-top-bar-entry",
+    );
+    btn_top_bar.set_tooltip_text(Some("Change the toolbar size and position"));
+    interface_root.append(&btn_top_bar);
+
+    let (btn_terminal_font, _) = settings_entry(
+        "Aa",
+        "Terminal font",
+        "Font family, size, hinting, antialiasing and crispness for 4K displays.",
+        "settings-terminal-font-entry",
+    );
+    btn_terminal_font.set_tooltip_text(Some("Tune terminal font rendering and crispness"));
+    interface_root.append(&btn_terminal_font);
+
+    let (btn_editor, _) = settings_entry(
+        "✎",
+        "SD Editor",
+        "The built-in text editor: show or hide its button in the top bar.",
+        "settings-editor-entry",
+    );
+    interface_root.append(&btn_editor);
+
+    // ================= AI & Agents sub-panel =================
+    let ai_agents_root = settings_page_root();
+    ai_agents_root.add_css_class("settings-ai-agents-hub");
+
+    let (btn_harnesses, _) = settings_entry(
+        "⌘",
+        "Harness launchers",
+        "Choose which installed coding agents appear in the top bar.",
+        "settings-harnesses-entry",
+    );
+    btn_harnesses.set_tooltip_text(Some("Manage harness launch buttons"));
+    ai_agents_root.append(&btn_harnesses);
+
+    let (btn_local_ai, local_ai_trailing) = settings_entry(
+        "◈",
+        "Local AI",
+        "Monitor Strata, llama.cpp, Ollama, vLLM and LM Studio in the top bar.",
+        "settings-local-ai-entry",
+    );
+    let local_ai_chip = chip(&crate::harness_settings::local_ai_page::home_status_summary());
+    local_ai_chip.add_css_class("local-ai-settings-chip");
+    local_ai_trailing.prepend(&local_ai_chip);
+    ai_agents_root.append(&btn_local_ai);
+    let local_ai_refresh = crate::launcher_settings::background_refresh(
+        crate::harness_settings::local_ai_page::home_status_summary,
+        move |label| {
+            if local_ai_chip.text().as_str() != label {
+                local_ai_chip.set_text(&label);
+            }
+        },
+    );
+    btn_local_ai.connect_map({
+        let refresh = Rc::clone(&local_ai_refresh);
+        move |_| refresh()
+    });
+    crate::launcher_settings::tick_while_mapped(
+        &[btn_local_ai.clone().upcast()],
+        Duration::from_secs(2),
+        move || local_ai_refresh(),
+    );
+
+    let (btn_code_graph, cg_trailing) = settings_entry(
+        "◈",
+        "Code Graph",
+        "Native Rust MCP code graph, per-project Auto-ON, and token savings.",
+        "settings-code-graph-entry",
+    );
+    let cg_chip = chip(&crate::harness_settings::code_graph_page::home_status_summary());
+    cg_chip.add_css_class("code-graph-settings-chip");
+    cg_trailing.prepend(&cg_chip);
+    ai_agents_root.append(&btn_code_graph);
+    let cg_refresh = crate::launcher_settings::background_refresh(
+        crate::harness_settings::code_graph_page::home_status_summary,
+        move |label| {
+            if cg_chip.text().as_str() != label {
+                cg_chip.set_text(&label);
+            }
+        },
+    );
+    btn_code_graph.connect_map({
+        let refresh = Rc::clone(&cg_refresh);
+        move |_| refresh()
+    });
+    crate::launcher_settings::tick_while_mapped(
+        &[btn_code_graph.clone().upcast()],
+        Duration::from_secs(3),
+        move || cg_refresh(),
+    );
+
+    let (btn_mcp, _) = settings_entry(
+        "⚙",
+        "MCP",
+        "Control local agent access and copy connection instructions.",
+        "settings-mcp-entry",
+    );
+    ai_agents_root.append(&btn_mcp);
+
+    let (btn_plugins, _) = settings_entry(
+        "🧩",
+        "Plugins",
+        "Create widgets, docks, panels and games with AI; turn plugins on or off.",
+        "settings-plugins-entry",
+    );
+    ai_agents_root.append(&btn_plugins);
+
+    // ================= System sub-panel =================
+    let system_root = settings_page_root();
+    system_root.add_css_class("settings-system-hub");
+
+    let (btn_sleep_lock, _) = settings_entry(
+        "☀",
+        "Sleep lock",
+        "Keep the bridge and AI harnesses awake on external power.",
+        "settings-sleep-lock-entry",
+    );
+    system_root.append(&btn_sleep_lock);
+
+    let (btn_system_launch, _) = settings_entry(
+        "⚡",
+        "System launch",
+        "Start the daemon at login on this PC, headless included.",
+        "settings-system-launch-entry",
+    );
+    system_root.append(&btn_system_launch);
+
+    let (btn_tour, _) = settings_entry(
+        "✨",
+        "Getting started guide",
+        "A short animated tour: launch agents, hide them, use your phone and other PCs.",
+        "settings-tour-entry",
+    );
+    btn_tour.set_tooltip_text(Some("Open the getting started guide"));
+    btn_tour.connect_clicked(|_| crate::welcome_tour::replay());
+    system_root.append(&btn_tour);
+
     let firewall_refresh = crate::launcher_settings::background_refresh(
         crate::bridge::firewall_summary,
         move |(summary, can_unlock)| {
@@ -334,8 +396,14 @@ pub(in crate::harness_settings) fn home_page() -> HomePage {
     );
     HomePage {
         root,
+        interface_root,
+        ai_agents_root,
+        system_root,
         firewall_refresh,
         btn_review_firewall,
+        btn_interface,
+        btn_ai_agents,
+        btn_system,
         btn_shortcut,
         btn_harnesses,
         btn_top_bar,

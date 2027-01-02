@@ -54,6 +54,49 @@ fn tag_dot_css() -> String {
 }
 
 fn theme_css(theme: &OmarchyTheme) -> String {
+    let settings_panel_bg =
+        OmarchyTheme::blended_hex(&theme.dark_background, &theme.background, 0.35);
+    let settings_header_bg =
+        OmarchyTheme::blended_hex(&settings_panel_bg, &theme.foreground, 0.06);
+    let settings_card_bg = if theme.mode == "light" {
+        theme.background.clone()
+    } else {
+        OmarchyTheme::blended_hex(&settings_panel_bg, &theme.foreground, 0.055)
+    };
+    let settings_card_hover_bg =
+        OmarchyTheme::blended_hex(&settings_card_bg, &theme.accent, 0.14);
+    let settings_card_border =
+        OmarchyTheme::blended_hex(&settings_card_bg, &theme.foreground, 0.14);
+    let settings_panel_border =
+        OmarchyTheme::blended_hex(&settings_panel_bg, &theme.foreground, 0.20);
+    let settings_title_fg = theme.readable_subtext(
+        &[&settings_panel_bg, &settings_card_bg, &settings_header_bg],
+        &theme.bright_foreground,
+        1.0,
+        9.0,
+    );
+    let settings_sub_fg = theme.readable_subtext(
+        &[
+            &settings_panel_bg,
+            &settings_card_bg,
+            &settings_header_bg,
+            &settings_card_hover_bg,
+        ],
+        &theme.foreground,
+        0.78,
+        6.5,
+    );
+    let settings_hint_fg = theme.readable_subtext(
+        &[&settings_panel_bg, &settings_card_bg],
+        &theme.foreground,
+        0.66,
+        5.2,
+    );
+    let settings_icon_fg = theme.readable_text(
+        &settings_card_bg,
+        1.0,
+        &[&theme.accent, &theme.bright_foreground, &theme.foreground],
+    );
     format!(
 r#"
 /* ================= Base Window & Backdrop ================= */
@@ -1652,14 +1695,14 @@ button.term-jump-newest:hover {{
 .launcher-head-badge {{
     background-color: {badge_bg};
     border-radius: 9px;
-    padding: 3px 8px;
-    font-size: 15px;
+    padding: 4px 9px;
+    font-size: 16px;
 }}
 
 .launcher-subtitle {{
-    color: {dark_foreground};
-    font-size: 10px;
-    font-weight: 500;
+    color: {settings_sub_fg};
+    font-size: 12.5px;
+    font-weight: 400;
     margin-top: 1px;
 }}
 
@@ -1669,29 +1712,31 @@ button.term-jump-newest:hover {{
 }}
 
 .launcher-body {{
-    padding: 12px 14px 14px 14px;
+    padding: 12px 16px 12px 16px;
 }}
 
 /* Settings destinations use the same restrained card language as Android.
    The hub keeps these choices separate instead of making one long form. */
 .settings-entry,
 .android-settings-entry {{
-    background: {launcher_section_bg};
-    border: 1px solid {launcher_section_border};
-    border-radius: 6px;
-    padding: 14px;
+    background-color: {settings_card_bg};
+    background-image: none;
+    border: 1px solid {settings_card_border};
+    border-radius: 10px;
+    padding: 11px 16px;
     color: {foreground};
     box-shadow: none;
 }}
 .settings-entry:hover,
 .android-settings-entry:hover {{
     border-color: {accent};
-    background: {badge_bg};
+    background-color: {settings_card_hover_bg};
+    background-image: none;
 }}
-.settings-entry-icon {{ color: {accent}; font-size: 24px; }}
-.settings-entry-title {{ color: {foreground}; font-weight: 700; font-size: 13px; }}
-.settings-entry-summary {{ color: {dark_foreground}; font-size: 10.5px; }}
-.settings-entry-arrow {{ color: {dark_foreground}; font-size: 22px; }}
+.settings-entry-icon {{ color: {settings_icon_fg}; font-size: 20px; }}
+.settings-entry-title {{ color: {settings_title_fg}; font-weight: 700; font-size: 14.5px; }}
+.settings-entry-summary {{ color: {settings_sub_fg}; font-size: 13px; font-weight: 400; line-height: 1.35; }}
+.settings-entry-arrow {{ color: {settings_sub_fg}; font-size: 20px; }}
 
 /* PC setup is a centered overlay card, with one decision or task per page. */
 .pc-wizard {{
@@ -1704,7 +1749,7 @@ button.term-jump-newest:hover {{
     font-size: 18px;
 }}
 .pc-wizard-page > .settings-entry-summary {{
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.45;
 }}
 .pc-wizard-page .settings-entry {{
@@ -1712,7 +1757,7 @@ button.term-jump-newest:hover {{
     margin-top: 8px;
 }}
 .pc-wizard-page .settings-entry-title {{
-    font-size: 13px;
+    font-size: 14px;
 }}
 .pc-wizard-page .ws-entry {{
     min-height: 34px;
@@ -1854,86 +1899,87 @@ button.term-jump-newest:hover {{
 }}
 .settings-firewall-warning-title {{
     color: {bright_yellow};
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 800;
 }}
 .settings-firewall-warning-text {{
-    color: {light_foreground};
-    font-size: 10.5px;
+    color: {foreground};
+    font-size: 12px;
 }}
-.android-connection-count {{ color: {accent}; padding: 4px 9px; }}
+.android-connection-count {{ color: {settings_icon_fg}; padding: 4px 9px; }}
 .android-page .launcher-section {{
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 14px;
 }}
 .android-page .launcher-section-head {{ margin-bottom: 8px; }}
-.android-page .launcher-section-title {{ font-size: 13px; }}
-.android-page .launcher-btn {{ border-radius: 4px; padding: 7px 12px; }}
+.android-page .launcher-section-title {{ font-size: 13.5px; }}
+.android-page .launcher-btn {{ border-radius: 6px; padding: 7px 12px; }}
 .android-page .launcher-section-body {{ border-spacing: 8px; }}
 /* Flat device groups inherit the current Omarchy palette in both modes. */
 .connections-device {{
     padding: 12px 0;
-    border-bottom: 1px solid {launcher_section_border};
+    border-bottom: 1px solid {settings_card_border};
 }}
-.connections-device-name {{ color: {foreground}; font-weight: 600; font-size: 12px; }}
-.connections-device-detail {{ color: {dark_foreground}; font-size: 10px; }}
+.connections-device-name {{ color: {settings_title_fg}; font-weight: 600; font-size: 13.5px; }}
+.connections-device-detail {{ color: {settings_sub_fg}; font-size: 12px; }}
 .connections-device .launcher-btn {{ background: transparent; }}
-.android-empty {{ color: {dark_foreground}; padding: 12px 0; }}
+.android-empty {{ color: {settings_sub_fg}; font-size: 13px; padding: 12px 0; }}
 
 .launcher-section {{
-    background-color: {launcher_section_bg};
-    border: 1px solid {launcher_section_border};
-    border-radius: 12px;
-    padding: 9px 12px 11px 12px;
+    background-color: {settings_card_bg};
+    border: 1px solid {settings_card_border};
+    border-radius: 10px;
+    padding: 12px 14px 13px 14px;
 }}
 
 .launcher-section-num {{
     background-color: {badge_bg};
-    color: {accent};
+    color: {settings_icon_fg};
     border-radius: 9999px;
-    min-width: 17px;
-    min-height: 15px;
+    min-width: 18px;
+    min-height: 16px;
     padding: 1px 0;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 800;
 }}
 
 .launcher-section-title {{
-    color: {accent};
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.4px;
+    color: {settings_title_fg};
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
 }}
 
 .launcher-status-text {{
-    color: {light_foreground};
-    font-size: 11.5px;
+    color: {foreground};
+    font-size: 13px;
 }}
 
 .launcher-row {{
-    padding: 3px 0;
+    padding: 4px 0;
 }}
 
 .launcher-key {{
-    color: {dark_foreground};
-    font-size: 11.5px;
+    color: {settings_sub_fg};
+    font-size: 12.5px;
     font-weight: 600;
 }}
 
 .launcher-value {{
-    color: {bright_foreground};
+    color: {settings_title_fg};
     font-family: '{font_family}', monospace;
-    font-size: 11.5px;
+    font-size: 12.5px;
 }}
 
 separator.launcher-sep {{
-    background-color: {term_hdr_divider};
+    background-color: {settings_card_border};
     min-height: 1px;
 }}
 
 .launcher-note {{
-    color: {bright_yellow};
-    font-size: 10.5px;
+    color: {settings_sub_fg};
+    font-size: 12.5px;
+    line-height: 1.35;
 }}
 
 /* Failed start/stop: the overlay is the only place the user sees it */
@@ -1942,11 +1988,17 @@ separator.launcher-sep {{
     font-weight: 700;
 }}
 
-.launcher-hint,
+.launcher-hint {{
+    color: {settings_sub_fg};
+    font-size: 12.5px;
+    font-style: normal;
+    line-height: 1.4;
+}}
+
 .launcher-footer {{
-    color: {dark_foreground};
-    font-size: 10px;
-    font-style: italic;
+    color: {settings_hint_fg};
+    font-size: 12px;
+    font-style: normal;
 }}
 
 .launcher-actions {{
@@ -1966,7 +2018,7 @@ separator.launcher-sep {{
     border: 1px solid {btn_border};
     border-radius: 9px;
     padding: 6px 12px;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     transition: background-color 150ms ease, border-color 150ms ease;
 }}
@@ -2047,7 +2099,45 @@ separator.launcher-sep {{
    launcher page. `.harness-pages` / `.harness-page` are markers for which
    child of the card is showing; they need no rules of their own. */
 .harness-panel {{
-    border: 1px solid {hud_border};
+    background-color: {settings_panel_bg};
+    border: 1px solid {settings_panel_border};
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    font-family: "Adwaita Sans", "Inter", "Noto Sans", "Cantarell", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    color: {foreground};
+}}
+
+.harness-panel .term-header {{
+    background-color: {settings_header_bg};
+    padding: 10px 14px;
+    border-bottom: 1px solid {settings_card_border};
+}}
+
+.harness-panel .term-title {{
+    color: {settings_title_fg};
+    font-size: 15px;
+    font-weight: 700;
+}}
+
+.harness-panel .term-status-badge {{
+    font-size: 11.5px;
+    padding: 3px 9px;
+}}
+
+.harness-panel .term-btn {{
+    background-color: {settings_card_bg};
+    background-image: none;
+    border: 1px solid {settings_card_border};
+    color: {settings_title_fg};
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+}}
+
+.harness-panel .term-btn:hover {{
+    background-color: {settings_card_hover_bg};
+    border-color: {accent};
 }}
 
 .harness-rows {{
@@ -2055,31 +2145,31 @@ separator.launcher-sep {{
 }}
 
 .harness-row {{
-    padding: 4px 0;
+    padding: 5px 0;
 }}
 
 .harness-icon {{
-    font-size: 13px;
+    font-size: 14px;
 }}
 
 .harness-name {{
-    color: {foreground};
-    font-size: 12px;
+    color: {settings_title_fg};
+    font-size: 13.5px;
     font-weight: 700;
 }}
 
 .harness-cmd {{
-    color: {dark_foreground};
+    color: {settings_sub_fg};
     font-family: '{font_family}', monospace;
-    font-size: 10.5px;
+    font-size: 11.5px;
 }}
 
 .harness-retired {{
-    color: {dark_foreground};
+    color: {settings_hint_fg};
     border: 1px solid {btn_border};
     border-radius: 9999px;
     padding: 0 6px;
-    font-size: 10px;
+    font-size: 11px;
 }}
 
 /* The line under OpenClaw's row: its status/title plugin, and the setup. */
@@ -2090,8 +2180,8 @@ separator.launcher-sep {{
 }}
 
 .harness-plugin-text {{
-    color: {light_foreground};
-    font-size: 10.5px;
+    color: {settings_sub_fg};
+    font-size: 12px;
 }}
 
 .harness-plugin-connected {{
@@ -2136,8 +2226,8 @@ separator.launcher-sep {{
 }}
 
 .terminal-preview-pane-title {{
-    color: {dark_foreground};
-    font-size: 10px;
+    color: {settings_sub_fg};
+    font-size: 11.5px;
     font-weight: 700;
 }}
 
@@ -2310,6 +2400,16 @@ separator.launcher-sep {{
         usage_crit = theme.bright_red,
         usage_trough = theme.rgba_muted(0.25),
         term_padding = crate::terminal_font::current().padding_px.min(24),
+        settings_panel_bg = settings_panel_bg,
+        settings_header_bg = settings_header_bg,
+        settings_card_bg = settings_card_bg,
+        settings_card_hover_bg = settings_card_hover_bg,
+        settings_card_border = settings_card_border,
+        settings_panel_border = settings_panel_border,
+        settings_title_fg = settings_title_fg,
+        settings_sub_fg = settings_sub_fg,
+        settings_hint_fg = settings_hint_fg,
+        settings_icon_fg = settings_icon_fg,
     )
 }
 
@@ -2704,7 +2804,19 @@ mod tests {
             return;
         }
         gtk4::init().unwrap();
-        let mut themes = vec![("built-in".to_string(), OmarchyTheme::default())];
+        let mut themes = vec![
+            ("built-in".to_string(), OmarchyTheme::default()),
+            (
+                "vantablack-low-dark-fg".to_string(),
+                crate::theme::from_colors_toml(
+                    "mode = \"dark\"\naccent = \"#8d8d8d\"\nmuted = \"#7a7a7a\"\n\
+                     background = \"#000000\"\ndark_background = \"#090909\"\n\
+                     darker_background = \"#070707\"\nlighter_background = \"#1a1a1a\"\n\
+                     foreground = \"#ffffff\"\ndark_foreground = \"#505050\"\n\
+                     light_foreground = \"#ececec\"\nbright_foreground = \"#ffffff\"\n",
+                ),
+            ),
+        ];
         if let Ok(dirs) = std::fs::read_dir("/usr/share/omarchy/themes") {
             let mut dirs: Vec<_> = dirs.filter_map(Result::ok).map(|d| d.path()).collect();
             dirs.sort();
@@ -2713,6 +2825,47 @@ mod tests {
                     let name = dir.file_name().unwrap().to_string_lossy().into_owned();
                     themes.push((name, crate::theme::from_colors_toml(&colors)));
                 }
+            }
+        }
+        // Every Settings subtitle, hint and footer colour must meet WCAG AA
+        // (4.5:1) against both the solid Settings panel and its row cards.
+        for (name, theme) in &themes {
+            let panel_bg =
+                OmarchyTheme::blended_hex(&theme.dark_background, &theme.background, 0.35);
+            let card_bg = if theme.mode == "light" {
+                theme.background.clone()
+            } else {
+                OmarchyTheme::blended_hex(&panel_bg, &theme.foreground, 0.055)
+            };
+            let header_bg = OmarchyTheme::blended_hex(&panel_bg, &theme.foreground, 0.06);
+            let sub_fg = theme.readable_subtext(
+                &[&panel_bg, &card_bg, &header_bg],
+                &theme.foreground,
+                0.78,
+                6.5,
+            );
+            let hint_fg = theme.readable_subtext(
+                &[&panel_bg, &card_bg],
+                &theme.foreground,
+                0.66,
+                5.2,
+            );
+            let parse = |h: &str| {
+                let c = gdk::RGBA::parse(h).unwrap();
+                [f64::from(c.red()), f64::from(c.green()), f64::from(c.blue())]
+            };
+            for (surface_name, surface_hex) in [("panel", &panel_bg), ("card", &card_bg)] {
+                let s = parse(surface_hex);
+                let sub_c = contrast(parse(&sub_fg), s);
+                let hint_c = contrast(parse(&hint_fg), s);
+                assert!(
+                    sub_c >= 4.5,
+                    "{name}: settings subtitle contrast on {surface_name} is {sub_c:.2} (< 4.5)"
+                );
+                assert!(
+                    hint_c >= 4.5,
+                    "{name}: settings hint contrast on {surface_name} is {hint_c:.2} (< 4.5)"
+                );
             }
         }
         // (panel classes, button classes)

@@ -563,6 +563,7 @@ fn settings_survives_overlay_toggle_inner() {
     let tree = window.window.upcast_ref::<gtk4::Widget>();
     window.show_again();
     crate::gtk_test::find_first::<Button>(tree, "hud-gear").unwrap().emit_clicked();
+    crate::gtk_test::find_first::<Button>(tree, "settings-interface-entry").unwrap().emit_clicked();
     crate::gtk_test::find_first::<Button>(tree, "settings-top-bar-entry").unwrap().emit_clicked();
     let size = crate::gtk_test::find_first::<Button>(tree, "top-bar-size").unwrap();
     assert!(size.is_mapped());

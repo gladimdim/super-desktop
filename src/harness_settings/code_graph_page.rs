@@ -82,7 +82,7 @@ pub(in crate::harness_settings) fn build(
     let master_desc = Label::new(Some(
         "Turn the whole Code Graph feature on or off. Individual terminals must still opt in (or enable Auto-ON per project below).",
     ));
-    master_desc.add_css_class("launcher-note");
+    master_desc.add_css_class("settings-entry-summary");
     master_desc.set_xalign(0.0);
     master_desc.set_wrap(true);
     master_words.append(&master_desc);
@@ -238,7 +238,7 @@ pub(in crate::harness_settings) fn build(
                         bstate.queries,
                         cg_tel::format_tokens(bstate.tokens_saved)
                     )));
-                    sub.add_css_class("launcher-note");
+                    sub.add_css_class("settings-entry-summary");
                     sub.set_xalign(0.0);
                     info.append(&sub);
                     row.append(&info);
